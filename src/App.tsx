@@ -10,8 +10,6 @@ import AnalyticsCharts from './components/AnalyticsCharts';
 import MajorsDirectory from './components/MajorsDirectory';
 import UniversityNavigator from './components/UniversityNavigator';
 import ROICharts from './components/ROICharts';
-import LandingPage from './components/LandingPage';
-import IPEDSAdminAudit from './components/IPEDSAdminAudit';
 import AdminUserManagement from './components/AdminUserManagement';
 import ProtectedRoute from './components/ProtectedRoute';
 import UserMenu from './components/UserMenu';
@@ -32,46 +30,151 @@ import CounselorToolsPage from './pages/CounselorToolsPage';
 import StudentProfilePage from './pages/StudentProfilePage';
 import ComparisonPage from './pages/ComparisonPage';
 import UniversityDetailPage from './pages/UniversityDetailPage';
+import ExploreSchoolsPage from './pages/ExploreSchoolsPage';
 import SubscriptionPage from './pages/SubscriptionPage';
 import SearchResultsPage from './pages/SearchResultsPage';
 import StudentDashboardPage from './pages/StudentDashboardPage';
-import PaywallModal from './components/PaywallModal';
+import ShortlistDrawer, { ShortlistTriggerButton } from './components/ShortlistDrawer';
+import { localize } from './utils/exploreDisplay';
 import Sidebar from './components/Sidebar';
 import LoggedInSearchView from './components/LoggedInSearchView';
 import {
-  Cpu,
-  TrendingUp,
-  Activity,
-  Brain,
   Compass,
-  Wrench,
-  Palette,
   GraduationCap,
-  Trophy,
-  AlertTriangle,
-  Sparkles,
   Shield,
-  Globe,
-  BookOpen,
-  Eye,
-  Check,
-  Info,
-  X,
   School,
+  Columns3,
 } from 'lucide-react';
 import { motion, AnimatePresence } from 'motion/react';
 
-// Maps Broad Fields ID to corresponding icon React component
-const fieldIcons: Record<string, React.ReactElement> = {
-  stem: <Cpu className="w-5 h-5 text-emerald-600 group-hover:scale-110 transition-transform" />,
-  business_comms: <TrendingUp className="w-5 h-5 text-blue-650 group-hover:scale-110 transition-transform" />,
-  healthcare: <Activity className="w-5 h-5 text-rose-600 group-hover:scale-110 transition-transform" />,
-  social_sciences: <Brain className="w-5 h-5 text-indigo-600 group-hover:scale-110 transition-transform" />,
-  multidisciplinary: <Compass className="w-5 h-5 text-teal-600 group-hover:scale-110 transition-transform" />,
-  career_focused: <Wrench className="w-5 h-5 text-orange-600 group-hover:scale-110 transition-transform" />,
-  humanities_arts: <Palette className="w-5 h-5 text-amber-600 group-hover:scale-110 transition-transform" />,
-  education_public_service: <GraduationCap className="w-5 h-5 text-purple-600 group-hover:scale-110 transition-transform" />
-};
+function ExploreShell({
+  language,
+  setLanguage,
+  user,
+  sessionLoading,
+  isLoggedIn,
+  children,
+}: {
+  language: 'zh' | 'zht' | 'en';
+  setLanguage: React.Dispatch<React.SetStateAction<'zh' | 'zht' | 'en'>>;
+  user: ReturnType<typeof useSession>['user'];
+  sessionLoading: boolean;
+  isLoggedIn: boolean;
+  children: React.ReactNode;
+}) {
+  const [shortlistOpen, setShortlistOpen] = useState(false);
+  const location = useLocation();
+  const t = (zh: string, en: string) => localize(language, zh, en);
+
+  const isExploreActive =
+    location.pathname === '/' ||
+    location.pathname === '/explore' ||
+    location.pathname.startsWith('/university/');
+  const isCompareActive = location.pathname.startsWith('/compare');
+
+  return (
+    <div className="min-h-screen bg-slate-50 text-slate-800 font-sans selection:bg-blue-100 selection:text-blue-900 pb-16 print:bg-white print:pb-0">
+      <header
+        id="main-header"
+        className="sticky top-0 z-40 border-b border-slate-200 bg-white/95 backdrop-blur-xl shadow-xs print:hidden"
+      >
+        <div className="mx-auto flex h-16 max-w-7xl items-center justify-between gap-3 px-4 sm:px-6 lg:px-8">
+          <div className="flex items-center gap-5">
+            <Link to="/" className="flex items-center gap-2.5 group">
+              <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-blue-600 text-white shadow-xs transition-transform group-hover:scale-105">
+                <GraduationCap className="h-5 w-5" />
+              </div>
+              <div className="leading-tight">
+                <div className="text-sm font-extrabold tracking-tight text-slate-900">
+                  CollegeFlow
+                </div>
+                <div className="text-[10px] font-semibold tracking-wide text-slate-500">
+                  {t('本科选校工作台', 'Undergrad Explorer')}
+                </div>
+              </div>
+            </Link>
+
+            <nav className="flex items-center gap-1" aria-label="Main">
+              <Link
+                to="/"
+                className={`inline-flex items-center gap-1.5 rounded-xl px-2.5 py-1.5 text-xs font-semibold transition-colors sm:px-3 ${
+                  isExploreActive
+                    ? 'bg-blue-50 text-blue-700'
+                    : 'text-slate-600 hover:bg-slate-100 hover:text-slate-900'
+                }`}
+              >
+                <Compass className="h-3.5 w-3.5" />
+                <span className="hidden sm:inline">{t('院校探索', 'Explore')}</span>
+              </Link>
+              <Link
+                to="/compare"
+                className={`inline-flex items-center gap-1.5 rounded-xl px-2.5 py-1.5 text-xs font-semibold transition-colors sm:px-3 ${
+                  isCompareActive
+                    ? 'bg-blue-50 text-blue-700'
+                    : 'text-slate-600 hover:bg-slate-100 hover:text-slate-900'
+                }`}
+              >
+                <Columns3 className="h-3.5 w-3.5" />
+                <span className="hidden sm:inline">{t('选校对比', 'Compare')}</span>
+              </Link>
+            </nav>
+          </div>
+
+          <div className="flex items-center gap-2">
+            <ShortlistTriggerButton
+              language={language}
+              onClick={() => setShortlistOpen(true)}
+            />
+
+            <div className="inline-flex rounded-xl border border-slate-200 bg-slate-50 p-0.5 text-[11px] font-semibold">
+              {(
+                [
+                  { code: 'zh', label: '简体' },
+                  { code: 'zht', label: '繁體' },
+                  { code: 'en', label: 'EN' },
+                ] as const
+              ).map((opt) => (
+                <button
+                  key={opt.code}
+                  type="button"
+                  onClick={() => setLanguage(opt.code)}
+                  className={`rounded-lg px-2 py-1 transition-colors cursor-pointer ${
+                    language === opt.code
+                      ? 'bg-white text-slate-900 shadow-xs'
+                      : 'text-slate-500 hover:text-slate-800'
+                  }`}
+                >
+                  {opt.label}
+                </button>
+              ))}
+            </div>
+
+            {sessionLoading ? (
+              <div className="h-7 w-7 animate-spin rounded-full border-2 border-slate-300 border-t-transparent" />
+            ) : isLoggedIn && user ? (
+              <UserMenu user={user} language={language} />
+            ) : (
+              <Link
+                to="/login"
+                className="rounded-xl border border-slate-200 bg-white px-3 py-1.5 text-xs font-semibold text-slate-700 transition-colors hover:border-slate-300 hover:bg-slate-50"
+              >
+                {t('登录', 'Sign In')}
+              </Link>
+            )}
+          </div>
+        </div>
+      </header>
+
+      <main>{children}</main>
+
+      <ShortlistDrawer
+        open={shortlistOpen}
+        onClose={() => setShortlistOpen(false)}
+        language={language}
+      />
+    </div>
+  );
+}
 
 /**
  * Admin page wrapper with router context.
@@ -431,7 +534,6 @@ function AppContent({
   const [searchQuery, setSearchQuery] = useState('');
   const [searchResultsQuery, setSearchResultsQuery] = useState<string | null>(null);
   const navigate = useNavigate();
-  const location = useLocation();
 
   const filteredMajorsCount = useMemo(() => {
     return majors.filter(m => {
@@ -441,42 +543,6 @@ function AppContent({
     }).length;
   }, [selectedBroadField, selectedDetailedField]);
 
-  // Email verification guard: redirect unverified logged-in users to /verify-email
-  // demo@college.edu is a bypass (handled server-side)
-  const isDemoEmail = user?.email?.toLowerCase() === 'demo@college.edu';
-  const needsVerification =
-    isLoggedIn &&
-    user &&
-    !isDemoEmail &&
-    !(user as { emailVerified?: boolean }).emailVerified &&
-    location.pathname !== '/verify-email';
-
-  if (needsVerification) {
-    return <Navigate to="/verify-email" state={{ from: location }} replace />;
-  }
-
-  // Onboarding guard: redirect verified users who haven't completed role setup
-  const isDemoBypass = user?.email?.toLowerCase() === 'demo@college.edu';
-  const isEmailVerified = isDemoBypass || !!user?.emailVerified;
-  const hasUserType = !!user?.userType;
-  const hasRoleFields = (() => {
-    switch (user?.userType) {
-      case 'STUDENT': return !!user.schoolName;
-      case 'TEACHER': return !!user.teacherSubject;
-      case 'COUNSELOR': return !!user.counselorSpecialty;
-      case 'PARENT':
-      case 'OTHER': return true;
-      default: return false;
-    }
-  })();
-  const needsOnboarding = isLoggedIn && isEmailVerified && (!hasUserType || !hasRoleFields);
-  const onOnboarding = location.pathname === '/onboarding';
-
-  if (needsOnboarding && !onOnboarding) {
-    return <Navigate to="/onboarding" state={{ from: location }} replace />;
-  }
-
-  // Multi-level state handlers
   const handleSelectBroadField = (id: string | null) => {
     setSelectedBroadField(id);
     setSelectedDetailedField(null);
@@ -512,96 +578,17 @@ function AppContent({
     setSelectedDetailedField(null);
   };
 
-  // TODO: demo@college.edu bypass — remove after full session migration
-  const handleDemoLogin = () => {
-    // For now, just navigate to home and show guest-mode dashboard
-    // After Better Auth is fully configured, this should create a real session
-    navigate('/');
-  };
-
   return (
-    <div className="min-h-screen bg-slate-50 text-slate-800 font-sans selection:bg-blue-100 selection:text-blue-900 pb-20">
-
-      {/* Top Professional Header Bar */}
-      <header className="border-b border-rose-100/10 border-slate-200 bg-white/95 backdrop-blur-xl sticky top-0 z-50 transition-all duration-200 shadow-xs" id="main-header">
-        <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 h-18 flex items-center justify-between">
-
-          {/* Logo & Headline */}
-          <div className="flex items-center gap-3">
-            <div className="p-2.5 bg-blue-50 border border-blue-100 rounded-xl shadow-xs">
-              <Sparkles className="w-6 h-6 text-blue-600 animate-pulse" />
-            </div>
-            <div>
-              <div className="flex items-center gap-2">
-                <span className="font-extrabold text-sm tracking-wider uppercase text-blue-600">
-                  {language === 'zh' ? '本科专业数据库' : 'Bachelor Majors DB'}
-                </span>
-                <span className="px-1.5 py-0.5 bg-blue-50 border border-blue-150 text-[9px] text-blue-700 rounded font-mono font-bold tracking-widest uppercase">152 MAJORS</span>
-              </div>
-              <h1 className="text-base font-bold text-slate-900 tracking-tight leading-none mt-0.5">
-                {language === 'zh' ? '高校毕业生薪资与行业人才供卷分析系统' : 'Careers Selection & Industry Dynamics Engine'}
-              </h1>
-            </div>
-          </div>
-
-          {/* Bilingual Toggle & Authentication */}
-          <div className="flex items-center gap-2">
-            <button
-              onClick={() => setLanguage(prev => prev === 'zh' ? 'zht' : prev === 'zht' ? 'en' : 'zh')}
-              className="flex items-center gap-1.5 px-3.5 py-2 bg-white hover:bg-slate-50 text-slate-700 hover:text-slate-900 rounded-xl border border-slate-200 text-xs font-semibold transition-all shadow-xs cursor-pointer"
-            >
-              <Globe className="w-3.5 h-3.5 text-blue-600" />
-              <span>
-                {language === 'zh' ? '简体中文' : language === 'zht' ? '繁體中文' : 'English'}
-              </span>
-            </button>
-
-            {sessionLoading ? (
-              <div className="w-8 h-8 border-2 border-slate-300 border-t-transparent rounded-full animate-spin" />
-            ) : isLoggedIn && user ? (
-              <UserMenu user={user} language={language} />
-            ) : (
-              <div className="flex items-center gap-2">
-                <span className="text-[11px] font-semibold text-slate-400 px-2">
-                  {language === 'zh' ? '访客模式' : 'Guest Mode'}
-                </span>
-                <Link
-                  to="/login"
-                  className="flex items-center gap-1 px-3.5 py-2 bg-blue-600 hover:bg-blue-700 text-white rounded-xl text-xs font-bold transition-all shadow-xs cursor-pointer"
-                >
-                  {language === 'zh' ? '登录账号' : 'Sign In'}
-                </Link>
-              </div>
-            )}
-          </div>
-
-        </div>
-      </header>
-
-      {/* Main Container */}
-      <main className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 mt-8 space-y-10">
-
+    <ExploreShell
+      language={language}
+      setLanguage={setLanguage}
+      user={user}
+      sessionLoading={sessionLoading}
+      isLoggedIn={isLoggedIn}
+    >
+      <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 mt-6">
         {!isLoggedIn ? (
-          searchResultsQuery ? (
-            <SearchResultsPage
-              query={searchResultsQuery}
-              isLoggedIn={isLoggedIn}
-              language={language}
-              onBack={() => setSearchResultsQuery(null)}
-              onTriggerAuth={() => navigate('/login')}
-              onNavigateToMajor={(majorId) => setSearchResultsQuery(majorId)}
-              onNavigateToUniversity={(universityId) => navigate(`/university/${universityId}`)}
-            />
-          ) : (
-            <LandingPage
-              language={language}
-              isLoggedIn={isLoggedIn}
-              onTriggerAuth={() => navigate('/login')}
-              onSearch={setSearchResultsQuery}
-              onNavigateToDashboard={(view) => setActiveView(view)}
-              onTriggerMajorLink={handleLinkNationalMajor}
-            />
-          )
+          <ExploreSchoolsPage language={language} />
         ) : (
           <LoggedInDashboard
             language={language}
@@ -622,9 +609,8 @@ function AppContent({
             setSearchResultsQuery={setSearchResultsQuery}
           />
         )}
-
-      </main>
-    </div>
+      </div>
+    </ExploreShell>
   );
 }
 
@@ -637,10 +623,29 @@ export default function App() {
   const { user, loading: sessionLoading } = useSession();
   const { entitlements, isLoggedIn } = useEntitlements(user);
 
+  const wrapShell = (content: React.ReactNode) => (
+    <ExploreShell
+      language={language}
+      setLanguage={setLanguage}
+      user={user}
+      sessionLoading={sessionLoading}
+      isLoggedIn={isLoggedIn}
+    >
+      {content}
+    </ExploreShell>
+  );
+
   return (
     <BrowserRouter>
       <Routes>
-        {/* Public routes */}
+        <Route path="/" element={wrapShell(<ExploreSchoolsPage language={language} />)} />
+        <Route path="/explore" element={wrapShell(<ExploreSchoolsPage language={language} />)} />
+        <Route
+          path="/university/:universityId"
+          element={wrapShell(<UniversityDetailPage language={language} />)}
+        />
+        <Route path="/compare" element={wrapShell(<ComparisonPage language={language} />)} />
+
         <Route path="/login" element={<LoginPage />} />
         <Route path="/register" element={<RegisterPage />} />
         <Route path="/verify-email" element={<VerifyEmailPage />} />
@@ -650,21 +655,15 @@ export default function App() {
         <Route path="/forgot-password" element={<ForgotPasswordPage />} />
         <Route path="/reset-password" element={<ResetPasswordPage />} />
         <Route path="/join" element={<JoinPage />} />
-        <Route path="/university/:universityId" element={<UniversityDetailPage />} />
         <Route path="/subscription" element={<SubscriptionPage />} />
 
-        {/* MVP: Counselor & Student routes — handled by LoggedInDashboard in AppContent */}
-        {/* /dashboard/* routes removed; sidebar-based routing now handled inside AppContent */}
-
-        {/* Admin-only routes */}
         <Route
           path="/admin/users"
           element={<AdminPage language={language} />}
         />
 
-        {/* Main app route */}
         <Route
-          path="/*"
+          path="/dashboard/*"
           element={
             <AppContent
               language={language}
@@ -676,6 +675,8 @@ export default function App() {
             />
           }
         />
+
+        <Route path="*" element={<Navigate to="/" replace />} />
       </Routes>
     </BrowserRouter>
   );

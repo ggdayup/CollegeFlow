@@ -146,11 +146,20 @@ All admin routes require `requireAdmin` middleware (`role === 'ADMIN'`).
 | `GET` | `/api/admin/ipeds/dictionary` | IPEDS metadata dictionary |
 | `GET` | `/api/admin/ipeds/release-status` | Release/import status summary |
 
+## Explore Routes (Public, No Login Required)
+
+| Method | Path | Auth | Description |
+|--------|------|------|-------------|
+| `GET` | `/api/explore/universities` | None | Multi-filter, paginated US undergraduate search backed by `UniversityUndergradProfile` (`q` with alias expansion, `country`, `state`, `control`, `cip`, `maxCoa`, `acceptMin/Max`, `satMin/Max`, `onlyRanked`, `sort`, `page`, `pageSize`, plus optional `sat`/`act`/`annualBudgetUsd`/`sensitivity` for inline soft tiering) |
+| `GET` | `/api/explore/filters` | None | Real state counts, bilingual 2-digit CIP bachelor major families with institution/completion counts, control counts, and COA/acceptance percentiles |
+| `GET` | `/api/explore/universities/:universityId` | None | Full projected undergraduate profile, all `BACHELOR` IPEDS CIP programs ordered by completions, and CDS 2024–25 highlights when `hasCdsData = true` |
+| `POST` | `/api/explore/compare` | None | Stateless comparison for up to 12 `universityIds` returning projected profiles, top 8 bachelor programs per school, and optional soft tier/budget assessments |
+
 ## IPEDS Public Routes
 
 | Method | Path | Auth | Description |
 |--------|------|------|-------------|
-| `GET` | `/api/ipeds/university/:universityId` | None | Public metrics and programs for a university |
+| `GET` | `/api/ipeds/university/:universityId` | None | Public metrics, bachelor programs, university metadata, and projected `UniversityUndergradProfile` summary |
 
 ## Proxy Route
 

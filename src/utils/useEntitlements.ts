@@ -12,26 +12,28 @@ export interface Entitlements {
   canGenerateReports: boolean;
 }
 
+// PRD-011: Monetization and paywall quotas are frozen during Phase 1 restart;
+// Guest and Free tiers receive full exploration, shortlist, and comparison access.
 const GUEST_ENTITLEMENTS: Entitlements = {
-  canViewRadarChart: false,
+  canViewRadarChart: true,
   canCreatePrerequisiteLinks: false,
-  maxBookmarksCount: 2,
+  maxBookmarksCount: 999,
   showPremiumAdBlockers: false,
   tierName: 'Guest Mode',
   tierColor: 'from-slate-500 to-slate-700',
-  maxComparisons: 0,
-  canGenerateReports: false,
+  maxComparisons: 999,
+  canGenerateReports: true,
 };
 
 const FREE_ENTITLEMENTS: Entitlements = {
   canViewRadarChart: true,
   canCreatePrerequisiteLinks: false,
-  maxBookmarksCount: 5,
+  maxBookmarksCount: 999,
   showPremiumAdBlockers: false,
   tierName: 'Free Account',
   tierColor: 'from-blue-500 to-indigo-600',
-  maxComparisons: 1,
-  canGenerateReports: false,
+  maxComparisons: 999,
+  canGenerateReports: true,
 };
 
 const PRO_ENTITLEMENTS: Entitlements = {

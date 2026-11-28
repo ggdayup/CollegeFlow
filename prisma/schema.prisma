@@ -80,6 +80,7 @@ model University {
   externalIdentifiers      UniversityExternalIdentifier[]
   customMajors             UniversityMajorAssociation[]
   rankingLineages          UniversityRankingLineage[]
+  undergradProfile         UniversityUndergradProfile?
 }
 
 model School {
@@ -474,4 +475,53 @@ model StripeSubscription {
 
   @@index([userId])
   @@index([status])
+}
+
+model UniversityUndergradProfile {
+  id                     String     @id @default(uuid())
+  universityId           String     @unique
+  unitId                 String?
+  countryCode            String     @default("US")
+  nameEn                 String
+  nameZh                 String?
+  city                   String?
+  state                  String?
+  controlType            String
+  rankingUsNews          Int?
+  rankingQs              Int?
+  applicants             Int?
+  admitted               Int?
+  enrolled               Int?
+  acceptanceRate         Float?
+  satReading25           Int?
+  satReading75           Int?
+  satMath25              Int?
+  satMath75              Int?
+  satTotal25             Int?
+  satTotal75             Int?
+  actComposite25         Int?
+  actComposite75         Int?
+  tuitionInState         Int?
+  tuitionOutOfState      Int?
+  roomAndBoard           Int?
+  otherExpenses          Int?
+  estimatedOutOfStateCoa Int?
+  gradRate6yr            Float?
+  retentionRate          Float?
+  undergradEnrollment    Int?
+  bachelorMajorCount     Int        @default(0)
+  topCipFamilies         String[]   @default([])
+  hasCdsData             Boolean    @default(false)
+  sourceRelease          String
+  verificationIds        Json
+  updatedAt              DateTime   @updatedAt
+  university             University @relation(fields: [universityId], references: [id], onDelete: Cascade)
+
+  @@index([countryCode, rankingUsNews])
+  @@index([countryCode, acceptanceRate])
+  @@index([countryCode, estimatedOutOfStateCoa])
+  @@index([countryCode, satTotal25, satTotal75])
+  @@index([state])
+  @@index([controlType])
+  @@index([topCipFamilies], type: Gin)
 }

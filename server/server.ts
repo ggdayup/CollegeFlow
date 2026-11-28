@@ -10,6 +10,7 @@ import { betterAuth } from 'better-auth';
 import { createTransporter, sendVerificationEmail, sendResetPasswordEmail } from './email';
 import { createCheckoutSession, createBillingPortalSession, handleWebhookEvent, setPrisma } from './stripe';
 import { generateComparisonPdf } from './pdfGenerator';
+import { createExploreRouter } from './exploreRoutes';
 import { universities as staticUnis } from '../src/data/universitiesData.ts';
 import { expressProxyMiddleware } from '../src/utils/apiProxy.ts';
 import bcrypt from 'bcryptjs';
@@ -1300,6 +1301,9 @@ app.post('/api/users', async (req, res) => {
 // Mount secure API Proxy to FastAPI Python services
 app.use('/api/proxy', expressProxyMiddleware);
 
+// Mount public US undergraduate explore endpoints
+app.use('/api/explore', createExploreRouter(prisma, pool));
+
 // ============================================
 // IPEDS Public Endpoints (student-facing, no technical provenance)
 // ============================================
@@ -1308,17 +1312,36 @@ app.use('/api/proxy', expressProxyMiddleware);
 app.get('/api/ipeds/university/:universityId', async (req, res) => {
   try {
     const { universityId } = req.params;
-    const metrics = await prisma.institutionMetric.findMany({
-      where: { universityId, sourceSystem: 'IPEDS' },
-      include: { metricDefinition: true },
-      orderBy: [{ metricKey: 'asc' }],
-    });
-    const programFields = await prisma.institutionProgramField.findMany({
-      where: { universityId, sourceType: 'IPEDS_PROGRAM_FIELD', degreeLevel: 'BACHELOR' },
-      include: { cip: { select: { code: true, title: true } }, standardMajor: { select: { id: true, nameEn: true, nameZh: true } } },
-      orderBy: [{ displayTitle: 'asc' }],
-    });
-    // Public shape - no sourceTable, sourceVariable, releaseKey, verificationId
+    const [university, undergradProfile] = await Promise.all([
+      prisma.university.findUnique({
+        where: { id: universityId },
+        select: { id: true, nameEn: true, nameZh: true, rankingUsNews: true, countryEn: true },
+      }),
+      prisma.universityUndergradProfile.findUnique({
+        where: { universityId },
+      }),
+    ]);
+
+    const metricWhere = undergradProfile?.unitId
+      ? { unitId: undergradProfile.unitId, sourceSystem: 'IPEDS' }
+      : { universityId, sourceSystem: 'IPEDS' };
+    const programWhere = undergradProfile?.unitId
+      ? { unitId: undergradProfile.unitId, degreeLevel: 'BACHELOR', NOT: { cipCode: { startsWith: '99' } } }
+      : { universityId, degreeLevel: 'BACHELOR', NOT: { cipCode: { startsWith: '99' } } };
+
+    const [metrics, programFields] = await Promise.all([
+      prisma.institutionMetric.findMany({
+        where: metricWhere,
+        include: { metricDefinition: true },
+        orderBy: [{ metricKey: 'asc' }],
+      }),
+      prisma.institutionProgramField.findMany({
+        where: programWhere,
+        include: { cip: { select: { code: true, title: true } }, standardMajor: { select: { id: true, nameEn: true, nameZh: true } } },
+        orderBy: [{ completionsTotal: 'desc' }, { displayTitle: 'asc' }],
+      }),
+    ]);
+
     const publicMetrics = metrics.map(m => ({
       key: m.metricKey,
       label: m.metricDefinition?.labelEn || m.metricKey,
@@ -1330,15 +1353,28 @@ app.get('/api/ipeds/university/:universityId', async (req, res) => {
       displayFormat: m.metricDefinition?.displayFormat,
       unit: m.metricDefinition?.unit,
     }));
-    const publicPrograms = programFields.map(pf => ({
+    const sixDigitPrograms = programFields.filter(pf => pf.cipCode.length === 7);
+    const chosenPrograms = sixDigitPrograms.length > 0 ? sixDigitPrograms : programFields;
+    const publicPrograms = chosenPrograms.map(pf => ({
       id: pf.id,
-      displayTitle: pf.displayTitle,
+      cipCode: pf.cipCode,
+      displayTitle: pf.standardMajor?.nameEn || pf.displayTitle,
       degreeLevel: pf.degreeLevel,
+      completionsTotal: pf.completionsTotal,
       standardMajorId: pf.standardMajorId,
       standardMajorName: pf.standardMajor?.nameEn || null,
       standardMajorNameZh: pf.standardMajor?.nameZh || null,
     }));
-    res.json({ universityId, metrics: publicMetrics, programFields: publicPrograms });
+    res.json({
+      universityId,
+      nameEn: undergradProfile?.nameEn ?? university?.nameEn ?? null,
+      nameZh: undergradProfile?.nameZh ?? university?.nameZh ?? null,
+      rankingUsNews: undergradProfile?.rankingUsNews ?? university?.rankingUsNews ?? null,
+      countryEn: university?.countryEn ?? (undergradProfile?.countryCode === 'US' ? 'United States' : null),
+      profile: undergradProfile,
+      metrics: publicMetrics,
+      programFields: publicPrograms,
+    });
   } catch (e: unknown) {
     console.error('[BFF] Error fetching public IPEDS data:', e);
     res.status(500).json({ error: 'Internal Server Error' });
@@ -2441,11 +2477,15 @@ app.get('/api/comparison/:sessionId', requireSession, async (req, res) => {
     // Build comparison result with 4 lenses
     const optionResults = await Promise.all(
       session.options.map(async (opt) => {
-        // Fetch institution metrics
-        const metrics = await prisma.institutionMetric.findMany({
-          where: { universityId: opt.universityId },
-          include: { metricDefinition: true },
-        });
+        const [metrics, undergradProfile] = await Promise.all([
+          prisma.institutionMetric.findMany({
+            where: { universityId: opt.universityId },
+            include: { metricDefinition: true },
+          }),
+          prisma.universityUndergradProfile.findUnique({
+            where: { universityId: opt.universityId },
+          }),
+        ]);
 
         const metricMap = new Map<string, { valueNumeric: number | null; valueStatus: string }>();
         for (const m of metrics) {
@@ -2456,60 +2496,73 @@ app.get('/api/comparison/:sessionId', requireSession, async (req, res) => {
           const m = metricMap.get(key);
           return m ? m.valueNumeric : null;
         };
-        const getStatus = (key: string) => {
-          const m = metricMap.get(key);
-          return m ? m.valueStatus : 'NOT_IN_UNIVERSE';
-        };
-
         const hasValue = (val: number | null) => val !== null && val > 0;
-        const confidence = (keys: string[]) => {
-          const filled = keys.filter(k => hasValue(getVal(k))).length;
-          if (filled === keys.length) return 'verified';
+        const lensConfidence = (values: Array<number | null>) => {
+          const filled = values.filter(v => hasValue(v)).length;
+          if (filled === values.length) return 'verified';
           if (filled > 0) return 'stale';
           return 'missing';
         };
 
-        const getVerificationId = (keys: string[]) => {
+        const profileVids = (undergradProfile?.verificationIds ?? {}) as Record<string, string>;
+        const getVerificationId = (keys: string[], profileVidKeys: string[]) => {
           const metric = metrics.find(m => keys.includes(m.metricKey) && hasValue(m.valueNumeric));
-          return metric?.verificationId || null;
+          if (metric?.verificationId) return metric.verificationId;
+          for (const pk of profileVidKeys) {
+            if (profileVids[pk]) return profileVids[pk];
+          }
+          return null;
         };
 
-        // Admissions lens
+        const acceptanceRate =
+          getVal('ACCEPT_RATE') ??
+          (undergradProfile?.acceptanceRate != null ? Math.round(undergradProfile.acceptanceRate * 1000) / 10 : null);
+        const sat25th = getVal('SAT_25TH') ?? undergradProfile?.satTotal25 ?? null;
+        const sat75th = getVal('SAT_75TH') ?? undergradProfile?.satTotal75 ?? null;
+        const act25th = getVal('ACT_25TH') ?? undergradProfile?.actComposite25 ?? null;
+        const act75th = getVal('ACT_75TH') ?? undergradProfile?.actComposite75 ?? null;
+
         const admissions = {
-          acceptanceRate: getVal('ACCEPT_RATE'),
+          acceptanceRate,
           medianGpa: getVal('MEDIAN_GPA_X100') ? getVal('MEDIAN_GPA_X100')! / 100 : null,
-          sat25th: getVal('SAT_25TH'),
-          sat75th: getVal('SAT_75TH'),
-          act25th: getVal('ACT_25TH'),
-          act75th: getVal('ACT_75TH'),
-          confidence: confidence(['ACCEPT_RATE', 'SAT_25TH', 'SAT_75TH']),
-          verificationId: getVerificationId(['ACCEPT_RATE', 'SAT_25TH', 'SAT_75TH']),
+          sat25th,
+          sat75th,
+          act25th,
+          act75th,
+          confidence: lensConfidence([acceptanceRate, sat25th, sat75th]),
+          verificationId: getVerificationId(['ACCEPT_RATE', 'SAT_25TH', 'SAT_75TH'], ['acceptanceRate', 'sat']),
         };
 
-        // Outcomes lens
+        const medianSalary2yr = getVal('MEDIAN_EARNINGS_2YR');
+        const medianDebt = getVal('MEDIAN_DEBT');
+        const gradRate =
+          getVal('GRAD_RATE') ??
+          (undergradProfile?.gradRate6yr != null ? Math.round(undergradProfile.gradRate6yr * 1000) / 10 : null);
+
         const outcomes = {
-          medianSalary2yr: getVal('MEDIAN_EARNINGS_2YR'),
-          medianDebt: getVal('MEDIAN_DEBT'),
-          gradRate: getVal('GRAD_RATE'),
-          confidence: confidence(['MEDIAN_EARNINGS_2YR', 'MEDIAN_DEBT', 'GRAD_RATE']),
-          verificationId: getVerificationId(['MEDIAN_EARNINGS_2YR', 'MEDIAN_DEBT', 'GRAD_RATE']),
+          medianSalary2yr,
+          medianDebt,
+          gradRate,
+          confidence: lensConfidence([medianSalary2yr, medianDebt, gradRate]),
+          verificationId: getVerificationId(['MEDIAN_EARNINGS_2YR', 'MEDIAN_DEBT', 'GRAD_RATE'], ['gradRate6yr']),
         };
 
-        // Cost lens
-        const tuitionInState = getVal('TUITION_IN_STATE');
-        const tuitionOutState = getVal('TUITION_OUT_STATE');
-        const roomBoard = getVal('ROOM_BOARD');
-        const totalCost = hasValue(tuitionOutState) && hasValue(roomBoard)
-          ? (tuitionOutState ?? 0) + (roomBoard ?? 0)
-          : (hasValue(tuitionOutState) ? tuitionOutState : (hasValue(roomBoard) ? roomBoard : null));
+        const tuitionInState = getVal('TUITION_IN_STATE') ?? undergradProfile?.tuitionInState ?? null;
+        const tuitionOutState = getVal('TUITION_OUT_STATE') ?? undergradProfile?.tuitionOutOfState ?? null;
+        const roomBoard = getVal('ROOM_BOARD') ?? undergradProfile?.roomAndBoard ?? null;
+        const totalCost =
+          undergradProfile?.estimatedOutOfStateCoa ??
+          (hasValue(tuitionOutState) && hasValue(roomBoard)
+            ? (tuitionOutState ?? 0) + (roomBoard ?? 0)
+            : null);
 
         const cost = {
           tuitionInState,
           tuitionOutState,
           roomBoard,
           totalCost,
-          confidence: confidence(['TUITION_OUT_STATE', 'ROOM_BOARD']),
-          verificationId: getVerificationId(['TUITION_OUT_STATE', 'ROOM_BOARD']),
+          confidence: lensConfidence([tuitionOutState, roomBoard]),
+          verificationId: getVerificationId(['TUITION_OUT_STATE', 'ROOM_BOARD'], ['coa', 'tuitionOutOfState', 'roomAndBoard']),
         };
 
         // Fit lens (rule-based scoring)
@@ -2570,7 +2623,7 @@ app.get('/api/comparison/:sessionId', requireSession, async (req, res) => {
 
           fitScore = Math.round(
             academicScore * 0.3 + financialScore * 0.3 + interestScore * 0.2 +
-            (hasValue(getVal('GRAD_RATE')) ? getVal('GRAD_RATE')! : 50) * 0.2
+            (hasValue(gradRate) ? gradRate! : 50) * 0.2
           );
         }
 

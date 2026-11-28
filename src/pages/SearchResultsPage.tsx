@@ -194,14 +194,8 @@ function UniversityCard({ uni, isLoggedIn, language, onNavigate, onTriggerAuth, 
 
   return (
     <div
-      onClick={() => {
-        if (!isLoggedIn) {
-          onTriggerAuth();
-          return;
-        }
-        onNavigate(uni.id);
-      }}
-      className={`relative bg-white rounded-xl border p-4 transition-all hover:shadow-md ${isLoggedIn ? 'border-slate-200 hover:border-blue-400 cursor-pointer' : 'border-slate-200 cursor-pointer'}`}
+      onClick={() => onNavigate(uni.id)}
+      className="relative bg-white rounded-xl border border-slate-200 hover:border-blue-400 p-4 transition-all hover:shadow-md cursor-pointer"
     >
       <div className="flex items-start justify-between gap-4">
         <div className="flex-1 min-w-0">
@@ -229,14 +223,6 @@ function UniversityCard({ uni, isLoggedIn, language, onNavigate, onTriggerAuth, 
         <span className="flex items-center gap-1"><School className="w-3 h-3" /> {uni.schoolCount} {tr('学院', 'schools')}</span>
         <span className="flex items-center gap-1"><BookOpen className="w-3 h-3" /> {uni.majorCount} {tr('专业', 'majors')}</span>
       </div>
-      {!isLoggedIn && (
-        <div className="absolute inset-0 bg-white/60 backdrop-blur-[2px] rounded-xl flex items-center justify-center opacity-0 hover:opacity-100 transition-opacity">
-          <div className="flex items-center gap-2 text-blue-700 font-semibold text-xs">
-            <Lock className="w-4 h-4" />
-            {tr('登录查看详情', 'Log in to view details')}
-          </div>
-        </div>
-      )}
     </div>
   );
 }

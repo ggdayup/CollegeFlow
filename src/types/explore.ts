@@ -1,0 +1,204 @@
+export type ControlType = 'PUBLIC' | 'PRIVATE_NONPROFIT';
+
+export type TieringSensitivity = 'CONSERVATIVE' | 'BALANCED' | 'AGGRESSIVE';
+
+export type AdmissionTier = 'REACH' | 'TARGET' | 'SAFETY' | 'UNRATED';
+
+export type TierDataGap =
+  | 'NO_STUDENT_SCORES'
+  | 'NO_TEST_PERCENTILES'
+  | 'NO_ACCEPTANCE_RATE'
+  | 'NO_ADMISSIONS_DATA';
+
+export type BudgetFit = 'WITHIN' | 'STRETCH' | 'OVER' | 'UNKNOWN';
+
+export interface StudentBackground {
+  sat?: number | null;
+  act?: number | null;
+  annualBudgetUsd?: number | null;
+  intendedCip?: string | null;
+  sensitivity?: TieringSensitivity;
+}
+
+export interface TierAssessment {
+  tier: AdmissionTier;
+  compositeScore: number | null;
+  scorePos: number | null;
+  selectivityScore: number | null;
+  usedTest: 'SAT' | 'ACT' | null;
+  sensitivity: TieringSensitivity;
+  dataGap: TierDataGap | null;
+  lowSelectivityAdvisoryEn: string | null;
+  lowSelectivityAdvisoryZh: string | null;
+  rawSummaryEn: string;
+  rawSummaryZh: string;
+  reasonsEn: string[];
+  reasonsZh: string[];
+}
+
+export interface BudgetAssessment {
+  fit: BudgetFit;
+  estimatedCoa: number | null;
+  annualBudgetUsd: number | null;
+  deltaUsd: number | null;
+  labelEn: string;
+  labelZh: string;
+  reasonEn: string;
+  reasonZh: string;
+}
+
+export interface ExploreUniversityAdmissions {
+  acceptanceRate: number | null;
+  applicants: number | null;
+  admitted: number | null;
+  enrolled: number | null;
+  satTotal25: number | null;
+  satTotal75: number | null;
+  satReading25: number | null;
+  satReading75: number | null;
+  satMath25: number | null;
+  satMath75: number | null;
+  actComposite25: number | null;
+  actComposite75: number | null;
+}
+
+export interface ExploreUniversityCost {
+  tuitionInState: number | null;
+  tuitionOutOfState: number | null;
+  roomAndBoard: number | null;
+  otherExpenses: number | null;
+  estimatedOutOfStateCoa: number | null;
+}
+
+export interface ExploreUniversityOutcomes {
+  gradRate6yr: number | null;
+  retentionRate: number | null;
+  undergradEnrollment: number | null;
+}
+
+export interface ExploreUniversityAcademics {
+  bachelorMajorCount: number;
+  topCipFamilies: string[];
+}
+
+export interface ExploreUniversityProvenance {
+  sourceSystem: 'IPEDS';
+  academicYear: '2024-25';
+  releaseKey: string;
+  hasCdsData: boolean;
+  verificationIds: Record<string, string>;
+}
+
+export interface ExploreUniversityItem {
+  universityId: string;
+  unitId: string | null;
+  countryCode: string;
+  nameEn: string;
+  nameZh: string | null;
+  city: string | null;
+  state: string | null;
+  controlType: ControlType;
+  rankingUsNews: number | null;
+  rankingQs: number | null;
+  admissions: ExploreUniversityAdmissions;
+  cost: ExploreUniversityCost;
+  outcomes: ExploreUniversityOutcomes;
+  academics: ExploreUniversityAcademics;
+  provenance: ExploreUniversityProvenance;
+  tierAssessment?: TierAssessment;
+  budgetAssessment?: BudgetAssessment;
+}
+
+export interface ExploreProgramItem {
+  cipCode: string;
+  cip2: string;
+  displayTitle: string;
+  familyNameEn: string;
+  familyNameZh: string;
+  completionsTotal: number | null;
+  standardMajorId: string | null;
+  standardMajorName: string | null;
+  standardMajorNameZh: string | null;
+}
+
+export interface CdsHighlight {
+  section: string;
+  path: string;
+  labelEn: string;
+  labelZh: string;
+  value: string;
+  academicYear: string;
+}
+
+export interface ExploreUniversityDetail extends ExploreUniversityItem {
+  programs: ExploreProgramItem[];
+  cdsHighlights: CdsHighlight[];
+}
+
+export interface ExplorePagination {
+  page: number;
+  pageSize: number;
+  total: number;
+  totalPages: number;
+}
+
+export interface ExploreUniversitiesResponse {
+  items: ExploreUniversityItem[];
+  pagination: ExplorePagination;
+}
+
+export interface ExploreFilterStateOption {
+  code: string;
+  count: number;
+}
+
+export interface ExploreFilterCipOption {
+  code: string;
+  nameEn: string;
+  nameZh: string;
+  universityCount: number;
+  completionsTotal: number;
+}
+
+export interface ExploreFiltersResponse {
+  states: ExploreFilterStateOption[];
+  cipFamilies: ExploreFilterCipOption[];
+  controlCounts: Record<ControlType, number>;
+  summary: {
+    totalUniversities: number;
+    rankedCount: number;
+    withAcceptanceRate: number;
+    withSat: number;
+    withCoa: number;
+    coaPercentiles: { p25: number | null; p50: number | null; p75: number | null };
+    acceptancePercentiles: { p25: number | null; p50: number | null; p75: number | null };
+  };
+}
+
+export interface ExploreCompareItem extends ExploreUniversityItem {
+  topPrograms: ExploreProgramItem[];
+}
+
+export interface ExploreCompareResponse {
+  items: ExploreCompareItem[];
+}
+
+export interface ShortlistItem {
+  universityId: string;
+  unitId: string | null;
+  nameEn: string;
+  nameZh: string | null;
+  state: string | null;
+  controlType: ControlType;
+  rankingUsNews: number | null;
+  acceptanceRate: number | null;
+  estimatedOutOfStateCoa: number | null;
+  satTotal25: number | null;
+  satTotal75: number | null;
+  actComposite25?: number | null;
+  actComposite75?: number | null;
+  systemTier: AdmissionTier;
+  manualTier: Exclude<AdmissionTier, 'UNRATED'> | null;
+  note: string;
+  addedAt: string;
+}

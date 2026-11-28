@@ -57,7 +57,7 @@ function sanitizeBackground(raw: unknown): StudentBackground {
   return {
     sat: parseOptionalNumber(obj.sat, 400, 1600),
     act: parseOptionalNumber(obj.act, 1, 36),
-    annualBudgetUsd: parseOptionalNumber(obj.annualBudgetUsd, 1000, 500000),
+    annualBudgetUsd: parseOptionalNumber(obj.annualBudgetUsd, 1000, 1000000),
     intendedCip: typeof obj.intendedCip === 'string' && obj.intendedCip.trim() ? obj.intendedCip.trim() : null,
     sensitivity: isValidSensitivity(obj.sensitivity) ? obj.sensitivity : 'BALANCED',
   };

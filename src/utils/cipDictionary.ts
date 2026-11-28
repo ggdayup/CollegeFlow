@@ -1,7 +1,23 @@
+/**
+ * @intent Bilingual NCES CIP 2020 2-digit family and 6-digit undergraduate major dictionaries with display formatting.
+ * @constraint Keep pure TypeScript with zero browser/DOM imports so both React pages and server routes share one source of truth.
+ */
 export interface CipFamilyLabel {
   code: string;
   nameEn: string;
   nameZh: string;
+}
+
+export interface ProgramDisplayInput {
+  cipCode: string;
+  displayTitle: string;
+  standardMajorNameZh?: string | null;
+  familyNameZh?: string;
+}
+
+export interface ProgramDisplayName {
+  primary: string;
+  secondary: string | null;
 }
 
 export const CIP_2DIGIT_DICTIONARY: Record<string, CipFamilyLabel> = {
@@ -45,8 +61,115 @@ export const CIP_2DIGIT_DICTIONARY: Record<string, CipFamilyLabel> = {
   '54': { code: '54', nameEn: 'History', nameZh: '历史学' },
 };
 
+export const CIP_6DIGIT_ZH_DICTIONARY: Record<string, string> = {
+  '01.0000': '农学（通识）',
+  '01.0901': '动物科学',
+  '03.0104': '环境科学',
+  '04.0201': '建筑学',
+  '04.0902': '建筑与建造科学技术',
+  '09.0100': '传播学',
+  '09.0101': '言语传播与修辞学',
+  '09.0401': '新闻学',
+  '09.0701': '广播电视学',
+  '09.0702': '数字传播与多媒体',
+  '11.0101': '计算机与信息科学',
+  '11.0103': '信息技术',
+  '11.0401': '信息科学',
+  '11.0701': '计算机科学',
+  '11.1003': '网络安全与信息保障',
+  '13.0101': '教育学',
+  '13.1001': '特殊教育',
+  '13.1202': '小学教育',
+  '13.1210': '学前教育',
+  '14.0101': '工程学（通识）',
+  '14.0201': '航空航天工程',
+  '14.0501': '生物医学工程',
+  '14.0701': '化学工程',
+  '14.0801': '土木工程',
+  '14.0901': '计算机工程',
+  '14.1001': '电子与电气工程',
+  '14.1201': '工程物理与应用物理',
+  '14.1301': '工程科学',
+  '14.1901': '机械工程',
+  '14.3501': '工业工程',
+  '14.3701': '运筹学',
+  '14.9999': '工程学（其他方向）',
+  '19.0701': '人类发展与家庭研究',
+  '23.0101': '英语语言文学',
+  '24.0101': '博雅教育与文理通识',
+  '24.0102': '通识研究',
+  '26.0101': '生物学',
+  '26.0102': '生物医学科学',
+  '26.0202': '生物化学',
+  '26.0204': '分子生物学',
+  '26.0210': '生物化学与分子生物学',
+  '26.1501': '神经科学',
+  '26.9999': '生物与生物医学科学（其他方向）',
+  '27.0101': '数学',
+  '27.0301': '应用数学',
+  '27.0304': '计算与应用数学',
+  '27.0501': '统计学',
+  '30.0000': '跨学科综合研究',
+  '30.1801': '自然科学',
+  '30.2001': '国际与全球化研究',
+  '30.2701': '人类生物学',
+  '30.7001': '数据科学',
+  '30.7104': '金融分析',
+  '30.9999': '跨学科研究（其他方向）',
+  '31.0501': '体育与运动科学',
+  '31.0504': '体育与健身管理',
+  '31.0505': '运动科学与人体运动学',
+  '38.0101': '哲学',
+  '40.0501': '化学',
+  '40.0801': '物理学',
+  '42.0101': '心理学',
+  '42.2704': '实验心理学',
+  '42.2799': '研究与实验心理学（其他方向）',
+  '43.0103': '刑事司法与执法管理',
+  '43.0104': '刑事司法与安全研究',
+  '44.0201': '社区组织与公益倡导',
+  '44.0501': '公共政策分析',
+  '44.0701': '社会工作',
+  '45.0101': '社会科学（通识）',
+  '45.0601': '经济学',
+  '45.0603': '计量经济学与定量经济学',
+  '45.0901': '国际关系与事务',
+  '45.1001': '政治学与政府管理',
+  '45.1101': '社会学',
+  '50.0409': '平面设计',
+  '50.0501': '戏剧与表演艺术',
+  '50.0701': '艺术学',
+  '50.0702': '纯艺术与工作室艺术',
+  '50.0901': '音乐学',
+  '50.0903': '音乐表演',
+  '51.0000': '健康科学',
+  '51.0701': '医疗卫生管理',
+  '51.2201': '公共卫生',
+  '51.2210': '国际公共卫生与全球健康',
+  '51.3801': '护理学',
+  '52.0101': '商科（通识）',
+  '52.0201': '工商管理',
+  '52.0301': '会计学',
+  '52.0801': '金融学',
+  '52.0904': '酒店管理',
+  '52.1002': '劳动与产业关系',
+  '52.1301': '管理科学',
+  '52.1399': '管理科学与定量方法（其他方向）',
+  '52.1401': '市场营销',
+  '54.0101': '历史学',
+};
+
+const LEGACY_CIP_TITLE_RE = /^CIP\s+\d{2}(?:\.\d{4})?(?:\s*\/\s*Level\s*\d+)?$/i;
+
+function normalizeCip6Code(cipCode: string): string {
+  const trimmed = cipCode.trim();
+  const compactMatch = /^(\d{2})(\d{4})$/.exec(trimmed);
+  if (compactMatch) return `${compactMatch[1]}.${compactMatch[2]}`;
+  return trimmed;
+}
+
 export function getCip2Label(cipCode: string): CipFamilyLabel {
-  const cip2 = cipCode.slice(0, 2);
+  const cip2 = cipCode.trim().slice(0, 2);
   return (
     CIP_2DIGIT_DICTIONARY[cip2] ?? {
       code: cip2,
@@ -54,4 +177,46 @@ export function getCip2Label(cipCode: string): CipFamilyLabel {
       nameZh: `专业大类 ${cip2}`,
     }
   );
+}
+
+export function getCip6ZhLabel(cipCode: string): string | null {
+  return CIP_6DIGIT_ZH_DICTIONARY[normalizeCip6Code(cipCode)] ?? null;
+}
+
+export function formatProgramDisplayName(
+  prog: ProgramDisplayInput,
+  language: 'zh' | 'zht' | 'en'
+): ProgramDisplayName {
+  const cleanedRaw = prog.displayTitle.trim().replace(/\.+$/, '').trim();
+  const cleanEnglishTitle =
+    cleanedRaw && !LEGACY_CIP_TITLE_RE.test(cleanedRaw) ? cleanedRaw : null;
+  const family = getCip2Label(prog.cipCode);
+
+  if (language === 'en') {
+    return {
+      primary: cleanEnglishTitle ?? family.nameEn,
+      secondary: null,
+    };
+  }
+
+  const zhName = prog.standardMajorNameZh?.trim() || getCip6ZhLabel(prog.cipCode);
+  if (zhName) {
+    return {
+      primary: zhName,
+      secondary: cleanEnglishTitle,
+    };
+  }
+
+  const fallbackFamilyZh = prog.familyNameZh?.trim() || family.nameZh;
+  if (cleanEnglishTitle) {
+    return {
+      primary: cleanEnglishTitle,
+      secondary: prog.familyNameZh?.trim() || null,
+    };
+  }
+
+  return {
+    primary: fallbackFamilyZh,
+    secondary: null,
+  };
 }

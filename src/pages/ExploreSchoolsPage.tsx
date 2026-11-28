@@ -1,5 +1,5 @@
 /**
- * @intent Zero-barrier US undergraduate data workbench (/explore) backed by IPEDS 2024-25 with progressive soft tiering and chat handoff banner (PRD-011, PRD-309).
+ * @intent Zero-barrier US undergraduate data workbench (/explore) backed by IPEDS with progressive soft tiering and chat handoff banner (PRD-011, PRD-309).
  * @constraint All statistics come from /api/explore/* with verifiable provenance; no external links or login walls.
  */
 import { useEffect, useMemo, useState } from 'react';
@@ -21,7 +21,7 @@ import {
   ShieldCheck,
   X,
 } from 'lucide-react';
-import BackgroundBar from '../components/BackgroundBar';
+import BackgroundBar, { fetchExploreFiltersOnce } from '../components/BackgroundBar';
 import { getCip2Label } from '../utils/cipDictionary';
 import type {
   ControlType,
@@ -34,6 +34,7 @@ import {
   formatAcceptanceRate,
   formatControlLabel,
   formatCount,
+  formatIpedsLabel,
   formatPercent,
   formatRange,
   formatUniversityPrimaryName,
@@ -50,14 +51,6 @@ import { evaluateBudgetFit, evaluateUniversityTier } from '../utils/tieringEngin
 interface ExploreSchoolsPageProps {
   language: ExploreLanguage;
 }
-
-const MAX_COA_OPTIONS: ReadonlyArray<{ value: string; labelZh: string; labelEn: string }> = [
-  { value: '', labelZh: '费用不限', labelEn: 'Any COA' },
-  { value: '45000', labelZh: '≤ $45K / 年', labelEn: '≤ $45K / yr' },
-  { value: '60000', labelZh: '≤ $60K / 年', labelEn: '≤ $60K / yr' },
-  { value: '75000', labelZh: '≤ $75K / 年', labelEn: '≤ $75K / yr' },
-  { value: '90000', labelZh: '≤ $90K / 年', labelEn: '≤ $90K / yr' },
-];
 
 const SORT_OPTIONS: ReadonlyArray<{ value: string; labelZh: string; labelEn: string }> = [
   { value: 'default', labelZh: '默认推荐', labelEn: 'Recommended' },
@@ -92,6 +85,8 @@ export default function ExploreSchoolsPage({ language }: ExploreSchoolsPageProps
 
   const [chatBannerDismissed, setChatBannerDismissed] = useState(false);
   const [searchDraft, setSearchDraft] = useState(queryParam);
+  const [customCoaOpen, setCustomCoaOpen] = useState(false);
+  const [customCoaDraft, setCustomCoaDraft] = useState('');
   const [filters, setFilters] = useState<ExploreFiltersResponse | null>(null);
   const [result, setResult] = useState<ExploreUniversitiesResponse | null>(null);
   const [loading, setLoading] = useState(true);
@@ -125,17 +120,9 @@ export default function ExploreSchoolsPage({ language }: ExploreSchoolsPageProps
 
   useEffect(() => {
     let active = true;
-    fetch('/api/explore/filters')
-      .then((res) => {
-        if (!res.ok) throw new Error('Failed to load filters');
-        return res.json() as Promise<ExploreFiltersResponse>;
-      })
-      .then((data) => {
-        if (active) setFilters(data);
-      })
-      .catch(() => {
-        // Filter options gracefully degrade to static controls if unreachable
-      });
+    fetchExploreFiltersOnce().then((data) => {
+      if (active && data) setFilters(data);
+    });
     return () => {
       active = false;
     };
@@ -195,14 +182,39 @@ export default function ExploreSchoolsPage({ language }: ExploreSchoolsPageProps
 
   const resetFilters = () => {
     setSearchDraft('');
+    setCustomCoaOpen(false);
+    setCustomCoaDraft('');
     setSearchParams(new URLSearchParams());
   };
 
-  const totalCatalogCount = filters?.summary.totalUniversities ?? 2450;
+  const applyCustomCoa = () => {
+    const trimmed = customCoaDraft.trim();
+    if (!trimmed) {
+      setCustomCoaOpen(false);
+      updateFilter('maxCoa', null);
+      return;
+    }
+    const parsed = Number(trimmed);
+    if (Number.isFinite(parsed) && parsed > 0) {
+      updateFilter('maxCoa', String(Math.round(parsed)));
+      setCustomCoaOpen(false);
+    }
+  };
+
+  const totalCatalogCount = filters?.summary.totalUniversities ?? null;
+  const ipedsLabel = formatIpedsLabel(filters?.summary.dataProvenance?.academicYearLabel);
   const pagination = result?.pagination;
 
   const hasScores = background.sat != null || background.act != null;
   const hasBudget = background.annualBudgetUsd != null;
+
+  const dbCoaOptions = filters?.coaOptions ?? [];
+  const coaRangeMax = filters?.summary.coaRange.max ?? null;
+  const coaMaxK =
+    coaRangeMax != null && Number.isFinite(coaRangeMax)
+      ? Math.round(coaRangeMax / 1000)
+      : null;
+  const rankedCount = filters?.summary.rankedCount ?? null;
 
   const hasCustomCipOption =
     Boolean(cipParam) && !(filters?.cipFamilies ?? []).some((fam) => fam.code === cipParam);
@@ -210,11 +222,43 @@ export default function ExploreSchoolsPage({ language }: ExploreSchoolsPageProps
   const hasCustomStateOption =
     Boolean(stateParam) && !(filters?.states ?? []).some((st) => st.code === stateParam);
   const hasCustomMaxCoaOption =
-    Boolean(maxCoaParam) && !MAX_COA_OPTIONS.some((opt) => opt.value === maxCoaParam);
-  const customMaxCoaK =
-    hasCustomMaxCoaOption && Number.isFinite(Number(maxCoaParam))
-      ? Math.round(Number(maxCoaParam) / 1000)
+    Boolean(maxCoaParam) && !dbCoaOptions.some((opt) => String(opt.maxUsd) === maxCoaParam);
+  const customMaxCoaNum =
+    hasCustomMaxCoaOption && Number.isFinite(Number(maxCoaParam)) && Number(maxCoaParam) > 0
+      ? Number(maxCoaParam)
       : null;
+  const customMaxCoaDisplay =
+    customMaxCoaNum != null
+      ? customMaxCoaNum >= 1000
+        ? `$${Math.round(customMaxCoaNum / 1000)}K`
+        : `$${Math.round(customMaxCoaNum)}`
+      : null;
+
+  const controlOptions: ReadonlyArray<{
+    value: '' | ControlType;
+    labelZh: string;
+    labelEn: string;
+    count: number | null;
+  }> = [
+    {
+      value: '',
+      labelZh: '全部',
+      labelEn: 'All',
+      count: filters ? totalCatalogCount : null,
+    },
+    {
+      value: 'PUBLIC',
+      labelZh: '公立',
+      labelEn: 'Public',
+      count: filters ? (filters.controlCounts.PUBLIC ?? 0) : null,
+    },
+    {
+      value: 'PRIVATE_NONPROFIT',
+      labelZh: '私立非营利',
+      labelEn: 'Private',
+      count: filters ? (filters.controlCounts.PRIVATE_NONPROFIT ?? 0) : null,
+    },
+  ];
 
   return (
     <div className="mx-auto max-w-7xl space-y-5 px-4 py-6 sm:px-6 lg:px-8">
@@ -250,13 +294,15 @@ export default function ExploreSchoolsPage({ language }: ExploreSchoolsPageProps
         <div className="flex flex-wrap items-center gap-2">
           <div className="inline-flex items-center gap-2 rounded-xl border border-blue-200 bg-blue-600 px-3.5 py-2 text-xs font-bold text-white shadow-xs">
             <span>
-              {t(
-                `美国本科 · ${totalCatalogCount.toLocaleString('en-US')} 所`,
-                `US Undergrad · ${totalCatalogCount.toLocaleString('en-US')} Schools`
-              )}
+              {totalCatalogCount != null
+                ? t(
+                    `美国本科 · ${totalCatalogCount.toLocaleString('en-US')} 所`,
+                    `US Undergrad · ${totalCatalogCount.toLocaleString('en-US')} Schools`
+                  )
+                : t('美国本科', 'US Undergrad')}
             </span>
             <span className="rounded-md bg-white/20 px-1.5 py-0.5 font-mono text-[10px] font-semibold tracking-wide">
-              IPEDS 2024–25
+              {ipedsLabel}
             </span>
           </div>
 
@@ -278,13 +324,17 @@ export default function ExploreSchoolsPage({ language }: ExploreSchoolsPageProps
 
         <p className="text-xs text-slate-500">
           {t(
-            '数据来源：美国教育部 IPEDS 2024–25（全部四年制公立与非营利私立本科院校）',
-            'Source: U.S. Dept. of Education IPEDS 2024–25 (4-yr public & private nonprofit institutions)'
+            `数据来源：美国教育部 ${ipedsLabel}（全部四年制公立与非营利私立本科院校）`,
+            `Source: U.S. Dept. of Education ${ipedsLabel} (4-yr public & private nonprofit institutions)`
           )}
         </p>
       </div>
 
-      <BackgroundBar language={language} />
+      <BackgroundBar
+        language={language}
+        coaOptions={filters?.coaOptions}
+        coaRange={filters?.summary.coaRange}
+      />
 
       <section className="rounded-2xl border border-slate-200/90 bg-white p-4 shadow-xs">
         <div className="grid grid-cols-1 gap-3 md:grid-cols-12">
@@ -379,13 +429,7 @@ export default function ExploreSchoolsPage({ language }: ExploreSchoolsPageProps
         <div className="mt-3 flex flex-wrap items-center justify-between gap-3 border-t border-slate-100 pt-3">
           <div className="flex flex-wrap items-center gap-2">
             <div className="inline-flex rounded-xl border border-slate-200 bg-slate-50 p-0.5 text-xs">
-              {(
-                [
-                  { value: '', labelZh: '全部性质', labelEn: 'All' },
-                  { value: 'PUBLIC', labelZh: '公立', labelEn: 'Public' },
-                  { value: 'PRIVATE_NONPROFIT', labelZh: '私立非营利', labelEn: 'Private' },
-                ] as const
-              ).map((opt) => {
+              {controlOptions.map((opt) => {
                 const active = controlParam === opt.value;
                 return (
                   <button
@@ -396,31 +440,107 @@ export default function ExploreSchoolsPage({ language }: ExploreSchoolsPageProps
                       active ? 'bg-white text-slate-900 shadow-xs' : 'text-slate-600 hover:text-slate-900'
                     }`}
                   >
-                    {t(opt.labelZh, opt.labelEn)}
+                    <span>{t(opt.labelZh, opt.labelEn)}</span>
+                    {opt.count != null && (
+                      <span className={`ml-1 font-normal tabular-nums ${active ? 'text-slate-500' : 'text-slate-400'}`}>
+                        ({opt.count.toLocaleString('en-US')})
+                      </span>
+                    )}
                   </button>
                 );
               })}
             </div>
 
-            <select
-              aria-label={t('最高年度预估费用', 'Max Annual COA')}
-              value={maxCoaParam}
-              onChange={(e) => updateFilter('maxCoa', e.target.value || null)}
-              className="rounded-xl border border-slate-200 bg-slate-50/70 px-2.5 py-1.5 text-xs font-semibold text-slate-700 focus:border-blue-500 focus:bg-white focus:outline-none"
-            >
-              {MAX_COA_OPTIONS.map((opt) => (
-                <option key={opt.value || 'any'} value={opt.value}>
-                  {t(opt.labelZh, opt.labelEn)}
+            <div className="inline-flex flex-wrap items-center gap-1.5">
+              <select
+                aria-label={t('最高年度预估费用', 'Max Annual COA')}
+                value={customCoaOpen ? '__custom__' : maxCoaParam}
+                onChange={(e) => {
+                  const val = e.target.value;
+                  if (val === '__custom__') {
+                    setCustomCoaDraft(maxCoaParam);
+                    setCustomCoaOpen(true);
+                    return;
+                  }
+                  setCustomCoaOpen(false);
+                  setCustomCoaDraft('');
+                  updateFilter('maxCoa', val || null);
+                }}
+                className="rounded-xl border border-slate-200 bg-slate-50/70 px-2.5 py-1.5 text-xs font-semibold text-slate-700 focus:border-blue-500 focus:bg-white focus:outline-none"
+              >
+                <option value="">
+                  {coaMaxK != null
+                    ? t(`费用不限（全库最高 $${coaMaxK}K/年）`, `Any COA (up to $${coaMaxK}K/yr)`)
+                    : t('费用不限', 'Any COA')}
                 </option>
-              ))}
-              {hasCustomMaxCoaOption && (
-                <option value={maxCoaParam}>
-                  {customMaxCoaK != null
-                    ? t(`≤ $${customMaxCoaK}K / 年`, `≤ $${customMaxCoaK}K / yr`)
-                    : maxCoaParam}
+                {dbCoaOptions.map((opt) => {
+                  const k = Math.round(opt.maxUsd / 1000);
+                  const countText = opt.count.toLocaleString('en-US');
+                  return (
+                    <option key={opt.maxUsd} value={String(opt.maxUsd)}>
+                      {t(`≤ $${k}K / 年 (${countText} 所)`, `≤ $${k}K / yr (${countText})`)}
+                    </option>
+                  );
+                })}
+                {hasCustomMaxCoaOption && (
+                  <option value={maxCoaParam}>
+                    {customMaxCoaDisplay != null
+                      ? filters
+                        ? t(`≤ ${customMaxCoaDisplay} / 年 (自定义)`, `≤ ${customMaxCoaDisplay} / yr (Custom)`)
+                        : t(`≤ ${customMaxCoaDisplay} / 年`, `≤ ${customMaxCoaDisplay} / yr`)
+                      : maxCoaParam}
+                  </option>
+                )}
+                <option value="__custom__">
+                  {t('自定义费用上限...', 'Custom max COA...')}
                 </option>
+              </select>
+
+              {customCoaOpen && (
+                <form
+                  onSubmit={(e) => {
+                    e.preventDefault();
+                    applyCustomCoa();
+                  }}
+                  className="inline-flex items-center gap-1"
+                >
+                  <div className="relative">
+                    <span className="pointer-events-none absolute left-2 top-1/2 -translate-y-1/2 text-xs font-semibold text-slate-400">
+                      $
+                    </span>
+                    <input
+                      type="text"
+                      inputMode="numeric"
+                      autoFocus
+                      aria-label={t('自定义最高年度费用（美元）', 'Custom max annual COA (USD)')}
+                      value={customCoaDraft}
+                      onChange={(e) => setCustomCoaDraft(e.target.value.replace(/[^\d]/g, '').slice(0, 8))}
+                      onKeyDown={(e) => {
+                        if (e.key === 'Escape') {
+                          setCustomCoaOpen(false);
+                        }
+                      }}
+                      placeholder={t('如 100000', 'e.g. 100000')}
+                      className="w-28 rounded-xl border border-blue-300 bg-white py-1.5 pl-5 pr-2 text-xs font-semibold text-slate-900 tabular-nums placeholder:text-slate-400 focus:border-blue-500 focus:outline-none focus:ring-2 focus:ring-blue-500/15"
+                    />
+                  </div>
+                  <button
+                    type="submit"
+                    className="rounded-xl bg-blue-600 px-2.5 py-1.5 text-xs font-semibold text-white transition-colors hover:bg-blue-700 cursor-pointer"
+                  >
+                    {t('应用', 'Apply')}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setCustomCoaOpen(false)}
+                    aria-label={t('取消自定义费用', 'Cancel custom COA')}
+                    className="rounded-lg p-1 text-slate-400 transition-colors hover:bg-slate-100 hover:text-slate-600 cursor-pointer"
+                  >
+                    <X className="h-3.5 w-3.5" />
+                  </button>
+                </form>
               )}
-            </select>
+            </div>
 
             <button
               type="button"
@@ -433,7 +553,12 @@ export default function ExploreSchoolsPage({ language }: ExploreSchoolsPageProps
               }`}
             >
               <Award className="h-3.5 w-3.5" />
-              {t('仅看 Top 50', 'Top 50 Only')}
+              {rankedCount != null
+                ? t(
+                    `仅看有排名院校 (${rankedCount.toLocaleString('en-US')} 所)`,
+                    `Ranked Only (${rankedCount.toLocaleString('en-US')})`
+                  )
+                : t('仅看有排名院校', 'Ranked Only')}
             </button>
 
             {hasAnyFilter && (
@@ -475,7 +600,7 @@ export default function ExploreSchoolsPage({ language }: ExploreSchoolsPageProps
         <div className="flex items-center justify-center py-20">
           <div className="flex items-center gap-3 text-sm text-slate-500">
             <Loader2 className="h-5 w-5 animate-spin text-blue-600" />
-            <span>{t('正在查询 IPEDS 2024–25 美国本科数据...', 'Loading IPEDS 2024–25 catalog...')}</span>
+            <span>{t(`正在查询 ${ipedsLabel} 美国本科数据...`, `Loading ${ipedsLabel} catalog...`)}</span>
           </div>
         </div>
       ) : result && result.items.length === 0 ? (
@@ -485,8 +610,8 @@ export default function ExploreSchoolsPage({ language }: ExploreSchoolsPageProps
           </p>
           <p className="mt-1 text-sm text-slate-500">
             {t(
-              '可以尝试放宽费用上限、取消「仅看 Top 50」或更换专业大类关键词。',
-              'Try widening the COA cap, toggling off Top 50 Only, or clearing a filter.'
+              '可以尝试放宽费用上限、取消「仅看有排名院校」或更换专业大类关键词。',
+              'Try widening the COA cap, toggling off Ranked Only, or clearing a filter.'
             )}
           </p>
           {hasAnyFilter && (
@@ -605,6 +730,7 @@ function UniversityExploreCard({
   const testValue = satStr ?? actStr;
   const missingLabel = t('暂无官方数据', 'Not reported');
 
+  const cardIpedsLabel = formatIpedsLabel(uni.provenance.academicYear);
   const locationText = [uni.city, uni.state].filter(Boolean).join(', ');
   const advisory =
     language === 'en'
@@ -715,8 +841,8 @@ function UniversityExploreCard({
                 {tierAssessment.dataGap === 'NO_TEST_PERCENTILES' && (
                   <p className="mt-1 text-amber-700">
                     {t(
-                      '该校 IPEDS 2024–25 未提供标化分位，分档仅参考官方录取率。',
-                      'IPEDS 2024–25 did not report test percentiles; tier relies on acceptance rate only.'
+                      `该校 ${cardIpedsLabel} 未提供标化分位，分档仅参考官方录取率。`,
+                      `${cardIpedsLabel} did not report test percentiles; tier relies on acceptance rate only.`
                     )}
                   </p>
                 )}
@@ -775,7 +901,7 @@ function UniversityExploreCard({
           >
             <Database className="h-3 w-3" />
             <span>
-              IPEDS {uni.provenance.academicYear}
+              {cardIpedsLabel}
               {uni.unitId ? ` · UNITID ${uni.unitId}` : ''}
             </span>
           </button>

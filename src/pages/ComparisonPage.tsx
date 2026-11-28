@@ -1,6 +1,6 @@
 /**
  * @intent Open-access side-by-side US undergrad comparison matrix with print/PDF layout and family shortlist sharing (PRD-011, PRD-403).
- * @constraint Hydrate all displayed statistics strictly from /api/explore/compare with verifiable IPEDS 2024-25 provenance.
+ * @constraint Hydrate all displayed statistics strictly from /api/explore/compare with verifiable IPEDS provenance.
  */
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
@@ -27,11 +27,14 @@ import type {
   ExploreUniversityItem,
   SharedShortlistInputItem,
 } from '../types/explore';
+import { formatProgramDisplayName } from '../utils/cipDictionary';
 import {
   BUDGET_META,
+  deriveItemsIpedsLabel,
   formatAcceptanceRate,
   formatControlLabel,
   formatCount,
+  formatIpedsLabel,
   formatPercent,
   formatRange,
   formatUniversityPrimaryName,
@@ -219,6 +222,8 @@ export default function ComparisonPage({ language = 'zh' }: ComparisonPageProps)
     return shortlistIds.some((id, idx) => id !== selectedIds[idx]);
   }, [shortlist, selectedIds]);
 
+  const ipedsLabel = useMemo(() => deriveItemsIpedsLabel(items), [items]);
+
   const shareItems = useMemo<SharedShortlistInputItem[]>(
     () =>
       items.map((item) => {
@@ -242,8 +247,8 @@ export default function ComparisonPage({ language = 'zh' }: ComparisonPageProps)
           </h1>
           <p className="mt-1 text-xs text-slate-500 sm:text-sm">
             {t(
-              `免登录开放使用 · 最多同时对比 ${MAX_COMPARE_SCHOOLS} 所美国本科院校（数据来源：IPEDS 2024–25）`,
-              `Open access, no login required · Compare up to ${MAX_COMPARE_SCHOOLS} U.S. institutions (IPEDS 2024–25)`
+              `免登录开放使用 · 最多同时对比 ${MAX_COMPARE_SCHOOLS} 所美国本科院校（数据来源：${ipedsLabel}）`,
+              `Open access, no login required · Compare up to ${MAX_COMPARE_SCHOOLS} U.S. institutions (${ipedsLabel})`
             )}
           </p>
         </div>
@@ -668,21 +673,39 @@ export default function ComparisonPage({ language = 'zh' }: ComparisonPageProps)
                     {uni.topPrograms.length === 0 ? (
                       <span className="text-xs text-slate-400">{missingLabel}</span>
                     ) : (
-                      <ul className="space-y-1 text-xs text-slate-700">
-                        {uni.topPrograms.slice(0, 5).map((prog) => (
-                          <li key={`${prog.cipCode}-${prog.displayTitle}`} className="flex items-baseline justify-between gap-2">
-                            <span className="truncate">
-                              {language !== 'en' && prog.standardMajorNameZh
-                                ? localizeZhText(language, prog.standardMajorNameZh)
-                                : prog.displayTitle}
-                            </span>
-                            {prog.completionsTotal != null && (
-                              <span className="shrink-0 font-mono text-[11px] text-slate-400 tabular-nums">
-                                {formatCount(prog.completionsTotal)}
-                              </span>
-                            )}
-                          </li>
-                        ))}
+                      <ul className="space-y-1.5 text-xs text-slate-700">
+                        {uni.topPrograms.slice(0, 5).map((prog) => {
+                          const formatted = formatProgramDisplayName(prog, language);
+                          const primary = localizeZhText(language, formatted.primary);
+                          const secondary = formatted.secondary
+                            ? localizeZhText(language, formatted.secondary)
+                            : null;
+                          const tooltip = secondary
+                            ? `${primary} (${secondary}) · CIP ${prog.cipCode}`
+                            : `${primary} · CIP ${prog.cipCode}`;
+                          const countText = formatCount(prog.completionsTotal);
+                          return (
+                            <li
+                              key={`${prog.cipCode}-${prog.displayTitle}`}
+                              title={tooltip}
+                              className="flex items-start justify-between gap-3"
+                            >
+                              <div className="min-w-0">
+                                <div className="truncate font-medium text-slate-800">{primary}</div>
+                                {secondary && (
+                                  <div className="truncate text-[10px] leading-tight text-slate-400">
+                                    {secondary}
+                                  </div>
+                                )}
+                              </div>
+                              {countText && (
+                                <span className="shrink-0 whitespace-nowrap pt-0.5 font-mono text-[11px] text-slate-500 tabular-nums">
+                                  {language === 'en' ? countText : `${countText} ${localizeZhText(language, '人')}`}
+                                </span>
+                              )}
+                            </li>
+                          );
+                        })}
                       </ul>
                     )}
                   </td>
@@ -708,7 +731,7 @@ export default function ComparisonPage({ language = 'zh' }: ComparisonPageProps)
                     <div className="flex items-center gap-1 font-mono">
                       <Database className="h-3 w-3 shrink-0 text-slate-400" />
                       <span>
-                        IPEDS {uni.provenance.academicYear}
+                        {formatIpedsLabel(uni.provenance.academicYear)}
                         {uni.unitId ? ` · ${uni.unitId}` : ''}
                       </span>
                     </div>
@@ -732,6 +755,7 @@ export default function ComparisonPage({ language = 'zh' }: ComparisonPageProps)
         language={language}
         items={shareItems}
         background={background}
+        provenanceLabel={ipedsLabel}
       />
     </div>
   );

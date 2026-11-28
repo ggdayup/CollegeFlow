@@ -88,10 +88,21 @@ export interface ExploreUniversityAcademics {
 
 export interface ExploreUniversityProvenance {
   sourceSystem: 'IPEDS';
-  academicYear: '2024-25';
+  academicYear: string;
   releaseKey: string;
+  programReleaseKey?: string | null;
+  programAcademicYear?: string | null;
   hasCdsData: boolean;
   verificationIds: Record<string, string>;
+}
+
+export interface ExploreDataProvenanceSummary {
+  sourceSystem: 'IPEDS';
+  academicYearLabel: string;
+  latestAcademicYear: string;
+  releases: string[];
+  programReleaseKey: string | null;
+  programAcademicYear: string | null;
 }
 
 export interface ExploreUniversityItem {
@@ -165,18 +176,34 @@ export interface ExploreFilterCipOption {
   completionsTotal: number;
 }
 
+export interface ExploreFilterCoaOption {
+  maxUsd: number;
+  count: number;
+}
+
 export interface ExploreFiltersResponse {
   states: ExploreFilterStateOption[];
   cipFamilies: ExploreFilterCipOption[];
   controlCounts: Record<ControlType, number>;
+  coaOptions: ExploreFilterCoaOption[];
   summary: {
     totalUniversities: number;
     rankedCount: number;
+    rankRange: { min: number | null; max: number | null };
     withAcceptanceRate: number;
     withSat: number;
     withCoa: number;
+    coaRange: {
+      min: number | null;
+      p25: number | null;
+      p50: number | null;
+      p75: number | null;
+      p90: number | null;
+      max: number | null;
+    };
     coaPercentiles: { p25: number | null; p50: number | null; p75: number | null };
     acceptancePercentiles: { p25: number | null; p50: number | null; p75: number | null };
+    dataProvenance?: ExploreDataProvenanceSummary;
   };
 }
 

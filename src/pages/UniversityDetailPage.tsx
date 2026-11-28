@@ -1,3 +1,7 @@
+/**
+ * @intent Open-access US undergraduate university profile with verified IPEDS admissions, cost, CDS highlights, and bilingual CIP programs.
+ * @constraint Render strictly from /api/explore/universities/:id provenance and display human-readable bilingual major names via formatProgramDisplayName.
+ */
 import { useEffect, useMemo, useState } from 'react';
 import { Link, useParams } from 'react-router-dom';
 import {
@@ -18,11 +22,13 @@ import {
 } from 'lucide-react';
 import BackgroundBar from '../components/BackgroundBar';
 import type { AdmissionTier, ExploreUniversityDetail } from '../types/explore';
+import { formatProgramDisplayName } from '../utils/cipDictionary';
 import {
   BUDGET_META,
   formatAcceptanceRate,
   formatControlLabel,
   formatCount,
+  formatIpedsLabel,
   formatPercent,
   formatRange,
   formatUniversityPrimaryName,
@@ -127,15 +133,22 @@ export default function UniversityDetailPage({ language = 'zh' }: UniversityDeta
     return detail.programs.filter((prog) => {
       if (selectedFamily && prog.cip2 !== selectedFamily) return false;
       if (!q) return true;
+      const zhDisplay = formatProgramDisplayName(prog, 'zh');
+      const localizedPrimary = localizeZhText(language, zhDisplay.primary);
+      const localizedFamily = localizeZhText(language, prog.familyNameZh);
       return (
         prog.cipCode.toLowerCase().includes(q) ||
         prog.displayTitle.toLowerCase().includes(q) ||
+        zhDisplay.primary.toLowerCase().includes(q) ||
+        localizedPrimary.toLowerCase().includes(q) ||
+        (zhDisplay.secondary?.toLowerCase().includes(q) ?? false) ||
         prog.familyNameEn.toLowerCase().includes(q) ||
         prog.familyNameZh.toLowerCase().includes(q) ||
+        localizedFamily.toLowerCase().includes(q) ||
         (prog.standardMajorNameZh?.toLowerCase().includes(q) ?? false)
       );
     });
-  }, [detail, programSearch, selectedFamily]);
+  }, [detail, programSearch, selectedFamily, language]);
 
   if (loading) {
     return (
@@ -158,8 +171,8 @@ export default function UniversityDetailPage({ language = 'zh' }: UniversityDeta
         </p>
         <p className="mt-2 text-sm text-slate-500">
           {t(
-            '该院校可能不在美国四年制本科 IPEDS 2024–25 收录范围内，或后端服务暂时不可用。',
-            'This institution may not be in the 4-year U.S. undergraduate IPEDS 2024–25 dataset.'
+            '该院校可能不在美国四年制本科 IPEDS 收录范围内，或后端服务暂时不可用。',
+            'This institution may not be in the 4-year U.S. undergraduate IPEDS dataset.'
           )}
         </p>
         <Link
@@ -180,6 +193,10 @@ export default function UniversityDetailPage({ language = 'zh' }: UniversityDeta
   const hasBudget = background.annualBudgetUsd != null;
 
   const primaryName = formatUniversityPrimaryName(detail, language);
+  const profileIpedsLabel = formatIpedsLabel(detail.provenance.academicYear);
+  const programIpedsLabel = formatIpedsLabel(
+    detail.provenance.programAcademicYear ?? detail.provenance.academicYear
+  );
   const locationText = [detail.city, detail.state].filter(Boolean).join(', ');
   const compareIds = Array.from(
     new Set([detail.universityId, ...shortlist.map((s) => s.universityId)])
@@ -239,7 +256,7 @@ export default function UniversityDetailPage({ language = 'zh' }: UniversityDeta
               </span>
               <span className="inline-flex items-center gap-1 rounded-lg border border-slate-200 bg-slate-50 px-2.5 py-0.5 font-mono text-xs text-slate-600">
                 <Database className="h-3.5 w-3.5 text-slate-400" />
-                IPEDS {detail.provenance.academicYear}
+                {profileIpedsLabel}
                 {detail.unitId ? ` · UNITID ${detail.unitId}` : ''}
               </span>
               {detail.provenance.hasCdsData && (
@@ -529,13 +546,21 @@ export default function UniversityDetailPage({ language = 'zh' }: UniversityDeta
       <section className="rounded-2xl border border-slate-200 bg-white p-6 shadow-xs">
         <div className="mb-4 flex flex-col justify-between gap-3 sm:flex-row sm:items-center">
           <div>
-            <h2 className="text-base font-bold text-slate-900">
-              {t('本科专业设置与年度授予人数', 'Bachelor Programs & Annual Completions')}
-            </h2>
+            <div className="flex flex-wrap items-center gap-2">
+              <h2 className="text-base font-bold text-slate-900">
+                {t('本科专业设置与年度授予人数', 'Bachelor Programs & Annual Completions')}
+              </h2>
+              {detail.provenance.programAcademicYear && (
+                <span className="inline-flex items-center gap-1 rounded-lg border border-blue-200 bg-blue-50 px-2 py-0.5 font-mono text-[11px] font-semibold text-blue-700">
+                  <Database className="h-3 w-3" />
+                  {formatIpedsLabel(detail.provenance.programAcademicYear)}
+                </span>
+              )}
+            </div>
             <p className="mt-0.5 text-xs text-slate-500">
               {t(
-                `共收录 ${detail.programs.length} 个 IPEDS 本科 CIP 专业，按最近一年毕业人数降序排列`,
-                `${detail.programs.length} IPEDS bachelor CIP programs sorted by annual completions`
+                `共收录 ${detail.programs.length} 个 ${programIpedsLabel} 本科 CIP 专业，按最近一年毕业人数降序排列`,
+                `${detail.programs.length} ${programIpedsLabel} bachelor CIP programs sorted by annual completions`
               )}
             </p>
           </div>
@@ -579,7 +604,10 @@ export default function UniversityDetailPage({ language = 'zh' }: UniversityDeta
         {filteredPrograms.length === 0 ? (
           <p className="py-8 text-center text-sm text-slate-500">
             {detail.programs.length === 0
-              ? t('该校在 IPEDS 2024–25 暂未报送本科专业明细。', 'No bachelor program records reported in IPEDS 2024–25.')
+              ? t(
+                  `该校在 ${programIpedsLabel} 暂未报送本科专业明细。`,
+                  `No bachelor program records reported in ${programIpedsLabel}.`
+                )
               : t('没有匹配的本科专业。', 'No programs match your filter.')}
           </p>
         ) : (
@@ -588,36 +616,47 @@ export default function UniversityDetailPage({ language = 'zh' }: UniversityDeta
               <table className="w-full text-left text-sm">
                 <thead>
                   <tr className="border-b border-slate-200 text-xs font-semibold text-slate-500">
-                    <th className="py-2.5 pr-4">{t('CIP 代码', 'CIP Code')}</th>
                     <th className="py-2.5 pr-4">{t('本科专业名称', 'Bachelor Program')}</th>
                     <th className="py-2.5 pr-4">{t('所属专业大类', 'Major Family')}</th>
                     <th className="py-2.5 text-right">{t('年度授予人数', 'Completions')}</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-slate-100">
-                  {visiblePrograms.map((prog) => (
-                    <tr key={`${prog.cipCode}-${prog.displayTitle}`} className="hover:bg-slate-50/70">
-                      <td className="py-2.5 pr-4 font-mono text-xs text-slate-500 tabular-nums">
-                        {prog.cipCode}
-                      </td>
-                      <td className="py-2.5 pr-4">
-                        <div className="font-medium text-slate-900">{prog.displayTitle}</div>
-                        {language !== 'en' && prog.standardMajorNameZh && (
-                          <div className="text-xs text-slate-500">
-                            {localizeZhText(language, prog.standardMajorNameZh)}
+                  {visiblePrograms.map((prog) => {
+                    const formatted = formatProgramDisplayName(prog, language);
+                    const primary = localizeZhText(language, formatted.primary);
+                    const familyLabel =
+                      language === 'en'
+                        ? prog.familyNameEn
+                        : localizeZhText(language, prog.familyNameZh);
+                    const rawSecondary = formatted.secondary
+                      ? localizeZhText(language, formatted.secondary)
+                      : null;
+                    const secondary =
+                      rawSecondary && rawSecondary !== familyLabel ? rawSecondary : null;
+
+                    return (
+                      <tr key={`${prog.cipCode}-${prog.displayTitle}`} className="hover:bg-slate-50/70">
+                        <td className="py-2.5 pr-4">
+                          <div className="font-medium text-slate-900">{primary}</div>
+                          <div className="mt-0.5 flex flex-wrap items-center gap-x-2 gap-y-1">
+                            {secondary && (
+                              <span className="text-xs text-slate-500">{secondary}</span>
+                            )}
+                            <span className="inline-flex items-center rounded border border-slate-200 bg-slate-50 px-1.5 py-0.5 font-mono text-[10px] text-slate-500 tabular-nums">
+                              CIP {prog.cipCode}
+                            </span>
                           </div>
-                        )}
-                      </td>
-                      <td className="py-2.5 pr-4 text-xs text-slate-600">
-                        {language === 'en'
-                          ? prog.familyNameEn
-                          : localizeZhText(language, prog.familyNameZh)}
-                      </td>
-                      <td className="py-2.5 text-right font-mono text-xs font-semibold text-slate-800 tabular-nums">
-                        {prog.completionsTotal != null ? formatCount(prog.completionsTotal) : '—'}
-                      </td>
-                    </tr>
-                  ))}
+                        </td>
+                        <td className="py-2.5 pr-4 text-xs text-slate-600">
+                          {familyLabel}
+                        </td>
+                        <td className="py-2.5 text-right font-mono text-xs font-semibold text-slate-800 tabular-nums">
+                          {prog.completionsTotal != null ? formatCount(prog.completionsTotal) : '—'}
+                        </td>
+                      </tr>
+                    );
+                  })}
                 </tbody>
               </table>
             </div>
@@ -645,11 +684,15 @@ export default function UniversityDetailPage({ language = 'zh' }: UniversityDeta
           <div className="flex items-center gap-2 font-semibold text-slate-700">
             <Database className="h-4 w-4 text-slate-400" />
             <span>
-              {t('站内权威数据溯源记录', 'In-Platform Data Provenance')} · IPEDS {detail.provenance.academicYear}
+              {t('站内权威数据溯源记录', 'In-Platform Data Provenance')} · {profileIpedsLabel}
             </span>
           </div>
           <span className="font-mono text-[11px] text-slate-500">
             Release: {detail.provenance.releaseKey}
+            {detail.provenance.programReleaseKey &&
+            detail.provenance.programReleaseKey !== detail.provenance.releaseKey
+              ? ` · Programs: ${detail.provenance.programReleaseKey}`
+              : ''}
             {detail.unitId ? ` · UNITID ${detail.unitId}` : ''}
           </span>
         </div>

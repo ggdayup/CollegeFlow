@@ -1,6 +1,14 @@
-import { useEffect, useState } from 'react';
+/**
+ * @intent Optional SAT/ACT/budget background bar driving live Reach/Target/Safety and budget-fit badges across Explore, Detail, and Compare pages.
+ * @constraint Budget presets and COA range hints come from /api/explore/filters with no hardcoded tuition caps; custom USD input supports up to $1,000,000.
+ */
+import { useEffect, useMemo, useState } from 'react';
 import { ChevronDown, ChevronUp, RotateCcw, SlidersHorizontal, Sparkles } from 'lucide-react';
-import type { TieringSensitivity } from '../types/explore';
+import type {
+  ExploreFilterCoaOption,
+  ExploreFiltersResponse,
+  TieringSensitivity,
+} from '../types/explore';
 import {
   formatUsdCompact,
   localize,
@@ -12,14 +20,71 @@ interface BackgroundBarProps {
   language: ExploreLanguage;
   defaultExpanded?: boolean;
   className?: string;
+  coaOptions?: ExploreFilterCoaOption[];
+  coaRange?: ExploreFiltersResponse['summary']['coaRange'];
 }
 
-const BUDGET_PRESETS: ReadonlyArray<{ value: number | null; labelZh: string; labelEn: string }> = [
-  { value: 50000, labelZh: '$50K', labelEn: '$50K' },
-  { value: 70000, labelZh: '$70K', labelEn: '$70K' },
-  { value: 90000, labelZh: '$90K', labelEn: '$90K' },
-  { value: null, labelZh: '不限', labelEn: 'Any' },
-];
+interface BudgetPreset {
+  value: number | null;
+  labelZh: string;
+  labelEn: string;
+}
+
+const MIN_CUSTOM_BUDGET_USD = 1_000;
+const MAX_CUSTOM_BUDGET_USD = 1_000_000;
+
+let cachedFiltersPromise: Promise<ExploreFiltersResponse | null> | null = null;
+
+export function fetchExploreFiltersOnce(): Promise<ExploreFiltersResponse | null> {
+  if (!cachedFiltersPromise) {
+    cachedFiltersPromise = fetch('/api/explore/filters')
+      .then((res) => {
+        if (!res.ok) throw new Error(`HTTP ${res.status}`);
+        return res.json() as Promise<ExploreFiltersResponse>;
+      })
+      .catch(() => {
+        cachedFiltersPromise = null;
+        return null;
+      });
+  }
+  return cachedFiltersPromise;
+}
+
+function buildBudgetPresets(coaOptions: ExploreFilterCoaOption[]): BudgetPreset[] {
+  const seen = new Set<number>();
+  const upperStops = [...coaOptions]
+    .filter((opt) => Number.isFinite(opt.maxUsd) && opt.maxUsd > 0 && opt.count > 0)
+    .sort((a, b) => a.maxUsd - b.maxUsd)
+    .filter((opt) => {
+      if (seen.has(opt.maxUsd)) return false;
+      seen.add(opt.maxUsd);
+      return true;
+    })
+    .slice(-4);
+
+  const presets: BudgetPreset[] = upperStops.map((opt) => {
+    const label = formatUsdCompact(opt.maxUsd) ?? `$${Math.round(opt.maxUsd / 1000)}K`;
+    return { value: opt.maxUsd, labelZh: label, labelEn: label };
+  });
+
+  return [...presets, { value: null, labelZh: '不限', labelEn: 'Any' }];
+}
+
+function buildBudgetPlaceholder(
+  coaRange: ExploreFiltersResponse['summary']['coaRange'] | null,
+  language: ExploreLanguage
+): string {
+  if (coaRange?.max != null && Number.isFinite(coaRange.max)) {
+    const high = Math.max(100000, Math.ceil(coaRange.max / 5000) * 5000);
+    const midSource = coaRange.p75 ?? coaRange.p50 ?? coaRange.max * 0.75;
+    const mid = Math.max(10000, Math.round(midSource / 5000) * 5000);
+    if (mid < high) {
+      return localize(language, `例如 ${mid} 或 ${high}`, `e.g. ${mid} or ${high}`);
+    }
+    return localize(language, `例如 ${high}`, `e.g. ${high}`);
+  }
+  return localize(language, '例如 75000 或 100000', 'e.g. 75000 or 100000');
+}
 
 const SENSITIVITY_OPTIONS: ReadonlyArray<{
   value: TieringSensitivity;
@@ -35,14 +100,41 @@ export default function BackgroundBar({
   language,
   defaultExpanded = false,
   className = '',
+  coaOptions,
+  coaRange,
 }: BackgroundBarProps) {
   const { background, hasBackground, updateBackground, resetBackground } = useExploreWorkspace();
   const [expanded, setExpanded] = useState(defaultExpanded);
+  const [fetchedFilters, setFetchedFilters] = useState<ExploreFiltersResponse | null>(null);
 
   const [satDraft, setSatDraft] = useState(background.sat != null ? String(background.sat) : '');
   const [actDraft, setActDraft] = useState(background.act != null ? String(background.act) : '');
   const [budgetDraft, setBudgetDraft] = useState(
     background.annualBudgetUsd != null ? String(background.annualBudgetUsd) : ''
+  );
+
+  const hasExternalCoa = coaOptions !== undefined && coaRange !== undefined;
+
+  useEffect(() => {
+    if (hasExternalCoa) return;
+    let active = true;
+    fetchExploreFiltersOnce().then((data) => {
+      if (active && data) setFetchedFilters(data);
+    });
+    return () => {
+      active = false;
+    };
+  }, [hasExternalCoa]);
+
+  const effectiveCoaOptions = coaOptions ?? fetchedFilters?.coaOptions ?? [];
+  const effectiveCoaRange = coaRange ?? fetchedFilters?.summary.coaRange ?? null;
+  const budgetPresets = useMemo(
+    () => buildBudgetPresets(effectiveCoaOptions),
+    [effectiveCoaOptions]
+  );
+  const budgetPlaceholder = useMemo(
+    () => buildBudgetPlaceholder(effectiveCoaRange, language),
+    [effectiveCoaRange, language]
   );
 
   useEffect(() => {
@@ -109,14 +201,14 @@ export default function BackgroundBar({
   };
 
   const handleBudgetChange = (raw: string) => {
-    const digits = raw.replace(/[^\d]/g, '').slice(0, 6);
+    const digits = raw.replace(/[^\d]/g, '').slice(0, 7);
     setBudgetDraft(digits);
     if (digits === '') {
       updateBackground({ annualBudgetUsd: null });
       return;
     }
     const parsed = Number(digits);
-    if (parsed >= 1000 && parsed <= 500000) {
+    if (parsed >= MIN_CUSTOM_BUDGET_USD && parsed <= MAX_CUSTOM_BUDGET_USD) {
       updateBackground({ annualBudgetUsd: parsed });
     }
   };
@@ -127,7 +219,7 @@ export default function BackgroundBar({
       return;
     }
     const parsed = Number(budgetDraft);
-    if (!Number.isFinite(parsed) || parsed < 1000 || parsed > 500000) {
+    if (!Number.isFinite(parsed) || parsed < MIN_CUSTOM_BUDGET_USD || parsed > MAX_CUSTOM_BUDGET_USD) {
       setBudgetDraft(background.annualBudgetUsd != null ? String(background.annualBudgetUsd) : '');
     }
   };
@@ -274,16 +366,16 @@ export default function BackgroundBar({
                     value={budgetDraft}
                     onChange={(e) => handleBudgetChange(e.target.value)}
                     onBlur={handleBudgetBlur}
-                    placeholder={t('例如 75000', 'e.g. 75000')}
+                    placeholder={budgetPlaceholder}
                     className="w-full rounded-xl border border-slate-200 bg-slate-50/70 py-2 pl-7 pr-3 text-sm font-medium text-slate-900 tabular-nums placeholder:text-slate-400 focus:border-blue-500 focus:bg-white focus:outline-none focus:ring-2 focus:ring-blue-500/15"
                   />
                 </div>
-                <div className="flex items-center gap-1">
-                  {BUDGET_PRESETS.map((preset) => {
+                <div className="flex flex-wrap items-center gap-1">
+                  {budgetPresets.map((preset) => {
                     const active = background.annualBudgetUsd === preset.value;
                     return (
                       <button
-                        key={preset.labelEn}
+                        key={preset.value ?? 'any'}
                         type="button"
                         onClick={() => updateBackground({ annualBudgetUsd: preset.value })}
                         className={`rounded-lg border px-2.5 py-1.5 text-xs font-semibold tabular-nums transition-colors cursor-pointer ${
@@ -298,6 +390,14 @@ export default function BackgroundBar({
                   })}
                 </div>
               </div>
+              {effectiveCoaRange?.min != null && effectiveCoaRange?.max != null && (
+                <p className="mt-1.5 text-[11px] text-slate-400 tabular-nums">
+                  {t(
+                    `当前库内州外总费用区间：${formatUsdCompact(effectiveCoaRange.min)} – ${formatUsdCompact(effectiveCoaRange.max)}/年（可自由输入任意上限，含 $100K+）`,
+                    `Catalog out-of-state COA range: ${formatUsdCompact(effectiveCoaRange.min)} – ${formatUsdCompact(effectiveCoaRange.max)}/yr (enter any cap, incl. $100K+)`
+                  )}
+                </p>
+              )}
             </div>
 
             <div className="md:col-span-3">

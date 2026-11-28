@@ -1,5 +1,5 @@
 /**
- * @intent Explore API routes (/api/explore/*) serving US undergrad IPEDS 2024-25 filters, search, detail, compare, and conversational discovery (PRD-011, PRD-309).
+ * @intent Explore API routes (/api/explore/*) serving US undergrad IPEDS filters, search, detail, compare, and conversational discovery (PRD-011, PRD-309).
  * @constraint Share buildExploreWhereClause across /universities and /chat so chat preview counts match /explore totals 1:1.
  */
 import crypto from 'node:crypto';
@@ -16,6 +16,8 @@ import type {
   DiscoveryPreviewResponse,
   DiscoverySampleSchool,
   ExploreCompareItem,
+  ExploreDataProvenanceSummary,
+  ExploreFilterCoaOption,
   ExploreFiltersResponse,
   ExploreProgramItem,
   ExploreUniversityDetail,
@@ -351,6 +353,35 @@ function buildShortlistBalance(
   return { tierSummary, balanceHintsZh, balanceHintsEn };
 }
 
+export function extractReleaseYears(sourceRelease: string): string[] {
+  const matches = sourceRelease.match(/(?<!\d)(\d{4}-\d{2})(?!\d)/g) ?? [];
+  return Array.from(new Set(matches)).sort((a, b) => a.localeCompare(b));
+}
+
+export function deriveAcademicYearLabel(sourceRelease: string): string {
+  const years = extractReleaseYears(sourceRelease);
+  if (years.length > 0) {
+    return years.join(' / ');
+  }
+  return sourceRelease.trim();
+}
+
+function splitAndSortReleaseKeys(sourceReleases: string[]): string[] {
+  const distinct = new Set<string>();
+  for (const raw of sourceReleases) {
+    for (const part of raw.split('+')) {
+      const trimmed = part.trim();
+      if (trimmed) distinct.add(trimmed);
+    }
+  }
+  return Array.from(distinct).sort((a, b) => {
+    const yearA = extractReleaseYears(a).slice(-1)[0] ?? '';
+    const yearB = extractReleaseYears(b).slice(-1)[0] ?? '';
+    if (yearA !== yearB) return yearB.localeCompare(yearA);
+    return a.localeCompare(b);
+  });
+}
+
 function mapProfileRow(row: ProfileDbRow, bg?: StudentBackground | null): ExploreUniversityItem {
   const item: ExploreUniversityItem = {
     universityId: row.universityId,
@@ -395,7 +426,7 @@ function mapProfileRow(row: ProfileDbRow, bg?: StudentBackground | null): Explor
     },
     provenance: {
       sourceSystem: 'IPEDS',
-      academicYear: '2024-25',
+      academicYear: deriveAcademicYearLabel(row.sourceRelease),
       releaseKey: row.sourceRelease,
       hasCdsData: row.hasCdsData,
       verificationIds: row.verificationIds ?? {},
@@ -453,6 +484,12 @@ const PROFILE_SELECT_COLS = `
   p."gradRate6yr", p."retentionRate", p."undergradEnrollment",
   p."bachelorMajorCount", p."topCipFamilies", p."hasCdsData", p."sourceRelease", p."verificationIds"
 `;
+
+const RESOLVED_PROGRAM_TITLE_SQL = `COALESCE(
+  NULLIF(m."nameEn", ''),
+  CASE WHEN c."title" IS NOT NULL AND c."title" <> '' AND c."title" NOT LIKE 'CIP %' THEN c."title" END,
+  pf."displayTitle"
+)`;
 
 export interface ExploreWhereFilters {
   country?: string;
@@ -548,11 +585,17 @@ export async function buildExploreWhereClause(
       const subParts = [
         `EXISTS (
           SELECT 1 FROM "InstitutionProgramField" pf
+          LEFT JOIN "CipCode" c ON c."code" = pf."cipCode"
           LEFT JOIN "Major" m ON m.id = pf."standardMajorId"
           WHERE pf."unitId" = p."unitId"
             AND pf."degreeLevel" = 'BACHELOR'
             AND pf."cipCode" <> '99'
-            AND (pf."displayTitle" ILIKE $${likeIdx} OR m."nameEn" ILIKE $${likeIdx} OR m."nameZh" ILIKE $${likeIdx})
+            AND (
+              pf."displayTitle" ILIKE $${likeIdx}
+              OR (c."title" IS NOT NULL AND c."title" NOT LIKE 'CIP %' AND c."title" ILIKE $${likeIdx})
+              OR m."nameEn" ILIKE $${likeIdx}
+              OR m."nameZh" ILIKE $${likeIdx}
+            )
         )`,
       ];
       if (matchedCip2.length > 0) {
@@ -605,6 +648,40 @@ export async function buildExploreWhereClause(
   };
 }
 
+export type CoaRangeSummary = ExploreFiltersResponse['summary']['coaRange'];
+
+export function buildDynamicCoaThresholds(range: CoaRangeSummary): number[] {
+  const round5k = (v: number): number => Math.round(v / 5000) * 5000;
+  const ceil5k = (v: number): number => Math.ceil(v / 5000) * 5000;
+
+  const thresholds = new Set<number>();
+  const addIfValid = (v: number) => {
+    if (Number.isFinite(v) && v >= 10000) {
+      thresholds.add(v);
+    }
+  };
+
+  for (const raw of [range.p25, range.p50, range.p75, range.p90]) {
+    if (typeof raw === 'number' && Number.isFinite(raw)) {
+      addIfValid(round5k(raw));
+    }
+  }
+
+  const maxCeiled =
+    typeof range.max === 'number' && Number.isFinite(range.max) ? ceil5k(range.max) : null;
+  if (maxCeiled !== null) {
+    addIfValid(maxCeiled);
+    if (typeof range.p90 === 'number' && Number.isFinite(range.p90)) {
+      const p90Rounded = round5k(range.p90);
+      if (maxCeiled - p90Rounded >= 25000) {
+        addIfValid(round5k((p90Rounded + maxCeiled) / 2));
+      }
+    }
+  }
+
+  return Array.from(thresholds).sort((a, b) => a - b);
+}
+
 export function createExploreRouter(_prisma: PrismaClient, pool: pg.Pool): express.Router {
   const router = express.Router();
 
@@ -639,62 +716,83 @@ export function createExploreRouter(_prisma: PrismaClient, pool: pg.Pool): expre
         return res.json(filtersCache.data);
       }
 
-      const [stateRes, controlRes, summaryRes, cipRes] = await Promise.all([
-        pool.query<{ state: string; cnt: string }>(
-          `SELECT "state", COUNT(*)::text AS cnt
-           FROM "UniversityUndergradProfile"
-           WHERE "countryCode" = 'US' AND "state" IS NOT NULL
-           GROUP BY "state"
-           ORDER BY COUNT(*) DESC, "state" ASC`
-        ),
-        pool.query<{ controlType: string; cnt: string }>(
-          `SELECT "controlType", COUNT(*)::text AS cnt
-           FROM "UniversityUndergradProfile"
-           WHERE "countryCode" = 'US'
-           GROUP BY "controlType"`
-        ),
-        pool.query<{
-          total: string;
-          ranked: string;
-          with_accept: string;
-          with_sat: string;
-          with_coa: string;
-          coa_p25: number | null;
-          coa_p50: number | null;
-          coa_p75: number | null;
-          acc_p25: number | null;
-          acc_p50: number | null;
-          acc_p75: number | null;
-        }>(
-          `SELECT
-            COUNT(*)::text AS total,
-            COUNT("rankingUsNews")::text AS ranked,
-            COUNT("acceptanceRate")::text AS with_accept,
-            COUNT("satTotal25")::text AS with_sat,
-            COUNT("estimatedOutOfStateCoa")::text AS with_coa,
-            ROUND(PERCENTILE_CONT(0.25) WITHIN GROUP (ORDER BY "estimatedOutOfStateCoa"))::int AS coa_p25,
-            ROUND(PERCENTILE_CONT(0.50) WITHIN GROUP (ORDER BY "estimatedOutOfStateCoa"))::int AS coa_p50,
-            ROUND(PERCENTILE_CONT(0.75) WITHIN GROUP (ORDER BY "estimatedOutOfStateCoa"))::int AS coa_p75,
-            ROUND((PERCENTILE_CONT(0.25) WITHIN GROUP (ORDER BY "acceptanceRate"))::numeric, 4)::float AS acc_p25,
-            ROUND((PERCENTILE_CONT(0.50) WITHIN GROUP (ORDER BY "acceptanceRate"))::numeric, 4)::float AS acc_p50,
-            ROUND((PERCENTILE_CONT(0.75) WITHIN GROUP (ORDER BY "acceptanceRate"))::numeric, 4)::float AS acc_p75
-           FROM "UniversityUndergradProfile"
-           WHERE "countryCode" = 'US'`
-        ),
-        pool.query<{ cip2: string; uni_cnt: string; comp_sum: string }>(
-          `SELECT
-            LEFT(pf."cipCode", 2) AS cip2,
-            COUNT(DISTINCT p."universityId")::text AS uni_cnt,
-            SUM(CASE WHEN LENGTH(pf."cipCode") = 7 THEN COALESCE(pf."completionsTotal", 0) ELSE 0 END)::text AS comp_sum
-           FROM "UniversityUndergradProfile" p
-           JOIN "InstitutionProgramField" pf ON pf."unitId" = p."unitId"
-           WHERE p."countryCode" = 'US'
-             AND pf."degreeLevel" = 'BACHELOR'
-             AND LEFT(pf."cipCode", 2) <> '99'
-           GROUP BY 1
-           ORDER BY COUNT(DISTINCT p."universityId") DESC, 1 ASC`
-        ),
-      ]);
+      const [stateRes, controlRes, summaryRes, cipRes, profileReleaseRes, programReleaseRes] =
+        await Promise.all([
+          pool.query<{ state: string; cnt: string }>(
+            `SELECT "state", COUNT(*)::text AS cnt
+             FROM "UniversityUndergradProfile"
+             WHERE "countryCode" = 'US' AND "state" IS NOT NULL
+             GROUP BY "state"
+             ORDER BY COUNT(*) DESC, "state" ASC`
+          ),
+          pool.query<{ controlType: string; cnt: string }>(
+            `SELECT "controlType", COUNT(*)::text AS cnt
+             FROM "UniversityUndergradProfile"
+             WHERE "countryCode" = 'US'
+             GROUP BY "controlType"`
+          ),
+          pool.query<{
+            total: string;
+            ranked: string;
+            rank_min: number | null;
+            rank_max: number | null;
+            with_accept: string;
+            with_sat: string;
+            with_coa: string;
+            coa_min: number | null;
+            coa_p25: number | null;
+            coa_p50: number | null;
+            coa_p75: number | null;
+            coa_p90: number | null;
+            coa_max: number | null;
+            acc_p25: number | null;
+            acc_p50: number | null;
+            acc_p75: number | null;
+          }>(
+            `SELECT
+              COUNT(*)::text AS total,
+              COUNT("rankingUsNews")::text AS ranked,
+              MIN("rankingUsNews")::int AS rank_min,
+              MAX("rankingUsNews")::int AS rank_max,
+              COUNT("acceptanceRate")::text AS with_accept,
+              COUNT("satTotal25")::text AS with_sat,
+              COUNT("estimatedOutOfStateCoa")::text AS with_coa,
+              MIN("estimatedOutOfStateCoa")::int AS coa_min,
+              ROUND(PERCENTILE_CONT(0.25) WITHIN GROUP (ORDER BY "estimatedOutOfStateCoa"))::int AS coa_p25,
+              ROUND(PERCENTILE_CONT(0.50) WITHIN GROUP (ORDER BY "estimatedOutOfStateCoa"))::int AS coa_p50,
+              ROUND(PERCENTILE_CONT(0.75) WITHIN GROUP (ORDER BY "estimatedOutOfStateCoa"))::int AS coa_p75,
+              ROUND(PERCENTILE_CONT(0.90) WITHIN GROUP (ORDER BY "estimatedOutOfStateCoa"))::int AS coa_p90,
+              MAX("estimatedOutOfStateCoa")::int AS coa_max,
+              ROUND((PERCENTILE_CONT(0.25) WITHIN GROUP (ORDER BY "acceptanceRate"))::numeric, 4)::float AS acc_p25,
+              ROUND((PERCENTILE_CONT(0.50) WITHIN GROUP (ORDER BY "acceptanceRate"))::numeric, 4)::float AS acc_p50,
+              ROUND((PERCENTILE_CONT(0.75) WITHIN GROUP (ORDER BY "acceptanceRate"))::numeric, 4)::float AS acc_p75
+             FROM "UniversityUndergradProfile"
+             WHERE "countryCode" = 'US'`
+          ),
+          pool.query<{ cip2: string; uni_cnt: string; comp_sum: string }>(
+            `SELECT
+              LEFT(pf."cipCode", 2) AS cip2,
+              COUNT(DISTINCT p."universityId")::text AS uni_cnt,
+              SUM(CASE WHEN LENGTH(pf."cipCode") = 7 THEN COALESCE(pf."completionsTotal", 0) ELSE 0 END)::text AS comp_sum
+             FROM "UniversityUndergradProfile" p
+             JOIN "InstitutionProgramField" pf ON pf."unitId" = p."unitId"
+             WHERE p."countryCode" = 'US'
+               AND pf."degreeLevel" = 'BACHELOR'
+               AND LEFT(pf."cipCode", 2) <> '99'
+             GROUP BY 1
+             ORDER BY COUNT(DISTINCT p."universityId") DESC, 1 ASC`
+          ),
+          pool.query<{ sourceRelease: string }>(
+            `SELECT DISTINCT "sourceRelease"
+             FROM "UniversityUndergradProfile"
+             WHERE "countryCode" = 'US' AND "sourceRelease" IS NOT NULL`
+          ),
+          pool.query<{ releaseKey: string }>(
+            `SELECT DISTINCT "releaseKey"
+             FROM "InstitutionProgramField"
+             WHERE "sourceSystem" = 'IPEDS' AND "degreeLevel" = 'BACHELOR' AND "releaseKey" IS NOT NULL`
+          ),
+        ]);
 
       const controlCounts: Record<ControlType, number> = {
         PUBLIC: 0,
@@ -707,6 +805,49 @@ export function createExploreRouter(_prisma: PrismaClient, pool: pg.Pool): expre
       }
 
       const sum = summaryRes.rows[0];
+      const coaRange: CoaRangeSummary = {
+        min: sum?.coa_min ?? null,
+        p25: sum?.coa_p25 ?? null,
+        p50: sum?.coa_p50 ?? null,
+        p75: sum?.coa_p75 ?? null,
+        p90: sum?.coa_p90 ?? null,
+        max: sum?.coa_max ?? null,
+      };
+      const coaThresholds = buildDynamicCoaThresholds(coaRange);
+      const coaOptions: ExploreFilterCoaOption[] =
+        coaThresholds.length > 0
+          ? (
+              await pool.query<{ max_usd: number; cnt: string }>(
+                `SELECT t.max_usd, COUNT(p."universityId")::text AS cnt
+                 FROM UNNEST($1::int[]) AS t(max_usd)
+                 LEFT JOIN "UniversityUndergradProfile" p
+                   ON p."countryCode" = 'US'
+                  AND p."estimatedOutOfStateCoa" IS NOT NULL
+                  AND p."estimatedOutOfStateCoa" <= t.max_usd
+                 GROUP BY t.max_usd
+                 ORDER BY t.max_usd ASC`,
+                [coaThresholds]
+              )
+            ).rows.map((r) => ({ maxUsd: Number(r.max_usd), count: Number(r.cnt) }))
+          : [];
+
+      const programReleases = splitAndSortReleaseKeys(programReleaseRes.rows.map((r) => r.releaseKey));
+      const allReleases = splitAndSortReleaseKeys([
+        ...profileReleaseRes.rows.map((r) => r.sourceRelease),
+        ...programReleases,
+      ]);
+      const allYears = extractReleaseYears(allReleases.join(' '));
+      const programReleaseKey = programReleases.length > 0 ? programReleases.join(' + ') : null;
+      const programAcademicYear = programReleaseKey ? deriveAcademicYearLabel(programReleaseKey) : null;
+      const dataProvenance: ExploreDataProvenanceSummary = {
+        sourceSystem: 'IPEDS',
+        academicYearLabel: allYears.length > 0 ? allYears.join(' / ') : allReleases.join(' + '),
+        latestAcademicYear: allYears[allYears.length - 1] ?? '',
+        releases: allReleases,
+        programReleaseKey,
+        programAcademicYear,
+      };
+
       const payload: ExploreFiltersResponse = {
         states: stateRes.rows.map((r) => ({ code: r.state, count: Number(r.cnt) })),
         cipFamilies: cipRes.rows.map((r) => {
@@ -720,12 +861,18 @@ export function createExploreRouter(_prisma: PrismaClient, pool: pg.Pool): expre
           };
         }),
         controlCounts,
+        coaOptions,
         summary: {
           totalUniversities: Number(sum?.total ?? 0),
           rankedCount: Number(sum?.ranked ?? 0),
+          rankRange: {
+            min: sum?.rank_min ?? null,
+            max: sum?.rank_max ?? null,
+          },
           withAcceptanceRate: Number(sum?.with_accept ?? 0),
           withSat: Number(sum?.with_sat ?? 0),
           withCoa: Number(sum?.with_coa ?? 0),
+          coaRange,
           coaPercentiles: {
             p25: sum?.coa_p25 ?? null,
             p50: sum?.coa_p50 ?? null,
@@ -736,6 +883,7 @@ export function createExploreRouter(_prisma: PrismaClient, pool: pg.Pool): expre
             p50: sum?.acc_p50 ?? null,
             p75: sum?.acc_p75 ?? null,
           },
+          dataProvenance,
         },
       };
 
@@ -886,6 +1034,8 @@ export function createExploreRouter(_prisma: PrismaClient, pool: pg.Pool): expre
       }
 
       const programs: ExploreProgramItem[] = [];
+      let programReleaseKey: string | null = null;
+      let programAcademicYear: string | null = null;
       if (profileRow.unitId) {
         const programRes = await pool.query<{
           cipCode: string;
@@ -894,32 +1044,45 @@ export function createExploreRouter(_prisma: PrismaClient, pool: pg.Pool): expre
           standardMajorId: string | null;
           standardMajorName: string | null;
           standardMajorNameZh: string | null;
+          releaseKey: string | null;
         }>(
           `SELECT
             pf."cipCode",
-            pf."displayTitle",
+            ${RESOLVED_PROGRAM_TITLE_SQL} AS "displayTitle",
             pf."completionsTotal",
             pf."standardMajorId",
             m."nameEn" AS "standardMajorName",
-            m."nameZh" AS "standardMajorNameZh"
+            m."nameZh" AS "standardMajorNameZh",
+            pf."releaseKey"
            FROM "InstitutionProgramField" pf
+           LEFT JOIN "CipCode" c ON c."code" = pf."cipCode"
            LEFT JOIN "Major" m ON m.id = pf."standardMajorId"
            WHERE pf."unitId" = $1
              AND pf."degreeLevel" = 'BACHELOR'
              AND LEFT(pf."cipCode", 2) <> '99'
-           ORDER BY pf."completionsTotal" DESC NULLS LAST, pf."displayTitle" ASC`,
+           ORDER BY pf."completionsTotal" DESC NULLS LAST, "displayTitle" ASC`,
           [profileRow.unitId]
         );
 
         const sixDigitRows = programRes.rows.filter((r) => r.cipCode.length === 7);
         const chosenRows = sixDigitRows.length > 0 ? sixDigitRows : programRes.rows;
 
+        const progReleases = splitAndSortReleaseKeys(
+          chosenRows
+            .map((r) => r.releaseKey)
+            .filter((rk): rk is string => typeof rk === 'string' && rk.trim().length > 0)
+        );
+        if (progReleases.length > 0) {
+          programReleaseKey = progReleases.join(' + ');
+          programAcademicYear = deriveAcademicYearLabel(programReleaseKey);
+        }
+
         for (const r of chosenRows) {
           const family = getCip2Label(r.cipCode);
           programs.push({
             cipCode: r.cipCode,
             cip2: family.code,
-            displayTitle: r.standardMajorName ?? r.displayTitle,
+            displayTitle: r.displayTitle,
             familyNameEn: family.nameEn,
             familyNameZh: family.nameZh,
             completionsTotal: r.completionsTotal,
@@ -968,8 +1131,14 @@ export function createExploreRouter(_prisma: PrismaClient, pool: pg.Pool): expre
         }
       }
 
+      const mapped = mapProfileRow(profileRow, bg);
       const detail: ExploreUniversityDetail = {
-        ...mapProfileRow(profileRow, bg),
+        ...mapped,
+        provenance: {
+          ...mapped.provenance,
+          programReleaseKey,
+          programAcademicYear,
+        },
         programs,
         cdsHighlights,
       };
@@ -1013,7 +1182,7 @@ export function createExploreRouter(_prisma: PrismaClient, pool: pg.Pool): expre
           SELECT
             pf."unitId",
             pf."cipCode",
-            pf."displayTitle",
+            ${RESOLVED_PROGRAM_TITLE_SQL} AS "displayTitle",
             pf."completionsTotal",
             pf."standardMajorId",
             m."nameEn" AS "standardMajorName",
@@ -1023,9 +1192,10 @@ export function createExploreRouter(_prisma: PrismaClient, pool: pg.Pool): expre
               ORDER BY
                 CASE WHEN LENGTH(pf."cipCode") = 7 THEN 0 ELSE 1 END,
                 pf."completionsTotal" DESC NULLS LAST,
-                pf."displayTitle" ASC
+                ${RESOLVED_PROGRAM_TITLE_SQL} ASC
             ) AS rn
           FROM "InstitutionProgramField" pf
+          LEFT JOIN "CipCode" c ON c."code" = pf."cipCode"
           LEFT JOIN "Major" m ON m.id = pf."standardMajorId"
           WHERE pf."unitId" = ANY($1::text[])
             AND pf."degreeLevel" = 'BACHELOR'
@@ -1041,7 +1211,7 @@ export function createExploreRouter(_prisma: PrismaClient, pool: pg.Pool): expre
         list.push({
           cipCode: r.cipCode,
           cip2: family.code,
-          displayTitle: r.standardMajorName ?? r.displayTitle,
+          displayTitle: r.displayTitle,
           familyNameEn: family.nameEn,
           familyNameZh: family.nameZh,
           completionsTotal: r.completionsTotal,

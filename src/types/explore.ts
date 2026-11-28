@@ -1,3 +1,8 @@
+/**
+ * @intent Shared domain contracts for US undergrad exploration, soft tiering, shortlist, and conversational discovery (PRD-011, PRD-309).
+ * @constraint Every statistical field maps strictly to verifiable IPEDS/CDS provenance; chat criteria stay 1:1 with /api/explore/universities filters.
+ * @hard-gate Keep types aligned across server/exploreRoutes.ts, server/exploreChat.ts, and src/pages/* without fabricating metrics.
+ */
 export type ControlType = 'PUBLIC' | 'PRIVATE_NONPROFIT';
 
 export type TieringSensitivity = 'CONSERVATIVE' | 'BALANCED' | 'AGGRESSIVE';
@@ -201,4 +206,87 @@ export interface ShortlistItem {
   manualTier: Exclude<AdmissionTier, 'UNRATED'> | null;
   note: string;
   addedAt: string;
+}
+
+export type ExploreSortKey =
+  | 'default'
+  | 'usnews_asc'
+  | 'accept_asc'
+  | 'accept_desc'
+  | 'coa_asc'
+  | 'grad_desc'
+  | 'enrollment_desc';
+
+export type DiscoveryChatMode = 'llm' | 'guided';
+
+export interface ExtractedExploreCriteria {
+  q?: string | null;
+  cip?: string | null;
+  states?: string[];
+  control?: ControlType | null;
+  maxCoa?: number | null;
+  onlyRanked?: boolean | null;
+  sort?: ExploreSortKey | null;
+  background?: {
+    sat?: number | null;
+    act?: number | null;
+    annualBudgetUsd?: number | null;
+  };
+  regionNote?: string | null;
+  nonUsRegionsMentioned?: string[];
+  focusNotes?: string[];
+}
+
+export interface DiscoveryCriteriaDelta {
+  added: string[];
+  updated: string[];
+  removed: string[];
+  previousMatchCount: number | null;
+  currentMatchCount: number;
+}
+
+export interface DiscoveryChatMessage {
+  id: string;
+  role: 'user' | 'assistant';
+  content: string;
+  createdAt: string;
+  suggestedReplies?: string[];
+  mode?: DiscoveryChatMode;
+  model?: string | null;
+  criteriaDelta?: DiscoveryCriteriaDelta | null;
+}
+
+export interface DiscoverySampleSchool {
+  universityId: string;
+  nameEn: string;
+  nameZh: string | null;
+  state: string | null;
+  controlType?: ControlType | null;
+  rankingUsNews: number | null;
+  acceptanceRate?: number | null;
+  estimatedOutOfStateCoa?: number | null;
+}
+
+export interface DiscoveryChatRequest {
+  messages: Array<{ role: 'user' | 'assistant'; content: string }>;
+  currentCriteria?: ExtractedExploreCriteria;
+  previousMatchCount?: number | null;
+  language?: 'zh' | 'zht' | 'en';
+}
+
+export interface DiscoveryChatResponse {
+  reply: string;
+  suggestedReplies: string[];
+  extractedCriteria: ExtractedExploreCriteria;
+  criteriaDelta?: DiscoveryCriteriaDelta;
+  readyToExplore: boolean;
+  matchCount: number;
+  sampleSchools: DiscoverySampleSchool[];
+  mode: DiscoveryChatMode;
+  model?: string | null;
+}
+
+export interface DiscoveryPreviewResponse {
+  matchCount: number;
+  sampleSchools: DiscoverySampleSchool[];
 }

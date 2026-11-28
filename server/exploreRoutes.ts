@@ -1,19 +1,28 @@
+/**
+ * @intent Explore API routes (/api/explore/*) serving US undergrad IPEDS 2024-25 filters, search, detail, compare, and conversational discovery (PRD-011, PRD-309).
+ * @constraint Share buildExploreWhereClause across /universities and /chat so chat preview counts match /explore totals 1:1.
+ */
 import express from 'express';
 import type pg from 'pg';
 import type { PrismaClient } from '@prisma/client';
 import type {
   CdsHighlight,
   ControlType,
+  DiscoveryChatRequest,
+  DiscoveryPreviewResponse,
+  DiscoverySampleSchool,
   ExploreCompareItem,
   ExploreFiltersResponse,
   ExploreProgramItem,
   ExploreUniversityDetail,
   ExploreUniversityItem,
+  ExtractedExploreCriteria,
   StudentBackground,
   TieringSensitivity,
 } from '../src/types/explore.ts';
 import { CIP_2DIGIT_DICTIONARY, getCip2Label } from '../src/utils/cipDictionary.ts';
 import { evaluateBudgetFit, evaluateUniversityTier } from '../src/utils/tieringEngine.ts';
+import { handleDiscoveryChat, sanitizeCriteria } from './exploreChat';
 
 interface ProfileDbRow {
   universityId: string;
@@ -302,6 +311,157 @@ const PROFILE_SELECT_COLS = `
   p."bachelorMajorCount", p."topCipFamilies", p."hasCdsData", p."sourceRelease", p."verificationIds"
 `;
 
+export interface ExploreWhereFilters {
+  country?: string;
+  q?: string | null;
+  state?: string | string[] | null;
+  control?: string | string[] | null;
+  cip?: string | null;
+  maxCoa?: number | null;
+  acceptMin?: number | null;
+  acceptMax?: number | null;
+  satMin?: number | null;
+  satMax?: number | null;
+  onlyRanked?: boolean | null;
+}
+
+export interface ExploreWhereResult {
+  whereSql: string;
+  params: unknown[];
+  emptyShortCircuit: boolean;
+}
+
+export async function buildExploreWhereClause(
+  filters: ExploreWhereFilters,
+  getCip2UnitMap: () => Promise<Map<string, string[]>>
+): Promise<ExploreWhereResult> {
+  const country =
+    typeof filters.country === 'string' && filters.country.trim()
+      ? filters.country.trim().toUpperCase()
+      : 'US';
+  const q = typeof filters.q === 'string' ? filters.q.trim() : '';
+  const cipRaw = typeof filters.cip === 'string' ? filters.cip.trim() : '';
+
+  const conditions: string[] = ['p."countryCode" = $1'];
+  const params: unknown[] = [country];
+
+  if (q) {
+    const aliases = resolveSearchAliases(q);
+    const likeIdx = params.push(`%${q}%`);
+    const orClauses = [
+      `p."nameEn" ILIKE $${likeIdx}`,
+      `p."nameZh" ILIKE $${likeIdx}`,
+      `p."city" ILIKE $${likeIdx}`,
+    ];
+    if (/^[a-zA-Z]{2}$/.test(q)) {
+      const stateIdx = params.push(q.toUpperCase());
+      orClauses.push(`p."state" = $${stateIdx}`);
+    }
+    if (aliases.length > 0) {
+      const aliasIdx = params.push(aliases);
+      orClauses.push(`p."nameEn" = ANY($${aliasIdx}::text[])`);
+    }
+    conditions.push(`(${orClauses.join(' OR ')})`);
+  }
+
+  const stateList = Array.isArray(filters.state)
+    ? filters.state
+    : typeof filters.state === 'string' && filters.state.trim()
+      ? filters.state.split(',')
+      : [];
+  const states = stateList
+    .map((s) => s.trim().toUpperCase())
+    .filter((s) => /^[A-Z]{2}$/.test(s));
+  if (states.length > 0) {
+    const idx = params.push(states);
+    conditions.push(`p."state" = ANY($${idx}::text[])`);
+  }
+
+  const controlList = Array.isArray(filters.control)
+    ? filters.control
+    : typeof filters.control === 'string' && filters.control.trim()
+      ? filters.control.split(',')
+      : [];
+  const controls = controlList
+    .map((c) => c.trim().toUpperCase())
+    .filter((c) => c === 'PUBLIC' || c === 'PRIVATE_NONPROFIT');
+  if (controls.length > 0) {
+    const idx = params.push(controls);
+    conditions.push(`p."controlType" = ANY($${idx}::text[])`);
+  }
+
+  if (cipRaw) {
+    if (/^\d{2}$/.test(cipRaw)) {
+      const cipMap = await getCip2UnitMap();
+      const unitIds = cipMap.get(cipRaw) ?? [];
+      if (unitIds.length === 0) {
+        return { whereSql: 'FALSE', params: [], emptyShortCircuit: true };
+      }
+      const idx = params.push(unitIds);
+      conditions.push(`p."unitId" = ANY($${idx}::text[])`);
+    } else {
+      const matchedCip2 = findMatchingCip2Codes(cipRaw);
+      const likeIdx = params.push(`%${cipRaw}%`);
+      const subParts = [
+        `EXISTS (
+          SELECT 1 FROM "InstitutionProgramField" pf
+          LEFT JOIN "Major" m ON m.id = pf."standardMajorId"
+          WHERE pf."unitId" = p."unitId"
+            AND pf."degreeLevel" = 'BACHELOR'
+            AND pf."cipCode" <> '99'
+            AND (pf."displayTitle" ILIKE $${likeIdx} OR m."nameEn" ILIKE $${likeIdx} OR m."nameZh" ILIKE $${likeIdx})
+        )`,
+      ];
+      if (matchedCip2.length > 0) {
+        const cipMap = await getCip2UnitMap();
+        const unionUnits = Array.from(new Set(matchedCip2.flatMap((c) => cipMap.get(c) ?? [])));
+        if (unionUnits.length > 0) {
+          const unitArrIdx = params.push(unionUnits);
+          subParts.push(`p."unitId" = ANY($${unitArrIdx}::text[])`);
+        }
+      }
+      conditions.push(`(${subParts.join(' OR ')})`);
+    }
+  }
+
+  if (typeof filters.maxCoa === 'number' && Number.isFinite(filters.maxCoa) && filters.maxCoa > 0) {
+    const idx = params.push(Math.round(filters.maxCoa));
+    conditions.push(`p."estimatedOutOfStateCoa" IS NOT NULL AND p."estimatedOutOfStateCoa" <= $${idx}`);
+  }
+
+  if (typeof filters.acceptMin === 'number' && Number.isFinite(filters.acceptMin)) {
+    const normalized = filters.acceptMin > 1 ? filters.acceptMin / 100 : filters.acceptMin;
+    const idx = params.push(normalized);
+    conditions.push(`p."acceptanceRate" IS NOT NULL AND p."acceptanceRate" >= $${idx}`);
+  }
+
+  if (typeof filters.acceptMax === 'number' && Number.isFinite(filters.acceptMax)) {
+    const normalized = filters.acceptMax > 1 ? filters.acceptMax / 100 : filters.acceptMax;
+    const idx = params.push(normalized);
+    conditions.push(`p."acceptanceRate" IS NOT NULL AND p."acceptanceRate" <= $${idx}`);
+  }
+
+  if (typeof filters.satMin === 'number' && Number.isFinite(filters.satMin)) {
+    const idx = params.push(Math.round(filters.satMin));
+    conditions.push(`p."satTotal75" IS NOT NULL AND p."satTotal75" >= $${idx}`);
+  }
+
+  if (typeof filters.satMax === 'number' && Number.isFinite(filters.satMax)) {
+    const idx = params.push(Math.round(filters.satMax));
+    conditions.push(`p."satTotal25" IS NOT NULL AND p."satTotal25" <= $${idx}`);
+  }
+
+  if (filters.onlyRanked === true) {
+    conditions.push(`p."rankingUsNews" IS NOT NULL`);
+  }
+
+  return {
+    whereSql: conditions.join(' AND '),
+    params,
+    emptyShortCircuit: false,
+  };
+}
+
 export function createExploreRouter(_prisma: PrismaClient, pool: pg.Pool): express.Router {
   const router = express.Router();
 
@@ -444,6 +604,55 @@ export function createExploreRouter(_prisma: PrismaClient, pool: pg.Pool): expre
     }
   });
 
+  async function previewCriteriaMatches(
+    criteria: ExtractedExploreCriteria
+  ): Promise<DiscoveryPreviewResponse> {
+    const where = await buildExploreWhereClause(
+      {
+        country: 'US',
+        q: criteria.q ?? undefined,
+        state: criteria.states && criteria.states.length > 0 ? criteria.states : undefined,
+        control: criteria.control ?? undefined,
+        cip: criteria.cip ?? undefined,
+        maxCoa: criteria.maxCoa ?? undefined,
+        onlyRanked: criteria.onlyRanked ?? undefined,
+      },
+      getCip2UnitMap
+    );
+
+    if (where.emptyShortCircuit) {
+      return { matchCount: 0, sampleSchools: [] };
+    }
+
+    const sortKey = criteria.sort && SORT_SQL[criteria.sort] ? criteria.sort : 'default';
+    const [countRes, sampleRes] = await Promise.all([
+      pool.query<{ total: string }>(
+        `SELECT COUNT(*)::text AS total FROM "UniversityUndergradProfile" p WHERE ${where.whereSql}`,
+        where.params
+      ),
+      pool.query<DiscoverySampleSchool>(
+        `SELECT p."universityId", p."nameEn", p."nameZh", p."state", p."controlType",
+                p."rankingUsNews", p."acceptanceRate", p."estimatedOutOfStateCoa"
+         FROM "UniversityUndergradProfile" p
+         WHERE ${where.whereSql}
+         ORDER BY ${SORT_SQL[sortKey]}
+         LIMIT 3`,
+        where.params
+      ),
+    ]);
+
+    return {
+      matchCount: Number(countRes.rows[0]?.total ?? 0),
+      sampleSchools: sampleRes.rows.map((row) => ({
+        ...row,
+        controlType:
+          row.controlType === 'PUBLIC' || row.controlType === 'PRIVATE_NONPROFIT'
+            ? row.controlType
+            : null,
+      })),
+    };
+  }
+
   router.get('/universities', async (req, res) => {
     try {
       const country = typeof req.query.country === 'string' && req.query.country.trim()
@@ -464,116 +673,28 @@ export function createExploreRouter(_prisma: PrismaClient, pool: pg.Pool): expre
       const pageSize = Math.min(60, Math.max(1, Math.floor(parseOptionalNumber(req.query.pageSize) ?? 24)));
       const bg = parseBackgroundFromQuery(req.query);
 
-      const conditions: string[] = ['p."countryCode" = $1'];
-      const params: unknown[] = [country];
+      const where = await buildExploreWhereClause(
+        {
+          country,
+          q,
+          state: stateRaw,
+          control: controlRaw,
+          cip: cipRaw,
+          maxCoa,
+          acceptMin,
+          acceptMax,
+          satMin,
+          satMax,
+          onlyRanked,
+        },
+        getCip2UnitMap
+      );
 
-      if (q) {
-        const aliases = resolveSearchAliases(q);
-        const likeIdx = params.push(`%${q}%`);
-        const orClauses = [
-          `p."nameEn" ILIKE $${likeIdx}`,
-          `p."nameZh" ILIKE $${likeIdx}`,
-          `p."city" ILIKE $${likeIdx}`,
-        ];
-        if (/^[a-zA-Z]{2}$/.test(q)) {
-          const stateIdx = params.push(q.toUpperCase());
-          orClauses.push(`p."state" = $${stateIdx}`);
-        }
-        if (aliases.length > 0) {
-          const aliasIdx = params.push(aliases);
-          orClauses.push(`p."nameEn" = ANY($${aliasIdx}::text[])`);
-        }
-        conditions.push(`(${orClauses.join(' OR ')})`);
+      if (where.emptyShortCircuit) {
+        return res.json({ items: [], pagination: { page, pageSize, total: 0, totalPages: 1 } });
       }
 
-      if (stateRaw) {
-        const states = stateRaw
-          .split(',')
-          .map((s) => s.trim().toUpperCase())
-          .filter((s) => /^[A-Z]{2}$/.test(s));
-        if (states.length > 0) {
-          const idx = params.push(states);
-          conditions.push(`p."state" = ANY($${idx}::text[])`);
-        }
-      }
-
-      if (controlRaw) {
-        const controls = controlRaw
-          .split(',')
-          .map((c) => c.trim().toUpperCase())
-          .filter((c) => c === 'PUBLIC' || c === 'PRIVATE_NONPROFIT');
-        if (controls.length > 0) {
-          const idx = params.push(controls);
-          conditions.push(`p."controlType" = ANY($${idx}::text[])`);
-        }
-      }
-
-      if (cipRaw) {
-        if (/^\d{2}$/.test(cipRaw)) {
-          const cipMap = await getCip2UnitMap();
-          const unitIds = cipMap.get(cipRaw) ?? [];
-          if (unitIds.length === 0) {
-            return res.json({ items: [], pagination: { page, pageSize, total: 0, totalPages: 1 } });
-          }
-          const idx = params.push(unitIds);
-          conditions.push(`p."unitId" = ANY($${idx}::text[])`);
-        } else {
-          const matchedCip2 = findMatchingCip2Codes(cipRaw);
-          const likeIdx = params.push(`%${cipRaw}%`);
-          const subParts = [
-            `EXISTS (
-              SELECT 1 FROM "InstitutionProgramField" pf
-              LEFT JOIN "Major" m ON m.id = pf."standardMajorId"
-              WHERE pf."unitId" = p."unitId"
-                AND pf."degreeLevel" = 'BACHELOR'
-                AND pf."cipCode" <> '99'
-                AND (pf."displayTitle" ILIKE $${likeIdx} OR m."nameEn" ILIKE $${likeIdx} OR m."nameZh" ILIKE $${likeIdx})
-            )`,
-          ];
-          if (matchedCip2.length > 0) {
-            const cipMap = await getCip2UnitMap();
-            const unionUnits = Array.from(new Set(matchedCip2.flatMap((c) => cipMap.get(c) ?? [])));
-            if (unionUnits.length > 0) {
-              const unitArrIdx = params.push(unionUnits);
-              subParts.push(`p."unitId" = ANY($${unitArrIdx}::text[])`);
-            }
-          }
-          conditions.push(`(${subParts.join(' OR ')})`);
-        }
-      }
-
-      if (maxCoa !== null && maxCoa > 0) {
-        const idx = params.push(Math.round(maxCoa));
-        conditions.push(`p."estimatedOutOfStateCoa" IS NOT NULL AND p."estimatedOutOfStateCoa" <= $${idx}`);
-      }
-
-      if (acceptMin !== null) {
-        const normalized = acceptMin > 1 ? acceptMin / 100 : acceptMin;
-        const idx = params.push(normalized);
-        conditions.push(`p."acceptanceRate" IS NOT NULL AND p."acceptanceRate" >= $${idx}`);
-      }
-
-      if (acceptMax !== null) {
-        const normalized = acceptMax > 1 ? acceptMax / 100 : acceptMax;
-        const idx = params.push(normalized);
-        conditions.push(`p."acceptanceRate" IS NOT NULL AND p."acceptanceRate" <= $${idx}`);
-      }
-
-      if (satMin !== null) {
-        const idx = params.push(Math.round(satMin));
-        conditions.push(`p."satTotal75" IS NOT NULL AND p."satTotal75" >= $${idx}`);
-      }
-
-      if (satMax !== null) {
-        const idx = params.push(Math.round(satMax));
-        conditions.push(`p."satTotal25" IS NOT NULL AND p."satTotal25" <= $${idx}`);
-      }
-
-      if (onlyRanked) {
-        conditions.push(`p."rankingUsNews" IS NOT NULL`);
-      }
-
-      const whereSql = conditions.join(' AND ');
+      const { whereSql, params } = where;
       const offset = (page - 1) * pageSize;
 
       const countRes = await pool.query<{ total: string }>(
@@ -824,6 +945,73 @@ export function createExploreRouter(_prisma: PrismaClient, pool: pg.Pool): expre
       res.json({ items });
     } catch (err) {
       console.error('[Explore] Failed to compare universities:', err);
+      res.status(500).json({ error: 'INTERNAL_SERVER_ERROR' });
+    }
+  });
+
+  router.post('/chat', async (req, res) => {
+    try {
+      const body = req.body as Partial<DiscoveryChatRequest> | null;
+      if (!body || !Array.isArray(body.messages)) {
+        return res.status(400).json({
+          error: 'VALIDATION_ERROR',
+          message: 'messages must be an array',
+        });
+      }
+
+      const messages = body.messages
+        .filter(
+          (m): m is { role: 'user' | 'assistant'; content: string } =>
+            Boolean(m) &&
+            typeof m === 'object' &&
+            (m.role === 'user' || m.role === 'assistant') &&
+            typeof m.content === 'string' &&
+            m.content.trim().length > 0
+        )
+        .slice(-20)
+        .map((m) => ({ role: m.role, content: m.content.trim().slice(0, 2000) }));
+
+      if (messages.length === 0) {
+        return res.status(400).json({
+          error: 'VALIDATION_ERROR',
+          message: 'At least one non-empty message is required',
+        });
+      }
+
+      const language =
+        body.language === 'zh' || body.language === 'zht' || body.language === 'en'
+          ? body.language
+          : undefined;
+      const currentCriteria = sanitizeCriteria(body.currentCriteria);
+      const rawPrevMatchCount = parseOptionalNumber(body.previousMatchCount);
+      const previousMatchCount =
+        rawPrevMatchCount !== null && rawPrevMatchCount >= 0
+          ? Math.round(rawPrevMatchCount)
+          : null;
+
+      const response = await handleDiscoveryChat(
+        { messages, currentCriteria, previousMatchCount, language },
+        previewCriteriaMatches
+      );
+      res.json(response);
+    } catch (err) {
+      console.error('[Explore] Failed to process discovery chat:', err);
+      res.status(500).json({ error: 'INTERNAL_SERVER_ERROR' });
+    }
+  });
+
+  router.post('/chat/preview', async (req, res) => {
+    try {
+      const rawBody = req.body as Record<string, unknown> | null;
+      const rawCriteria =
+        rawBody && typeof rawBody === 'object' && 'criteria' in rawBody
+          ? rawBody.criteria
+          : rawBody;
+      const criteria = sanitizeCriteria(rawCriteria);
+      const preview = await previewCriteriaMatches(criteria);
+      res.json(preview);
+    } catch (err) {
+      console.error('[Explore] Failed to preview discovery criteria:', err);
       res.status(500).json({ error: 'INTERNAL_SERVER_ERROR' });
     }
   });

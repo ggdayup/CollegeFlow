@@ -1,3 +1,7 @@
+/**
+ * @intent Zero-barrier US undergraduate data workbench (/explore) backed by IPEDS 2024-25 with progressive soft tiering and chat handoff banner (PRD-011, PRD-309).
+ * @constraint All statistics come from /api/explore/* with verifiable provenance; no external links or login walls.
+ */
 import { useEffect, useMemo, useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import {
@@ -12,11 +16,13 @@ import {
   Info,
   Loader2,
   MapPin,
+  MessageSquare,
   Search,
   ShieldCheck,
   X,
 } from 'lucide-react';
 import BackgroundBar from '../components/BackgroundBar';
+import { getCip2Label } from '../utils/cipDictionary';
 import type {
   ControlType,
   ExploreFiltersResponse,
@@ -82,12 +88,20 @@ export default function ExploreSchoolsPage({ language }: ExploreSchoolsPageProps
   const onlyRankedParam = searchParams.get('onlyRanked') === 'true';
   const sortParam = searchParams.get('sort') ?? 'default';
   const pageParam = Math.max(1, Number(searchParams.get('page') ?? '1') || 1);
+  const fromChatParam = searchParams.get('from') === 'chat';
 
+  const [chatBannerDismissed, setChatBannerDismissed] = useState(false);
   const [searchDraft, setSearchDraft] = useState(queryParam);
   const [filters, setFilters] = useState<ExploreFiltersResponse | null>(null);
   const [result, setResult] = useState<ExploreUniversitiesResponse | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (fromChatParam) {
+      setChatBannerDismissed(false);
+    }
+  }, [fromChatParam]);
 
   useEffect(() => {
     setSearchDraft(queryParam);
@@ -190,8 +204,48 @@ export default function ExploreSchoolsPage({ language }: ExploreSchoolsPageProps
   const hasScores = background.sat != null || background.act != null;
   const hasBudget = background.annualBudgetUsd != null;
 
+  const hasCustomCipOption =
+    Boolean(cipParam) && !(filters?.cipFamilies ?? []).some((fam) => fam.code === cipParam);
+  const customCipLabel = hasCustomCipOption ? getCip2Label(cipParam) : null;
+  const hasCustomStateOption =
+    Boolean(stateParam) && !(filters?.states ?? []).some((st) => st.code === stateParam);
+  const hasCustomMaxCoaOption =
+    Boolean(maxCoaParam) && !MAX_COA_OPTIONS.some((opt) => opt.value === maxCoaParam);
+  const customMaxCoaK =
+    hasCustomMaxCoaOption && Number.isFinite(Number(maxCoaParam))
+      ? Math.round(Number(maxCoaParam) / 1000)
+      : null;
+
   return (
     <div className="mx-auto max-w-7xl space-y-5 px-4 py-6 sm:px-6 lg:px-8">
+      {fromChatParam && !chatBannerDismissed && (
+        <div className="flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-blue-200/90 bg-blue-50/90 px-4 py-2.5 text-xs text-blue-900">
+          <div className="flex flex-wrap items-center gap-2">
+            <MessageSquare className="h-3.5 w-3.5 shrink-0 text-blue-600" />
+            <span className="font-medium">
+              {t(
+                '已自动带入刚才对话整理的选校条件',
+                'Filters from your discovery conversation have been applied'
+              )}
+            </span>
+            <Link
+              to="/"
+              className="inline-flex items-center font-bold text-blue-700 underline decoration-blue-300 underline-offset-2 transition-colors hover:text-blue-900"
+            >
+              {t('返回继续聊', 'Back to chat')}
+            </Link>
+          </div>
+          <button
+            type="button"
+            onClick={() => setChatBannerDismissed(true)}
+            aria-label={t('关闭提示', 'Dismiss notice')}
+            className="rounded-lg p-1 text-blue-600 transition-colors hover:bg-blue-100 hover:text-blue-900 cursor-pointer"
+          >
+            <X className="h-3.5 w-3.5" />
+          </button>
+        </div>
+      )}
+
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div className="flex flex-wrap items-center gap-2">
           <div className="inline-flex items-center gap-2 rounded-xl border border-blue-200 bg-blue-600 px-3.5 py-2 text-xs font-bold text-white shadow-xs">
@@ -266,6 +320,14 @@ export default function ExploreSchoolsPage({ language }: ExploreSchoolsPageProps
               className="w-full rounded-xl border border-slate-200 bg-slate-50/70 px-3 py-2 text-sm text-slate-800 focus:border-blue-500 focus:bg-white focus:outline-none"
             >
               <option value="">{t('全部本科专业大类 (CIP)', 'All Major Families (CIP)')}</option>
+              {customCipLabel && (
+                <option value={cipParam}>
+                  {customCipLabel.code} ·{' '}
+                  {language === 'en'
+                    ? customCipLabel.nameEn
+                    : localizeZhText(language, customCipLabel.nameZh)}
+                </option>
+              )}
               {(filters?.cipFamilies ?? []).map((fam) => (
                 <option key={fam.code} value={fam.code}>
                   {fam.code} · {language === 'en' ? fam.nameEn : localizeZhText(language, fam.nameZh)} ({fam.universityCount})
@@ -282,6 +344,13 @@ export default function ExploreSchoolsPage({ language }: ExploreSchoolsPageProps
               className="w-full rounded-xl border border-slate-200 bg-slate-50/70 px-3 py-2 text-sm text-slate-800 focus:border-blue-500 focus:bg-white focus:outline-none"
             >
               <option value="">{t('全部州 / 地区', 'All States')}</option>
+              {hasCustomStateOption && (
+                <option value={stateParam}>
+                  {stateParam.includes(',')
+                    ? t(`已选多州 (${stateParam})`, `Multiple States (${stateParam})`)
+                    : stateParam}
+                </option>
+              )}
               {(filters?.states ?? []).map((st) => (
                 <option key={st.code} value={st.code}>
                   {st.code} ({st.count})
@@ -344,6 +413,13 @@ export default function ExploreSchoolsPage({ language }: ExploreSchoolsPageProps
                   {t(opt.labelZh, opt.labelEn)}
                 </option>
               ))}
+              {hasCustomMaxCoaOption && (
+                <option value={maxCoaParam}>
+                  {customMaxCoaK != null
+                    ? t(`≤ $${customMaxCoaK}K / 年`, `≤ $${customMaxCoaK}K / yr`)
+                    : maxCoaParam}
+                </option>
+              )}
             </select>
 
             <button

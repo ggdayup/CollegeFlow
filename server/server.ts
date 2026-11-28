@@ -15,6 +15,7 @@ import { universities as staticUnis } from '../src/data/universitiesData.ts';
 import { expressProxyMiddleware } from '../src/utils/apiProxy.ts';
 import bcrypt from 'bcryptjs';
 
+dotenv.config({ path: '.env.local' });
 dotenv.config();
 
 const __filename = fileURLToPath(import.meta.url);

@@ -1,6 +1,8 @@
 /**
  * @license
  * SPDX-License-Identifier: Apache-2.0
+ * @intent Root SPA router and ExploreShell navigation separating conversational home (/), data workbench (/explore), detail, and compare routes (PRD-309).
+ * @constraint Keep zero-barrier exploration unlocked on /, /explore, /university/:id, and /compare without login redirects.
  */
 
 import { useState, useMemo, useEffect } from 'react';
@@ -31,6 +33,7 @@ import StudentProfilePage from './pages/StudentProfilePage';
 import ComparisonPage from './pages/ComparisonPage';
 import UniversityDetailPage from './pages/UniversityDetailPage';
 import ExploreSchoolsPage from './pages/ExploreSchoolsPage';
+import HomeDiscoveryPage from './pages/HomeDiscoveryPage';
 import SubscriptionPage from './pages/SubscriptionPage';
 import SearchResultsPage from './pages/SearchResultsPage';
 import StudentDashboardPage from './pages/StudentDashboardPage';
@@ -41,6 +44,7 @@ import LoggedInSearchView from './components/LoggedInSearchView';
 import {
   Compass,
   GraduationCap,
+  MessageSquare,
   Shield,
   School,
   Columns3,
@@ -66,14 +70,18 @@ function ExploreShell({
   const location = useLocation();
   const t = (zh: string, en: string) => localize(language, zh, en);
 
+  const isHomeActive = location.pathname === '/';
   const isExploreActive =
-    location.pathname === '/' ||
     location.pathname === '/explore' ||
     location.pathname.startsWith('/university/');
   const isCompareActive = location.pathname.startsWith('/compare');
 
   return (
-    <div className="min-h-screen bg-slate-50 text-slate-800 font-sans selection:bg-blue-100 selection:text-blue-900 pb-16 print:bg-white print:pb-0">
+    <div
+      className={`min-h-screen bg-slate-50 text-slate-800 font-sans selection:bg-blue-100 selection:text-blue-900 ${
+        isHomeActive ? 'pb-0' : 'pb-16'
+      } print:bg-white print:pb-0`}
+    >
       <header
         id="main-header"
         className="sticky top-0 z-40 border-b border-slate-200 bg-white/95 backdrop-blur-xl shadow-xs print:hidden"
@@ -98,13 +106,24 @@ function ExploreShell({
               <Link
                 to="/"
                 className={`inline-flex items-center gap-1.5 rounded-xl px-2.5 py-1.5 text-xs font-semibold transition-colors sm:px-3 ${
+                  isHomeActive
+                    ? 'bg-blue-50 text-blue-700'
+                    : 'text-slate-600 hover:bg-slate-100 hover:text-slate-900'
+                }`}
+              >
+                <MessageSquare className="h-3.5 w-3.5" />
+                <span className="hidden sm:inline">{t('对话选校', 'Discovery')}</span>
+              </Link>
+              <Link
+                to="/explore"
+                className={`inline-flex items-center gap-1.5 rounded-xl px-2.5 py-1.5 text-xs font-semibold transition-colors sm:px-3 ${
                   isExploreActive
                     ? 'bg-blue-50 text-blue-700'
                     : 'text-slate-600 hover:bg-slate-100 hover:text-slate-900'
                 }`}
               >
                 <Compass className="h-3.5 w-3.5" />
-                <span className="hidden sm:inline">{t('院校探索', 'Explore')}</span>
+                <span className="hidden sm:inline">{t('院校数据表', 'Schools Table')}</span>
               </Link>
               <Link
                 to="/compare"
@@ -638,7 +657,7 @@ export default function App() {
   return (
     <BrowserRouter>
       <Routes>
-        <Route path="/" element={wrapShell(<ExploreSchoolsPage language={language} />)} />
+        <Route path="/" element={wrapShell(<HomeDiscoveryPage language={language} />)} />
         <Route path="/explore" element={wrapShell(<ExploreSchoolsPage language={language} />)} />
         <Route
           path="/university/:universityId"

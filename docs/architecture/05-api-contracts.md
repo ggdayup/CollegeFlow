@@ -154,6 +154,38 @@ All admin routes require `requireAdmin` middleware (`role === 'ADMIN'`).
 | `GET` | `/api/explore/filters` | None | Real state counts, bilingual 2-digit CIP bachelor major families with institution/completion counts, control counts, and COA/acceptance percentiles |
 | `GET` | `/api/explore/universities/:universityId` | None | Full projected undergraduate profile, all `BACHELOR` IPEDS CIP programs ordered by completions, and CDS 2024–25 highlights when `hasCdsData = true` |
 | `POST` | `/api/explore/compare` | None | Stateless comparison for up to 12 `universityIds` returning projected profiles, top 8 bachelor programs per school, and optional soft tier/budget assessments |
+| `POST` | `/api/explore/chat` | None | Conversational undergraduate discovery advisor (`mode: 'llm' \| 'guided'`). Accepts `{ messages, currentCriteria?, language? }`, extracts sanitized `ExtractedExploreCriteria`, and verifies live `matchCount` + top 3 `sampleSchools` against PostgreSQL using the shared `/api/explore/universities` filter builder |
+| `POST` | `/api/explore/chat/preview` | None | Stateless real-time preview for edited criteria chips. Accepts `{ criteria }` (or a direct `ExtractedExploreCriteria` payload) and returns `{ matchCount, sampleSchools }` using the exact SQL filter semantics of `/api/explore/universities` |
+
+### Discovery Chat Request & Response (`POST /api/explore/chat`)
+```json
+// Request
+{
+  "messages": [{ "role": "user", "content": "想读CS，加州或美东，预算6万美元以内，SAT 1450" }],
+  "currentCriteria": {},
+  "language": "zh"
+}
+
+// Response
+{
+  "reply": "...",
+  "suggestedReplies": ["偏好公立还是私立？", "只看 US News 有排名的学校"],
+  "extractedCriteria": {
+    "cip": "11",
+    "states": ["CA", "NY", "MA"],
+    "maxCoa": 60000,
+    "background": { "sat": 1450, "annualBudgetUsd": 60000 },
+    "regionNote": "加州 / 美东"
+  },
+  "readyToExplore": true,
+  "matchCount": 42,
+  "sampleSchools": [
+    { "universityId": "...", "nameEn": "...", "nameZh": "...", "state": "CA", "rankingUsNews": 15 }
+  ],
+  "mode": "llm",
+  "model": "ggdayup/free/good"
+}
+```
 
 ## IPEDS Public Routes
 

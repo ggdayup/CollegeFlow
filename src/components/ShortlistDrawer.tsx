@@ -1,14 +1,24 @@
-import { useEffect, useMemo } from 'react';
+/**
+ * @intent Slide-over shortlist drawer grouping saved universities into Reach/Target/Safety with manual tier overrides, family notes, compare, and share triggers (PRD-011, PRD-403).
+ * @constraint Keep zero-login access and route all sharing through ShareShortlistModal without external links.
+ */
+import { useEffect, useMemo, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import {
   AlertCircle,
   BookmarkCheck,
   Columns3,
   ExternalLink,
+  Share2,
   Trash2,
   X,
 } from 'lucide-react';
-import type { AdmissionTier, ShortlistItem } from '../types/explore';
+import type {
+  AdmissionTier,
+  SharedShortlistInputItem,
+  ShortlistItem,
+} from '../types/explore';
+import ShareShortlistModal from './ShareShortlistModal';
 import {
   formatAcceptanceRate,
   formatUniversityPrimaryName,
@@ -95,15 +105,33 @@ export default function ShortlistDrawer({ open, onClose, language }: ShortlistDr
   } = useExploreWorkspace();
 
   const t = (zh: string, en: string) => localize(language, zh, en);
+  const [shareOpen, setShareOpen] = useState(false);
+
+  const shareItems = useMemo<SharedShortlistInputItem[]>(
+    () =>
+      shortlist.map((item) => ({
+        universityId: item.universityId,
+        manualTier: item.manualTier,
+        note: item.note,
+        addedAt: item.addedAt,
+      })),
+    [shortlist]
+  );
 
   useEffect(() => {
-    if (!open) return;
+    if (!open) {
+      setShareOpen(false);
+    }
+  }, [open]);
+
+  useEffect(() => {
+    if (!open || shareOpen) return;
     const onKeyDown = (event: KeyboardEvent) => {
       if (event.key === 'Escape') onClose();
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [open, onClose]);
+  }, [open, shareOpen, onClose]);
 
   const grouped = useMemo(() => {
     const map: Record<
@@ -373,16 +401,25 @@ export default function ShortlistDrawer({ open, onClose, language }: ShortlistDr
         </div>
 
         <div className="border-t border-slate-200 bg-slate-50/80 px-5 py-4">
-          <div className="flex items-center gap-3">
+          <div className="flex flex-wrap items-center gap-2.5">
             {shortlist.length > 0 && (
               <button
                 type="button"
                 onClick={clearShortlist}
-                className="rounded-xl border border-slate-200 bg-white px-3.5 py-2.5 text-xs font-semibold text-slate-600 transition-colors hover:border-rose-200 hover:bg-rose-50 hover:text-rose-700 cursor-pointer"
+                className="rounded-xl border border-slate-200 bg-white px-3 py-2.5 text-xs font-semibold text-slate-600 transition-colors hover:border-rose-200 hover:bg-rose-50 hover:text-rose-700 cursor-pointer"
               >
                 {t('清空', 'Clear')}
               </button>
             )}
+            <button
+              type="button"
+              disabled={shortlist.length === 0}
+              onClick={() => setShareOpen(true)}
+              className="inline-flex items-center justify-center gap-1.5 rounded-xl border border-blue-200 bg-white px-3.5 py-2.5 text-xs font-semibold text-blue-700 shadow-xs transition-colors hover:bg-blue-50 disabled:cursor-not-allowed disabled:opacity-45 cursor-pointer"
+            >
+              <Share2 className="h-4 w-4" />
+              <span>{t('分享给家人', 'Share with Family')}</span>
+            </button>
             <button
               type="button"
               disabled={shortlist.length === 0}
@@ -398,6 +435,15 @@ export default function ShortlistDrawer({ open, onClose, language }: ShortlistDr
           </div>
         </div>
       </div>
+
+      <ShareShortlistModal
+        open={shareOpen}
+        onClose={() => setShareOpen(false)}
+        onNavigatePreview={onClose}
+        language={language}
+        items={shareItems}
+        background={background}
+      />
     </div>
   );
 }

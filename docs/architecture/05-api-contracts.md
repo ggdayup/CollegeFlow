@@ -156,6 +156,44 @@ All admin routes require `requireAdmin` middleware (`role === 'ADMIN'`).
 | `POST` | `/api/explore/compare` | None | Stateless comparison for up to 12 `universityIds` returning projected profiles, top 8 bachelor programs per school, and optional soft tier/budget assessments |
 | `POST` | `/api/explore/chat` | None | Conversational undergraduate discovery advisor (`mode: 'llm' \| 'guided'`). Accepts `{ messages, currentCriteria?, language? }`, extracts sanitized `ExtractedExploreCriteria`, and verifies live `matchCount` + top 3 `sampleSchools` against PostgreSQL using the shared `/api/explore/universities` filter builder |
 | `POST` | `/api/explore/chat/preview` | None | Stateless real-time preview for edited criteria chips. Accepts `{ criteria }` (or a direct `ExtractedExploreCriteria` payload) and returns `{ matchCount, sampleSchools }` using the exact SQL filter semantics of `/api/explore/universities` |
+| `POST` | `/api/explore/shortlists/share` | None | Persist a public family shortlist snapshot (up to 15 validated `universityId` entries, manual tiers, notes, optional background) into `SharedShortlistSnapshot` and return `201 { token, sharePath, title, itemCount, createdAt }` |
+| `GET` | `/api/explore/shortlists/:token` | None | Atomically increment `viewCount`, hydrate live IPEDS metrics + top 5 bachelor programs per school from PostgreSQL, compute `effectiveTier`, `tierSummary`, and bilingual `balanceHintsZh` / `balanceHintsEn` |
+
+### Shared Family Shortlist (`POST /api/explore/shortlists/share` & `GET /api/explore/shortlists/:token`)
+```json
+// POST Request
+{
+  "title": "2026 美本选校家庭讨论单",
+  "familySummary": "偏好美东/加州 CS，预算控制在 6.5 万美元内",
+  "background": { "sat": 1480, "annualBudgetUsd": 65000, "sensitivity": "BALANCED" },
+  "items": [
+    { "universityId": "...", "manualTier": "REACH", "note": "CS 强项，冲刺首选" }
+  ]
+}
+
+// POST Response (201)
+{
+  "token": "aB3dE5fG7hI",
+  "sharePath": "/share/aB3dE5fG7hI",
+  "title": "2026 美本选校家庭讨论单",
+  "itemCount": 1,
+  "createdAt": "2026-11-28T14:00:00.000Z"
+}
+
+// GET /api/explore/shortlists/:token Response (200)
+{
+  "token": "aB3dE5fG7hI",
+  "title": "2026 美本选校家庭讨论单",
+  "familySummary": "偏好美东/加州 CS，预算控制在 6.5 万美元内",
+  "background": { "sat": 1480, "annualBudgetUsd": 65000, "sensitivity": "BALANCED" },
+  "items": [{ "...": "ExploreCompareItem (hydrated live from IPEDS)", "manualTier": "REACH", "effectiveTier": "REACH", "note": "CS 强项，冲刺首选" }],
+  "tierSummary": { "REACH": 1, "TARGET": 0, "SAFETY": 0, "UNRATED": 0, "total": 1 },
+  "balanceHintsZh": [],
+  "balanceHintsEn": [],
+  "viewCount": 1,
+  "createdAt": "2026-11-28T14:00:00.000Z"
+}
+```
 
 ### Discovery Chat Request & Response (`POST /api/explore/chat`)
 ```json

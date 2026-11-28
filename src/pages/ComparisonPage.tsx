@@ -1,3 +1,7 @@
+/**
+ * @intent Open-access side-by-side US undergrad comparison matrix with print/PDF layout and family shortlist sharing (PRD-011, PRD-403).
+ * @constraint Hydrate all displayed statistics strictly from /api/explore/compare with verifiable IPEDS 2024-25 provenance.
+ */
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import {
@@ -10,15 +14,18 @@ import {
   Printer,
   RotateCcw,
   Search,
+  Share2,
   ShieldCheck,
   X,
 } from 'lucide-react';
 import BackgroundBar from '../components/BackgroundBar';
+import ShareShortlistModal from '../components/ShareShortlistModal';
 import type {
   ExploreCompareItem,
   ExploreCompareResponse,
   ExploreUniversitiesResponse,
   ExploreUniversityItem,
+  SharedShortlistInputItem,
 } from '../types/explore';
 import {
   BUDGET_META,
@@ -107,6 +114,7 @@ export default function ComparisonPage({ language = 'zh' }: ComparisonPageProps)
   const [searchQuery, setSearchQuery] = useState('');
   const [searchResults, setSearchResults] = useState<ExploreUniversityItem[]>([]);
   const [searching, setSearching] = useState(false);
+  const [shareOpen, setShareOpen] = useState(false);
 
   const selectedIdsKey = selectedIds.join(',');
 
@@ -211,6 +219,20 @@ export default function ComparisonPage({ language = 'zh' }: ComparisonPageProps)
     return shortlistIds.some((id, idx) => id !== selectedIds[idx]);
   }, [shortlist, selectedIds]);
 
+  const shareItems = useMemo<SharedShortlistInputItem[]>(
+    () =>
+      items.map((item) => {
+        const saved = getShortlistItem(item.universityId);
+        return {
+          universityId: item.universityId,
+          manualTier: saved?.manualTier ?? null,
+          note: saved?.note ?? '',
+          addedAt: saved?.addedAt,
+        };
+      }),
+    [items, getShortlistItem]
+  );
+
   return (
     <div className="mx-auto max-w-7xl space-y-5 px-4 py-6 sm:px-6 lg:px-8 print:max-w-none print:px-2 print:py-2">
       <div className="flex flex-wrap items-start justify-between gap-3">
@@ -237,6 +259,15 @@ export default function ComparisonPage({ language = 'zh' }: ComparisonPageProps)
               {t(`载入选校单 (${shortlist.length})`, `Load Shortlist (${shortlist.length})`)}
             </button>
           )}
+          <button
+            type="button"
+            disabled={items.length === 0}
+            onClick={() => setShareOpen(true)}
+            className="inline-flex items-center gap-1.5 rounded-xl border border-blue-200 bg-white px-3.5 py-2 text-xs font-semibold text-blue-700 shadow-xs transition-colors hover:bg-blue-50 disabled:cursor-not-allowed disabled:opacity-40 cursor-pointer"
+          >
+            <Share2 className="h-4 w-4" />
+            {t('分享给家人讨论', 'Share for Family Discussion')}
+          </button>
           <button
             type="button"
             disabled={items.length === 0}
@@ -694,6 +725,14 @@ export default function ComparisonPage({ language = 'zh' }: ComparisonPageProps)
           </table>
         </div>
       )}
+
+      <ShareShortlistModal
+        open={shareOpen}
+        onClose={() => setShareOpen(false)}
+        language={language}
+        items={shareItems}
+        background={background}
+      />
     </div>
   );
 }

@@ -2,12 +2,16 @@
  * @intent Explore API routes (/api/explore/*) serving US undergrad IPEDS 2024-25 filters, search, detail, compare, and conversational discovery (PRD-011, PRD-309).
  * @constraint Share buildExploreWhereClause across /universities and /chat so chat preview counts match /explore totals 1:1.
  */
+import crypto from 'node:crypto';
 import express from 'express';
 import type pg from 'pg';
 import type { PrismaClient } from '@prisma/client';
 import type {
+  AdmissionTier,
   CdsHighlight,
   ControlType,
+  CreateSharedShortlistRequest,
+  CreateSharedShortlistResponse,
   DiscoveryChatRequest,
   DiscoveryPreviewResponse,
   DiscoverySampleSchool,
@@ -17,6 +21,9 @@ import type {
   ExploreUniversityDetail,
   ExploreUniversityItem,
   ExtractedExploreCriteria,
+  SharedShortlistHydratedItem,
+  SharedShortlistInputItem,
+  SharedShortlistResponse,
   StudentBackground,
   TieringSensitivity,
 } from '../src/types/explore.ts';
@@ -206,6 +213,142 @@ function parseBackgroundFromQuery(query: express.Request['query']): StudentBackg
     return null;
   }
   return { sat, act, annualBudgetUsd, sensitivity };
+}
+
+function parseJsonSafe(raw: unknown): unknown {
+  if (typeof raw !== 'string') return raw;
+  try {
+    return JSON.parse(raw);
+  } catch {
+    return null;
+  }
+}
+
+function parseManualTier(raw: unknown): Exclude<AdmissionTier, 'UNRATED'> | null {
+  if (raw === 'REACH' || raw === 'TARGET' || raw === 'SAFETY') {
+    return raw;
+  }
+  return null;
+}
+
+function sanitizeShortlistBackground(raw: unknown): StudentBackground | null {
+  if (!raw || typeof raw !== 'object') return null;
+  const record = raw as Record<string, unknown>;
+  const rawSat = parseOptionalNumber(record.sat);
+  const rawAct = parseOptionalNumber(record.act);
+  const rawBudget = parseOptionalNumber(record.annualBudgetUsd);
+
+  const sat = rawSat !== null && rawSat >= 400 && rawSat <= 1600 ? Math.round(rawSat) : null;
+  const act = rawAct !== null && rawAct >= 1 && rawAct <= 36 ? Math.round(rawAct) : null;
+  const annualBudgetUsd =
+    rawBudget !== null && rawBudget >= 1000 && rawBudget <= 500000 ? Math.round(rawBudget) : null;
+  const sensitivity = parseSensitivity(record.sensitivity);
+
+  if (sat === null && act === null && annualBudgetUsd === null) {
+    return null;
+  }
+  return {
+    sat,
+    act,
+    annualBudgetUsd,
+    ...(sensitivity ? { sensitivity } : {}),
+  };
+}
+
+function sanitizeShortlistItems(raw: unknown): SharedShortlistInputItem[] {
+  if (!Array.isArray(raw)) return [];
+  const seen = new Set<string>();
+  const sanitized: SharedShortlistInputItem[] = [];
+
+  for (const entry of raw) {
+    if (!entry || typeof entry !== 'object') continue;
+    const record = entry as Record<string, unknown>;
+    const universityId = typeof record.universityId === 'string' ? record.universityId.trim() : '';
+    if (!universityId || seen.has(universityId)) continue;
+    seen.add(universityId);
+
+    const item: SharedShortlistInputItem = {
+      universityId,
+      manualTier: parseManualTier(record.manualTier),
+      note: typeof record.note === 'string' ? record.note.trim().slice(0, 300) : '',
+    };
+    if (typeof record.addedAt === 'string' && record.addedAt.trim().length > 0) {
+      item.addedAt = record.addedAt.trim().slice(0, 64);
+    }
+    sanitized.push(item);
+    if (sanitized.length >= 15) break;
+  }
+  return sanitized;
+}
+
+function buildShortlistBalance(
+  items: SharedShortlistHydratedItem[],
+  bg: StudentBackground | null
+): {
+  tierSummary: Record<AdmissionTier, number> & { total: number };
+  balanceHintsZh: string[];
+  balanceHintsEn: string[];
+} {
+  const tierSummary: Record<AdmissionTier, number> & { total: number } = {
+    REACH: 0,
+    TARGET: 0,
+    SAFETY: 0,
+    UNRATED: 0,
+    total: items.length,
+  };
+  for (const item of items) {
+    tierSummary[item.effectiveTier] += 1;
+  }
+
+  const balanceHintsZh: string[] = [];
+  const balanceHintsEn: string[] = [];
+
+  if (tierSummary.total >= 3 && tierSummary.UNRATED === tierSummary.total) {
+    balanceHintsZh.push(
+      '当前选校清单尚未附带 SAT/ACT 成绩或手动梯度标签，建议补充成绩或手动标记冲刺/匹配/保底梯度，以便评估整体梯队平衡。'
+    );
+    balanceHintsEn.push(
+      'No SAT/ACT scores or manual tier labels are attached yet; add scores or manual Reach/Target/Safety tiers to evaluate list balance.'
+    );
+  }
+
+  if (tierSummary.total >= 3 && tierSummary.SAFETY === 0 && tierSummary.UNRATED < tierSummary.total) {
+    balanceHintsZh.push(
+      '当前清单包含 0 所保底校（Safety），建议补充 1–2 所录取把握较高的保底院校作为申请锚点。'
+    );
+    balanceHintsEn.push(
+      'This list currently has 0 Safety schools; consider adding 1–2 anchor options with stronger admission probability.'
+    );
+  }
+
+  if (
+    tierSummary.total >= 3 &&
+    tierSummary.TARGET === 0 &&
+    tierSummary.REACH > 0 &&
+    tierSummary.SAFETY > 0
+  ) {
+    balanceHintsZh.push(
+      '清单中有冲刺校和保底校，但缺少匹配校（Target），建议补充 1–2 所匹配院校衔接整体梯队。'
+    );
+    balanceHintsEn.push(
+      'This list has Reach and Safety schools but 0 Target schools; consider adding 1–2 Target options to bridge the middle tier.'
+    );
+  }
+
+  if (bg?.annualBudgetUsd) {
+    const overCount = items.filter((item) => item.budgetAssessment?.fit === 'OVER').length;
+    if (overCount > 0) {
+      const budgetFormatted = `$${bg.annualBudgetUsd.toLocaleString('en-US')}`;
+      balanceHintsZh.push(
+        `清单中有 ${overCount} 所学校的预估州外总费用（COA）超出家庭年度预算（${budgetFormatted}），建议结合奖助学金政策或替代公校进行讨论。`
+      );
+      balanceHintsEn.push(
+        `${overCount} ${overCount === 1 ? 'school exceeds' : 'schools exceed'} the annual family budget (${budgetFormatted}) based on estimated out-of-state COA; review aid policies or lower-cost alternatives.`
+      );
+    }
+  }
+
+  return { tierSummary, balanceHintsZh, balanceHintsEn };
 }
 
 function mapProfileRow(row: ProfileDbRow, bg?: StudentBackground | null): ExploreUniversityItem {
@@ -837,6 +980,91 @@ export function createExploreRouter(_prisma: PrismaClient, pool: pg.Pool): expre
     }
   });
 
+  async function hydrateCompareItems(
+    uniqueIds: string[],
+    bg: StudentBackground | null,
+    maxProgramsPerUni = 8
+  ): Promise<ExploreCompareItem[]> {
+    if (uniqueIds.length === 0) return [];
+    const safeMaxPrograms = Math.max(1, Math.min(20, Math.floor(maxProgramsPerUni)));
+
+    const profilesRes = await pool.query<ProfileDbRow>(
+      `SELECT ${PROFILE_SELECT_COLS}
+       FROM "UniversityUndergradProfile" p
+       WHERE p."universityId" = ANY($1::text[])`,
+      [uniqueIds]
+    );
+
+    const profileById = new Map(profilesRes.rows.map((r) => [r.universityId, r]));
+    const unitIds = profilesRes.rows.map((r) => r.unitId).filter((u): u is string => Boolean(u));
+
+    const programsByUnit = new Map<string, ExploreProgramItem[]>();
+    if (unitIds.length > 0) {
+      const progRes = await pool.query<{
+        unitId: string;
+        cipCode: string;
+        displayTitle: string;
+        completionsTotal: number | null;
+        standardMajorId: string | null;
+        standardMajorName: string | null;
+        standardMajorNameZh: string | null;
+      }>(
+        `SELECT * FROM (
+          SELECT
+            pf."unitId",
+            pf."cipCode",
+            pf."displayTitle",
+            pf."completionsTotal",
+            pf."standardMajorId",
+            m."nameEn" AS "standardMajorName",
+            m."nameZh" AS "standardMajorNameZh",
+            ROW_NUMBER() OVER (
+              PARTITION BY pf."unitId"
+              ORDER BY
+                CASE WHEN LENGTH(pf."cipCode") = 7 THEN 0 ELSE 1 END,
+                pf."completionsTotal" DESC NULLS LAST,
+                pf."displayTitle" ASC
+            ) AS rn
+          FROM "InstitutionProgramField" pf
+          LEFT JOIN "Major" m ON m.id = pf."standardMajorId"
+          WHERE pf."unitId" = ANY($1::text[])
+            AND pf."degreeLevel" = 'BACHELOR'
+            AND LEFT(pf."cipCode", 2) <> '99'
+        ) ranked
+        WHERE rn <= $2`,
+        [unitIds, safeMaxPrograms]
+      );
+
+      for (const r of progRes.rows) {
+        const family = getCip2Label(r.cipCode);
+        const list = programsByUnit.get(r.unitId) ?? [];
+        list.push({
+          cipCode: r.cipCode,
+          cip2: family.code,
+          displayTitle: r.standardMajorName ?? r.displayTitle,
+          familyNameEn: family.nameEn,
+          familyNameZh: family.nameZh,
+          completionsTotal: r.completionsTotal,
+          standardMajorId: r.standardMajorId,
+          standardMajorName: r.standardMajorName,
+          standardMajorNameZh: r.standardMajorNameZh,
+        });
+        programsByUnit.set(r.unitId, list);
+      }
+    }
+
+    const items: ExploreCompareItem[] = [];
+    for (const id of uniqueIds) {
+      const row = profileById.get(id);
+      if (!row) continue;
+      items.push({
+        ...mapProfileRow(row, bg),
+        topPrograms: row.unitId ? programsByUnit.get(row.unitId) ?? [] : [],
+      });
+    }
+    return items;
+  }
+
   router.post('/compare', async (req, res) => {
     try {
       const body = req.body as { universityIds?: unknown; background?: StudentBackground };
@@ -867,84 +1095,143 @@ export function createExploreRouter(_prisma: PrismaClient, pool: pg.Pool): expre
             }
           : null;
 
-      const profilesRes = await pool.query<ProfileDbRow>(
-        `SELECT ${PROFILE_SELECT_COLS}
-         FROM "UniversityUndergradProfile" p
-         WHERE p."universityId" = ANY($1::text[])`,
-        [uniqueIds]
-      );
-
-      const profileById = new Map(profilesRes.rows.map((r) => [r.universityId, r]));
-      const unitIds = profilesRes.rows.map((r) => r.unitId).filter((u): u is string => Boolean(u));
-
-      const programsByUnit = new Map<string, ExploreProgramItem[]>();
-      if (unitIds.length > 0) {
-        const progRes = await pool.query<{
-          unitId: string;
-          cipCode: string;
-          displayTitle: string;
-          completionsTotal: number | null;
-          standardMajorId: string | null;
-          standardMajorName: string | null;
-          standardMajorNameZh: string | null;
-        }>(
-          `SELECT * FROM (
-            SELECT
-              pf."unitId",
-              pf."cipCode",
-              pf."displayTitle",
-              pf."completionsTotal",
-              pf."standardMajorId",
-              m."nameEn" AS "standardMajorName",
-              m."nameZh" AS "standardMajorNameZh",
-              ROW_NUMBER() OVER (
-                PARTITION BY pf."unitId"
-                ORDER BY
-                  CASE WHEN LENGTH(pf."cipCode") = 7 THEN 0 ELSE 1 END,
-                  pf."completionsTotal" DESC NULLS LAST,
-                  pf."displayTitle" ASC
-              ) AS rn
-            FROM "InstitutionProgramField" pf
-            LEFT JOIN "Major" m ON m.id = pf."standardMajorId"
-            WHERE pf."unitId" = ANY($1::text[])
-              AND pf."degreeLevel" = 'BACHELOR'
-              AND LEFT(pf."cipCode", 2) <> '99'
-          ) ranked
-          WHERE rn <= 8`,
-          [unitIds]
-        );
-
-        for (const r of progRes.rows) {
-          const family = getCip2Label(r.cipCode);
-          const list = programsByUnit.get(r.unitId) ?? [];
-          list.push({
-            cipCode: r.cipCode,
-            cip2: family.code,
-            displayTitle: r.standardMajorName ?? r.displayTitle,
-            familyNameEn: family.nameEn,
-            familyNameZh: family.nameZh,
-            completionsTotal: r.completionsTotal,
-            standardMajorId: r.standardMajorId,
-            standardMajorName: r.standardMajorName,
-            standardMajorNameZh: r.standardMajorNameZh,
-          });
-          programsByUnit.set(r.unitId, list);
-        }
-      }
-
-      const items: ExploreCompareItem[] = [];
-      for (const id of uniqueIds) {
-        const row = profileById.get(id);
-        if (!row) continue;
-        items.push({
-          ...mapProfileRow(row, bg),
-          topPrograms: row.unitId ? programsByUnit.get(row.unitId) ?? [] : [],
-        });
-      }
-
+      const items = await hydrateCompareItems(uniqueIds, bg, 8);
       res.json({ items });
     } catch (err) {
       console.error('[Explore] Failed to compare universities:', err);
+      res.status(500).json({ error: 'INTERNAL_SERVER_ERROR' });
+    }
+  });
+
+  router.post('/shortlists/share', async (req, res) => {
+    try {
+      const body = req.body as Partial<CreateSharedShortlistRequest> | null;
+      if (!body || !Array.isArray(body.items)) {
+        return res.status(400).json({ error: 'VALIDATION_ERROR', message: 'items must be a non-empty array' });
+      }
+
+      const sanitizedItems = sanitizeShortlistItems(body.items);
+      if (sanitizedItems.length === 0) {
+        return res.status(400).json({ error: 'VALIDATION_ERROR', message: 'At least one valid universityId is required' });
+      }
+
+      const candidateIds = sanitizedItems.map((item) => item.universityId);
+      const existingRes = await pool.query<{ universityId: string }>(
+        `SELECT "universityId" FROM "UniversityUndergradProfile" WHERE "universityId" = ANY($1::text[])`,
+        [candidateIds]
+      );
+      const existingSet = new Set(existingRes.rows.map((r) => r.universityId));
+      const validItems = sanitizedItems.filter((item) => existingSet.has(item.universityId));
+
+      if (validItems.length === 0) {
+        return res.status(400).json({ error: 'VALIDATION_ERROR', message: 'No valid universities found in items' });
+      }
+
+      const rawTitle = typeof body.title === 'string' ? body.title.trim().slice(0, 80) : '';
+      const title = rawTitle.length > 0 ? rawTitle : '美国本科选校讨论单';
+      const rawSummary = typeof body.familySummary === 'string' ? body.familySummary.trim().slice(0, 500) : '';
+      const familySummary = rawSummary.length > 0 ? rawSummary : null;
+      const background = sanitizeShortlistBackground(body.background);
+
+      const id = crypto.randomUUID();
+      const token = crypto.randomBytes(8).toString('base64url');
+
+      const insertRes = await pool.query<{ createdAt: Date | string }>(
+        `INSERT INTO "SharedShortlistSnapshot" ("id", "token", "title", "familySummary", "backgroundJson", "itemsJson")
+         VALUES ($1, $2, $3, $4, $5::jsonb, $6::jsonb)
+         RETURNING "createdAt"`,
+        [
+          id,
+          token,
+          title,
+          familySummary,
+          background ? JSON.stringify(background) : null,
+          JSON.stringify(validItems),
+        ]
+      );
+
+      const createdAtRaw = insertRes.rows[0]?.createdAt;
+      const createdAt =
+        createdAtRaw instanceof Date ? createdAtRaw.toISOString() : String(createdAtRaw ?? new Date().toISOString());
+
+      const response: CreateSharedShortlistResponse = {
+        token,
+        sharePath: `/share/${token}`,
+        title,
+        itemCount: validItems.length,
+        createdAt,
+      };
+      res.status(201).json(response);
+    } catch (err) {
+      console.error('[Explore] Failed to create shared shortlist:', err);
+      res.status(500).json({ error: 'INTERNAL_SERVER_ERROR' });
+    }
+  });
+
+  router.get('/shortlists/:token', async (req, res) => {
+    try {
+      const token = typeof req.params.token === 'string' ? req.params.token.trim() : '';
+      if (!/^[A-Za-z0-9_-]{6,32}$/.test(token)) {
+        return res.status(400).json({ error: 'VALIDATION_ERROR', message: 'Invalid share token' });
+      }
+
+      const snapRes = await pool.query<{
+        token: string;
+        title: string;
+        familySummary: string | null;
+        backgroundJson: unknown;
+        itemsJson: unknown;
+        viewCount: number;
+        createdAt: Date | string;
+      }>(
+        `UPDATE "SharedShortlistSnapshot"
+         SET "viewCount" = "viewCount" + 1
+         WHERE "token" = $1
+         RETURNING "token", "title", "familySummary", "backgroundJson", "itemsJson", "viewCount", "createdAt"`,
+        [token]
+      );
+
+      if (snapRes.rows.length === 0) {
+        return res.status(404).json({ error: 'NOT_FOUND' });
+      }
+
+      const row = snapRes.rows[0];
+      const bg = sanitizeShortlistBackground(parseJsonSafe(row.backgroundJson));
+      const storedItems = sanitizeShortlistItems(parseJsonSafe(row.itemsJson));
+      const ids = storedItems.map((item) => item.universityId);
+      const hydratedBase = await hydrateCompareItems(ids, bg, 5);
+      const metaById = new Map(storedItems.map((item) => [item.universityId, item]));
+
+      const items: SharedShortlistHydratedItem[] = hydratedBase.map((base) => {
+        const meta = metaById.get(base.universityId);
+        const manualTier = meta?.manualTier ?? null;
+        const effectiveTier: AdmissionTier = manualTier ?? base.tierAssessment?.tier ?? 'UNRATED';
+        return {
+          ...base,
+          manualTier,
+          effectiveTier,
+          note: meta?.note ?? '',
+        };
+      });
+
+      const { tierSummary, balanceHintsZh, balanceHintsEn } = buildShortlistBalance(items, bg);
+      const createdAt = row.createdAt instanceof Date ? row.createdAt.toISOString() : String(row.createdAt);
+
+      const response: SharedShortlistResponse = {
+        token: row.token,
+        title: row.title,
+        familySummary: row.familySummary,
+        background: bg,
+        items,
+        tierSummary,
+        balanceHintsZh,
+        balanceHintsEn,
+        viewCount: row.viewCount,
+        createdAt,
+      };
+      res.json(response);
+    } catch (err) {
+      console.error('[Explore] Failed to load shared shortlist:', err);
       res.status(500).json({ error: 'INTERNAL_SERVER_ERROR' });
     }
   });

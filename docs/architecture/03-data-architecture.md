@@ -72,6 +72,7 @@ University ─── School ─── UniversityMajorAssociation
 | `InstitutionCandidate` | Institution inclusion candidate | `unitId`, `eligibilityScore`, `recommendation`, `blockingReasons` |
 | `InstitutionPublishDecision` | Publish/hide decision | `candidateId`, `status`, `decidedBy` |
 | `UniversityUndergradProfile` | Indexed US undergraduate read projection materialized from IPEDS 2024–25 + CIP bachelor aggregations (`scripts/ipeds/build_undergrad_projection.ts`) | `universityId`, `unitId`, `countryCode`, `controlType`, `acceptanceRate`, `satTotal25/75`, `actComposite25/75`, `estimatedOutOfStateCoa`, `gradRate6yr`, `topCipFamilies`, `hasCdsData`, `verificationIds` |
+| `SharedShortlistSnapshot` | Public shareable family shortlist snapshot (stores university IDs, manual tiers, notes, and optional student background; all university metrics hydrate live from `UniversityUndergradProfile` + `InstitutionProgramField`) | `id`, `token` (unique), `title`, `familySummary`, `backgroundJson`, `itemsJson`, `viewCount`, `createdAt` |
 
 ### User Data Flow
 

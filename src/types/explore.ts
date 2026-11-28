@@ -290,3 +290,44 @@ export interface DiscoveryPreviewResponse {
   matchCount: number;
   sampleSchools: DiscoverySampleSchool[];
 }
+
+export interface SharedShortlistInputItem {
+  universityId: string;
+  manualTier: Exclude<AdmissionTier, 'UNRATED'> | null;
+  note: string;
+  addedAt?: string;
+}
+
+export interface CreateSharedShortlistRequest {
+  title?: string;
+  familySummary?: string | null;
+  background?: StudentBackground | null;
+  items: SharedShortlistInputItem[];
+}
+
+export interface CreateSharedShortlistResponse {
+  token: string;
+  sharePath: string;
+  title: string;
+  itemCount: number;
+  createdAt: string;
+}
+
+export interface SharedShortlistHydratedItem extends ExploreCompareItem {
+  manualTier: Exclude<AdmissionTier, 'UNRATED'> | null;
+  effectiveTier: AdmissionTier;
+  note: string;
+}
+
+export interface SharedShortlistResponse {
+  token: string;
+  title: string;
+  familySummary: string | null;
+  background: StudentBackground | null;
+  items: SharedShortlistHydratedItem[];
+  tierSummary: Record<AdmissionTier, number> & { total: number };
+  balanceHintsZh: string[];
+  balanceHintsEn: string[];
+  viewCount: number;
+  createdAt: string;
+}

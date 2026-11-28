@@ -31,6 +31,7 @@ import CounselorStudentDetailPage from './pages/CounselorStudentDetailPage';
 import CounselorToolsPage from './pages/CounselorToolsPage';
 import StudentProfilePage from './pages/StudentProfilePage';
 import ComparisonPage from './pages/ComparisonPage';
+import SharedShortlistPage from './pages/SharedShortlistPage';
 import UniversityDetailPage from './pages/UniversityDetailPage';
 import ExploreSchoolsPage from './pages/ExploreSchoolsPage';
 import HomeDiscoveryPage from './pages/HomeDiscoveryPage';
@@ -664,6 +665,7 @@ export default function App() {
           element={wrapShell(<UniversityDetailPage language={language} />)}
         />
         <Route path="/compare" element={wrapShell(<ComparisonPage language={language} />)} />
+        <Route path="/share/:token" element={wrapShell(<SharedShortlistPage language={language} />)} />
 
         <Route path="/login" element={<LoginPage />} />
         <Route path="/register" element={<RegisterPage />} />

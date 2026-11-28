@@ -38,6 +38,7 @@ Data asset PRDs define source authority, product value, verification, freshness,
 
 - **[Restart Goal & Scope (Nov 2026 — Active)](00-charter/PRD-011-restart-goal-and-scope.md)**
 - **[Conversational Discovery Entry (Active)](30-user-experience/PRD-309-conversational-discovery-entry.md)**
+- **[Family Shortlist Share View (Active)](40-collaboration/PRD-403-family-shortlist-share.md)**
 - [Commercial Thesis](00-charter/PRD-000-commercial-thesis.md)
 - [Product Charter](00-charter/PRD-010-product-charter.md)
 - [Data Trust and Citation Principles](00-charter/PRD-002-data-trust-and-citation-principles.md)

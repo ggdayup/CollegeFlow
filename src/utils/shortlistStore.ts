@@ -1,8 +1,13 @@
+/**
+ * @intent Local storage state and workspace sync for student background, shortlist items, and shared snapshot import (PRD-011, PRD-403).
+ * @constraint Sanitize all persisted values at the storage boundary and broadcast updates across open tabs/components.
+ */
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import type {
   AdmissionTier,
   ControlType,
   ExploreUniversityItem,
+  SharedShortlistHydratedItem,
   ShortlistItem,
   StudentBackground,
   TierAssessment,
@@ -278,6 +283,66 @@ export function clearShortlist(): ShortlistItem[] {
   return [];
 }
 
+export function importSharedShortlist(
+  items: SharedShortlistHydratedItem[],
+  background?: StudentBackground | null,
+  mode: 'merge' | 'replace' = 'merge',
+  importBackground?: boolean
+): ShortlistItem[] {
+  const localBg = loadBackground();
+  const incomingBg = background ? sanitizeBackground(background) : null;
+  const incomingHasActive = incomingBg !== null && hasActiveBackground(incomingBg);
+  const shouldUpdateBackground =
+    incomingHasActive &&
+    (importBackground === true ||
+      (importBackground !== false && (mode === 'replace' || !hasActiveBackground(localBg))));
+
+  const effectiveBg = shouldUpdateBackground ? incomingBg : localBg;
+  if (shouldUpdateBackground) {
+    persistBackground(incomingBg);
+  }
+
+  const now = new Date().toISOString();
+  const seen = new Set<string>();
+  const incoming: ShortlistItem[] = [];
+
+  for (const item of items) {
+    if (!item.universityId || seen.has(item.universityId)) continue;
+    seen.add(item.universityId);
+    const systemTier =
+      item.tierAssessment?.tier ?? evaluateUniversityTier(item, effectiveBg).tier;
+    incoming.push({
+      universityId: item.universityId,
+      unitId: item.unitId,
+      nameEn: item.nameEn,
+      nameZh: item.nameZh,
+      state: item.state,
+      controlType: isValidControlType(item.controlType)
+        ? item.controlType
+        : 'PRIVATE_NONPROFIT',
+      rankingUsNews: item.rankingUsNews,
+      acceptanceRate: item.admissions.acceptanceRate,
+      estimatedOutOfStateCoa: item.cost.estimatedOutOfStateCoa,
+      satTotal25: item.admissions.satTotal25,
+      satTotal75: item.admissions.satTotal75,
+      actComposite25: item.admissions.actComposite25,
+      actComposite75: item.admissions.actComposite75,
+      systemTier: isValidTier(systemTier) ? systemTier : 'UNRATED',
+      manualTier: isValidManualTier(item.manualTier) ? item.manualTier : null,
+      note: typeof item.note === 'string' ? item.note : '',
+      addedAt: now,
+    });
+  }
+
+  const next =
+    mode === 'replace'
+      ? incoming
+      : [...incoming, ...loadShortlist().filter((existing) => !seen.has(existing.universityId))];
+
+  persistShortlist(next);
+  return next;
+}
+
 export function isInShortlist(universityId: string): boolean {
   return loadShortlist().some((item) => item.universityId === universityId);
 }
@@ -354,6 +419,7 @@ export function useExploreWorkspace() {
     setNote,
     removeFromShortlist,
     clearShortlist,
+    importSharedShortlist,
     isInShortlist: checkInShortlist,
     getShortlistItem,
   };

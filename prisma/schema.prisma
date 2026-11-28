@@ -525,3 +525,16 @@ model UniversityUndergradProfile {
   @@index([controlType])
   @@index([topCipFamilies], type: Gin)
 }
+
+model SharedShortlistSnapshot {
+  id            String   @id @default(uuid())
+  token         String   @unique
+  title         String
+  familySummary String?
+  backgroundJson Json?
+  itemsJson     Json
+  viewCount     Int      @default(0)
+  createdAt     DateTime @default(now())
+
+  @@index([createdAt])
+}

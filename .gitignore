@@ -1,30 +1,46 @@
-# Dependencies and generated frontend output
+# Dependencies & Build
 node_modules/
 dist/
+build/
+*.tsbuildinfo
 
-# Python/runtime generated files
+# Python virtual environments & runtime generated files
+.venv*/
+**/.venv*/
+venv/
+**/venv/
+backend/venv/
 __pycache__/
 *.py[cod]
 *.pyo
 *.pyd
-backend/venv/
-**/venv/
-**/.venv/
 
-# Local environment and OS files
+# Local environment, secrets, and OS files
 .env
 .env.local
 .env.*.local
+*.pem
 .DS_Store
 *.swp
 *.swo
 
-# Local large data artifacts
+# Logs
+*.log
+npm-debug.log*
+
+# Local large data artifacts & raw database dumps
 data/ipeds/
 *.accdb
 *.mdb
 *.csv
 *.parquet
+*.zip
+*.tar.gz
+
+# Graphify local knowledge graph artifacts
+graphify-out/
+.graphify_python
+.graphify_root
 
 # IDE and AI assistant tool directories
 .agents/
@@ -36,6 +52,7 @@ data/ipeds/
 .trae/
 .idea/
 .vscode/
+.playwright-mcp/
 
 # Working/scratch directories
 scratch/

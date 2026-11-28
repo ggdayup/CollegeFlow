@@ -2,7 +2,7 @@
 
 This directory is the product requirement source for the College Major Intelligence Platform.
 
-Plane remains the task tracker. PRDs describe product intent, user value, decision rules, data asset contracts, and acceptance boundaries. Technical design, database schema, API contracts, and implementation plans belong outside `docs/prd/`.
+PRDs describe product intent, user value, decision rules, data asset contracts, and acceptance boundaries. Technical design, database schema, API contracts, and implementation plans belong outside `docs/prd/`.
 
 ## Information Architecture
 

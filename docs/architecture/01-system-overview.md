@@ -35,7 +35,7 @@ flowchart TB
     end
 
     subgraph "Python Runtime"
-        FastAPI["FastAPI\n:8000\n(Data Ingestion)"]
+        FastAPI["FastAPI\n:38080\n(Data Ingestion)"]
         Celery["Celery Worker\n(Async Crawling)"]
     end
 
@@ -61,7 +61,7 @@ flowchart TB
 |-----------|------|------------|------|--------------|
 | **React SPA** | 38030 | Vite + React 19 + Tailwind | UI rendering, client routing, entitlement UI | Business logic, data storage, auth secrets |
 | **Express BFF** | 38090 | Express + Better Auth + Prisma | Auth sessions, API routes, entitlement enforcement, PDF generation, Stripe webhooks | Data ingestion, web scraping, ML model training |
-| **FastAPI Pipeline** | 8000 | FastAPI + Scrapy + Celery | Data ingestion, web crawling, curriculum parsing, IPEDS ETL | User management, API serving, auth |
+| **FastAPI Pipeline** | 38080 | FastAPI + Scrapy + Celery | Data ingestion, web crawling, curriculum parsing, IPEDS ETL | User management, API serving, auth |
 | **PostgreSQL** | 35432 | PostgreSQL 16 + pgvector | All persistent data: users, universities, metrics, comparisons | Session caching, transient data |
 | **Redis** | 36379 | Redis | Better Auth sessions, comparison cache | Persistent data, relational queries |
 
@@ -72,7 +72,7 @@ flowchart TB
 | Browser | Vite | HTTP | Static assets, HMR (dev only) |
 | Browser | BFF | HTTP + Cookies | Auth, API calls, PDF downloads |
 | Vite | BFF | HTTP Proxy | `/api/*` → `localhost:38090` (dev only) |
-| BFF | FastAPI | HTTP Proxy | `/api/proxy/*` → `localhost:8000` |
+| BFF | FastAPI | HTTP Proxy | `/api/proxy/*` → `localhost:38080` |
 | BFF | PostgreSQL | TCP (Prisma PG adapter) | All data operations |
 | FastAPI | PostgreSQL | TCP (psycopg2) | Data ingestion, raw table writes |
 | Celery | PostgreSQL | TCP | Task results, crawl data |

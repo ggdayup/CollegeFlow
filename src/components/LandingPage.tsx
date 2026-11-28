@@ -626,7 +626,6 @@ export default function LandingPage({
               
               <div className="bg-slate-50 rounded-xl p-3 border border-slate-100 text-left text-xs text-slate-500 space-y-1">
                 <p>💡 <strong>State Hook Placeholder</strong>: <code>selectedPlan = "{selectedPlan}"</code></p>
-                <p>📋 <strong>Task Reference</strong>: Plane Issue ID #9e9219e4-6283</p>
               </div>
 
               <button 

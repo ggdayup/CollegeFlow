@@ -7,7 +7,7 @@
 ### Prerequisites
 
 - Node.js 22+
-- Python 3.10+ (for data pipeline)
+- Python 3.10+ and [`uv`](https://docs.astral.sh/uv/) (for data pipeline)
 - Docker + Docker Compose
 
 ### Start Infrastructure
@@ -28,8 +28,8 @@ docker compose ps
 # Node.js
 npm install
 
-# Python (optional, for data pipeline)
-cd backend && python3 -m venv venv && source venv/bin/activate && pip install -r requirements.txt
+# Python (optional, for data pipeline, managed with uv)
+cd backend && uv sync
 ```
 
 ### Database Setup
@@ -61,10 +61,8 @@ npm run dev
 
 **Terminal 3 — FastAPI (optional, for data pipeline):**
 ```bash
-cd backend
-source venv/bin/activate
-uvicorn main:app --reload --port 8000
-# → http://localhost:8000
+uv run --project backend uvicorn backend.main:app --reload --port 38080
+# → http://localhost:38080
 ```
 
 ### Dev Ports
@@ -75,7 +73,7 @@ uvicorn main:app --reload --port 8000
 | Express BFF | 38090 | API + Auth |
 | PostgreSQL | 35432 | Database |
 | Redis | 36379 | Caching |
-| FastAPI | 8000 | Data pipeline (optional) |
+| FastAPI | 38080 | Data pipeline (optional) |
 
 ## Docker Compose
 
@@ -148,7 +146,7 @@ Target:
     ┌─────────▼─────────┐   ┌──────────▼─────────┐
     │  Express BFF      │   │  FastAPI Pipeline   │
     │  (Node 22)        │   │  (Python 3.10)      │
-    │  :8080            │   │  :8000              │
+    │  :8080            │   │  :38080             │
     │  Serves static    │   │  Async via Celery   │
     │  via middleware   │   │  Celery: Redis/PG   │
     └─────────┬─────────┘   └──────────┬─────────┘

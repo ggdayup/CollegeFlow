@@ -2,6 +2,13 @@
 
 This file preserves condensed historical context that is useful but too bulky for prompt-resident `AGENTS.md`. Keep durable rules in `AGENTS.md`; keep task narratives and lower-frequency lessons here.
 
+## Restart & Deprecations (Nov 2026)
+
+- **Plane Deprecated**: Plane task-tracker integration was completely deprecated and removed from `AGENTS.md`, `docs/prd/README.md`, and UI placeholders. Local sources of truth are `docs/prd/`, `docs/architecture/`, `memory/project-notes.md`, and `graphify-out/`.
+- **Python Environment (`uv`)**: The `backend/` Python data pipeline environment was migrated to `uv` (`uv sync` / `uv run`).
+- **FastAPI Port Standardized (`38080`)**: Standardized FastAPI pipeline port across docs and config to `38080` (matching `src/utils/apiProxy.ts`).
+- **Graphify Installed**: Local knowledge graph tooling (`graphify`) was installed for repository navigation (`graphify-out/` gitignored, updated via post-commit hook and `/graphify . --update`).
+
 ## Historical Strategy Notes
 
 - Plane synchronization has been a recurring source of drift. Successful agents created or updated Plane issues in parallel with local planning artifacts, used robust temporary JSON payload files for HTML-rich updates, and always recorded modified files plus verification results before closing issues.

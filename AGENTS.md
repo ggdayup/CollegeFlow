@@ -1,13 +1,16 @@
 # AGENTS.md
 
 ## Project Source Of Truth
-- Plane is the only task tracker for this project. For complex tasks (e.g., new features, refactoring, multi-file architectural changes), list project issues and move the matched issue to `In Progress` before planning or coding; if none exists, create one in `In Progress`. For simple, trivial tasks (e.g., single-line edits, configuration tweaks, typos, simple UI text adjustments), creating or moving a Plane issue is NOT required.
-- Plane metadata: workspace `sheenvita`, project `Collage Major`, project ID `15c381fa-d6ad-4f10-8c47-2b04a3a342b5`.
-- Plane state IDs: `Backlog` `e51c56b6-8ef9-4b10-baaf-37b05bc94925`, `Todo` `16406b06-6ecc-4701-b8fc-0e807f5b9e4c`, `In Progress` `c7701ec6-17bc-4b40-a72f-2970f96cdc9e`, `Done` `aa17c124-ecbb-4e70-bfde-7c607685f9f3`, `Cancelled` `08e8c222-091a-4597-9fd0-9969ceb12e5a`.
-- Plane CLI: `node /Users/ggdayup/.agents/skills/plane-api/scripts/plane-api.js list-issues sheenvita 15c381fa-d6ad-4f10-8c47-2b04a3a342b5`.
-- For Plane create/update payloads containing HTML or nested JSON, write a temporary JSON file, pass its path to the CLI, then delete the temp file. The CLI wraps responses as `{ success, data }`; extract issue fields from `data`. Issue lists are paginated under `data.results`.
-- At task completion, transition the Plane issue to `Done` and include modified files, key decisions, and verification results in `description_html`.
+- `docs/prd/` — Product requirements, commercial thesis, data governance, and user-facing acceptance boundaries.
+- `docs/architecture/` — System architecture, module map, data domains, auth/entitlements, API contracts, and deployment runbooks.
+- `memory/project-notes.md` — Condensed historical decisions, operational lessons, and restart/deprecation records.
+- `graphify-out/` — Local knowledge graph (`GRAPH_REPORT.md` and `graph.json`) for fast architectural orientation and dependency queries.
 - 必须及时提取对话中的用户新需求，整理并以 PRD 文档的形式记录到 `docs/prd/` 目录中，确保项目的需求追踪机制完整。
+
+## Graphify Knowledge Graph
+
+- Before broad code exploration or cross-module changes, inspect `graphify-out/GRAPH_REPORT.md` and `graphify-out/graph.json` (or run `graphify query`, `graphify explain`, or `graphify path`) to map god nodes, communities, and dependencies first.
+- `graphify-out/` is local and gitignored. A git post-commit hook automatically rebuilds the code graph after commits; run `/graphify . --update` manually when docs, PRDs, or other non-code knowledge change significantly.
 
 ## Architecture Map
 
@@ -18,7 +21,7 @@ Read these documents first before making any structural changes:
 | [01-system-overview](docs/architecture/01-system-overview.md) | C4 architecture, 5 containers, communication paths |
 | [02-module-architecture](docs/architecture/02-module-architecture.md) | Code organization, server.ts sections, frontend modules |
 | [03-data-architecture](docs/architecture/03-data-architecture.md) | 4 data domains, role vs userType resolution |
-| [04-auth-security-architecture](docs/architecture/04-auth-security-architecture.md) | Auth flow, unified user model, entitlement gaps |
+| [04-auth-security-architecture](docs/architecture/04-auth-security-architecture.md) | Auth flow, unified user model, entitlement enforcement |
 | [05-api-contracts](docs/architecture/05-api-contracts.md) | All API routes grouped by domain |
 | [06-deployment](docs/architecture/06-deployment.md) | Dev setup, env vars, production checklist |
 | [07-developer-guide](docs/architecture/07-developer-guide.md) | Onboarding, how-tos, common pitfalls |
@@ -28,7 +31,7 @@ Read these documents first before making any structural changes:
 ```
 Browser (:38030) ←Vite→ Express BFF (:38090) ←Prisma PG Adapter→ PostgreSQL (:35432)
                               ↕ /api/proxy                           ↕
-                         FastAPI (:8000)                      Redis (:36379)
+                         FastAPI (:38080)                     Redis (:36379)
                          (Python data pipeline)               (sessions, cache)
 ```
 
@@ -36,7 +39,7 @@ Browser (:38030) ←Vite→ Express BFF (:38090) ←Prisma PG Adapter→ Postgre
 |-----------|------|------------|------|
 | React SPA | 38030 | Vite + React 19 + Tailwind | UI rendering, client routing |
 | Express BFF | 38090 | Express + Better Auth + Prisma 7 | Auth, API, entitlements, PDF, Stripe |
-| FastAPI Pipeline | 8000 | FastAPI + Scrapy + Celery | Data ingestion, crawling, IPEDS ETL |
+| FastAPI Pipeline | 38080 | FastAPI + Scrapy + Celery | Data ingestion, crawling, IPEDS ETL |
 | PostgreSQL | 35432 | pgvector/pg16 | All persistent data (25+ models) |
 | Redis | 36379 | redis:alpine | Better Auth sessions, comparison cache |
 
@@ -45,7 +48,7 @@ Browser (:38030) ←Vite→ Express BFF (:38090) ←Prisma PG Adapter→ Postgre
 - **Unified User Model**: Better Auth writes directly to Prisma's `User` table (`user.modelName = "User"`). No separate `"user"` table. The `syncAppUserFromAuthUser()` hack has been removed.
 - **Better Auth tables**: `account`, `session`, `verification` are managed by Better Auth directly via raw PG pool (not Prisma). FK points to `User(id)`.
 - **Role vs UserType**: `userType` = persona (STUDENT/COUNSELOR/PARENT), `role` = entitlement tier (GUEST/FREE/PRO/COUNSELOR/ADMIN). Both fields serve different purposes.
-- **Entitlement enforcement**: Currently client-side only (`useEntitlements.ts`). Backend middleware exists for role/userType checks but not for feature entitlement. Per ADR-004, backend entitlement middleware is required before billing integration.
+- **Entitlement enforcement**: Backend route-level entitlement middleware (`requireEntitlement('PRO' | 'COUNSELOR')` in `server/server.ts`, tier order `GUEST < FREE < PRO < COUNSELOR < ADMIN`) enforces PRO+ gating (e.g., `/api/report/generate`), alongside inline quota checks for comparisons and counselor student limits. Client-side `useEntitlements.ts` / `FrostedGlass` handle UI teaser overlays.
 - **Self-proxy auth**: BFF calls `auth.handler(new Request(baseUrl + '/api/auth/get-session'))` to validate sessions. `BETTER_AUTH_URL` must be correct.
 
 ## Data Model Domains
@@ -110,7 +113,8 @@ data/cds/             ← Common Data Set ingestion pipeline
 | `npx prisma generate` | Generate Prisma Client |
 | `npx prisma migrate dev --name <name>` | Create + apply migration (dev) |
 | `npx prisma studio` | Open database browser |
-| `cd backend && source venv/bin/activate && uvicorn main:app --reload --port 8000` | Start FastAPI pipeline |
+| `cd backend && uv sync` | Sync Python pipeline environment (`uv`) |
+| `uv run --project backend uvicorn backend.main:app --reload --port 38080` | Start FastAPI pipeline (port 38080) |
 
 ## Data Authenticity
 
@@ -126,17 +130,16 @@ data/cds/             ← Common Data Set ingestion pipeline
 - Do not invent, infer, or "fill in" any university, program, ranking, admissions, salary, school, or source data without authoritative provenance.
 - Do not write fake citations, fake audit IDs, fake verification flags, placeholder rankings, or guessed IPEDS/Wikidata/QS identifiers into code, seed data, database records, screenshots, or UI copy.
 - Do not add outbound UI links or redirects to external ranking/university sites as a validation shortcut; verification must remain in-platform.
-- Do not start implementation, planning, or cleanup work for complex tasks without a corresponding Plane issue moved to `In Progress` (simple, trivial tasks are exempt).
 - Do not bypass Prisma 7 driver-adapter setup by instantiating `new PrismaClient()` without the required adapter in runtime or standalone database scripts.
-- Do not change configured service ports to dodge conflicts. Free the configured port and restart the intended service instead.
-- Do not edit generated, dependency, cache, or environment directories such as `node_modules/`, `dist/`, `backend/venv/`, `.git/`, or `.DS_Store` unless the user explicitly asks.
-- Do not commit secrets, API keys, private user data, raw personal data, or credentials into `AGENTS.md`, `memory/`, source files, seed files, or Plane updates.
+- Do not hardcode ad-hoc port overrides across source files; when local port conflicts arise, override ports via environment variables or project config (defaults: `38030` Vite, `38090` BFF, `38080` FastAPI, `35432` PostgreSQL, `36379` Redis).
+- Do not edit generated, dependency, cache, or environment directories such as `node_modules/`, `dist/`, `backend/.venv/`, `backend/venv/`, `.git/`, or `.DS_Store` unless the user explicitly asks.
+- Do not commit secrets, API keys, private user data, raw personal data, or credentials into `AGENTS.md`, `memory/`, source files, or seed files.
 - Do not delete or revert user changes, scratch investigations, migrations, seed data, or dirty working-tree files unless the user explicitly requests that exact cleanup.
 
 ## Architecture Rules
 
 - The app blends static curated frontend data with dynamic PostgreSQL records. `server/server.ts` queries Prisma, then merges DB universities, schools, majors, metrics, and rankings with static premium university metadata.
-- `vite.config.ts` mounts frontend dev on port `38030` and proxies `/api` to the BFF on `38090`. Keep configured ports stable; resolve conflicts by freeing the configured port, not by inventing random alternatives.
+- Default local service ports are `38030` (Vite frontend, proxying `/api` to BFF), `38090` (Express BFF), `38080` (FastAPI pipeline via `FASTAPI_SERVICE_URL`), `35432` (PostgreSQL), and `36379` (Redis). Ports are configurable via environment variables or project config (`vite.config.ts`, `.env`, `docker-compose.yml`) when local port conflicts arise.
 - Prisma 7 is configured through `prisma.config.ts`; `schema.prisma` intentionally has no datasource `url`.
 - Runtime Prisma clients in app or standalone scripts must use `pg.Pool`, `@prisma/adapter-pg`, and `new PrismaClient({ adapter })`.
 - PostgreSQL and Redis are provided by `docker-compose.yml` on host ports `35432` and `36379`.
@@ -177,6 +180,6 @@ data/cds/             ← Common Data Set ingestion pipeline
 ## Update Rules
 
 - Add only reusable, project-specific knowledge to this file: paths, commands, schemas, ports, source-of-truth rules, and recurring pitfalls.
-- Move task history, long lessons, raw logs, and one-time plans to `memory/` or Plane. Do not append long post-task narratives here.
+- Move task history, long lessons, raw logs, and one-time plans to `memory/`. Do not append long post-task narratives here.
 - Replace stale guidance in place. Do not add contradictory rules.
 - Keep secrets, tokens, private personal data, and unverified claims out of both `AGENTS.md` and `memory/`.

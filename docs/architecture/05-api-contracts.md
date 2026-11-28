@@ -179,7 +179,7 @@ All admin routes require `requireAdmin` middleware (`role === 'ADMIN'`).
 
 ```
 Browser → Vite (:38030) → /api/* → BFF (:38090)
-BFF → /api/proxy/* → FastAPI (:8000)
+BFF → /api/proxy/* → FastAPI (:38080)
 ```
 
 The BFF proxies `/api/proxy/*` to the FastAPI data pipeline via `expressProxyMiddleware`. See `src/utils/apiProxy.ts` for caching and gateway logic.

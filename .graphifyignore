@@ -1,0 +1,16 @@
+# Exclude nested CDS submodule/dumps, raw data, scratch scripts, and tool caches
+# so the knowledge graph cleanly models CollegeFlow code and docs.
+data/cds/CollegeFlow_CDS/
+data/ipeds/
+reference/
+scratch/
+.playwright-mcp/
+.agents/
+.claude/
+.trae/
+.workbuddy/
+tests/screenshots/
+homepage_screenshot.png
+dist/
+node_modules/
+backend/.venv/

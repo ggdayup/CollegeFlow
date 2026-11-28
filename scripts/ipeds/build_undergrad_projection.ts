@@ -1,12 +1,16 @@
+/**
+ * @intent Idempotent builder materializing US 4-year undergrad UniversityUndergradProfile rows from IPEDS InstitutionMetric, InstitutionProgramField, and CDS.
+ * @constraint Track actual releaseKey provenance per metric/program (supporting multi-year releases like hd2025 + 2024-25) with zero fabricated values.
+ */
 import 'dotenv/config';
 import crypto from 'crypto';
 import pg from 'pg';
 import { PrismaPg } from '@prisma/adapter-pg';
 import { PrismaClient } from '@prisma/client';
 
-const SOURCE_RELEASE = 'ipeds-2024-25-provisional';
-
 const TARGET_METRIC_KEYS = [
+  'hd2025_city',
+  'hd2025_stabbr',
   'hd2024_city',
   'hd2024_stabbr',
   'adm2024_applcn',
@@ -107,6 +111,7 @@ interface CandidateJoinRow {
   universityId: string;
   candName: string;
   candState: string | null;
+  candReleaseKey: string;
   control: string;
   eligibilityScore: number | null;
   uniNameEn: string;
@@ -122,12 +127,23 @@ interface MetricRow {
   valueNumeric: number | null;
   valueText: string | null;
   verificationId: string;
+  releaseKey: string;
 }
 
 interface ProgramRow {
   unitId: string;
   cipCode: string;
   completionsTotal: number | null;
+  releaseKey: string;
+  sourceTable: string;
+}
+
+interface ProgramAggregation {
+  bachelorMajorCount: number;
+  topCipFamilies: string[];
+  releaseKeys: string[];
+  primaryReleaseKey: string | null;
+  primarySourceTable: string | null;
 }
 
 interface ProjectedRow {
@@ -263,9 +279,30 @@ async function loadActiveCdsUnitIds(pool: pg.Pool): Promise<Set<string>> {
   return unitIds;
 }
 
-function aggregatePrograms(
-  rows: ProgramRow[]
-): Map<string, { bachelorMajorCount: number; topCipFamilies: string[] }> {
+function extractReleaseStartYear(releaseKey: string): number {
+  const match = releaseKey.match(/(?<!\d)(\d{4})(?:-\d{2})?(?!\d)/);
+  return match ? Number(match[1]) : 0;
+}
+
+function compareReleaseKeysNewestFirst(a: string, b: string): number {
+  const yearDiff = extractReleaseStartYear(b) - extractReleaseStartYear(a);
+  if (yearDiff !== 0) return yearDiff;
+  return a.localeCompare(b);
+}
+
+function formatSourceRelease(releaseKeys: Iterable<string>, fallbackReleaseKey: string): string {
+  const distinct = new Set<string>();
+  for (const raw of releaseKeys) {
+    const trimmed = raw.trim();
+    if (trimmed) distinct.add(trimmed);
+  }
+  if (distinct.size === 0) {
+    return fallbackReleaseKey.trim();
+  }
+  return Array.from(distinct).sort(compareReleaseKeysNewestFirst).join(' + ');
+}
+
+function aggregatePrograms(rows: ProgramRow[]): Map<string, ProgramAggregation> {
   const byUnit = new Map<string, ProgramRow[]>();
   for (const row of rows) {
     const prefix = row.cipCode.slice(0, 2);
@@ -278,13 +315,15 @@ function aggregatePrograms(
     list.push(row);
   }
 
-  const result = new Map<string, { bachelorMajorCount: number; topCipFamilies: string[] }>();
+  const result = new Map<string, ProgramAggregation>();
   for (const [unitId, unitRows] of byUnit.entries()) {
     const sixDigit = unitRows.filter((r) => r.cipCode.length === 7);
     const granular = sixDigit.length > 0 ? sixDigit : unitRows;
 
     const distinctCips = new Set<string>();
     const familyStats = new Map<string, { completions: number; count: number }>();
+    const releaseKeySet = new Set<string>();
+    const sourceTableByRelease = new Map<string, string>();
 
     for (const r of granular) {
       distinctCips.add(r.cipCode);
@@ -293,6 +332,15 @@ function aggregatePrograms(
       curr.completions += r.completionsTotal && r.completionsTotal > 0 ? r.completionsTotal : 0;
       curr.count += 1;
       familyStats.set(cip2, curr);
+
+      const rk = r.releaseKey?.trim();
+      if (rk) {
+        releaseKeySet.add(rk);
+        const st = r.sourceTable?.trim();
+        if (st && !sourceTableByRelease.has(rk)) {
+          sourceTableByRelease.set(rk, st);
+        }
+      }
     }
 
     const topCipFamilies = Array.from(familyStats.entries())
@@ -304,9 +352,19 @@ function aggregatePrograms(
       .slice(0, 6)
       .map(([cip2]) => cip2);
 
+    const releaseKeys = Array.from(releaseKeySet).sort(compareReleaseKeysNewestFirst);
+    const primaryReleaseKey = releaseKeys[0] ?? null;
+    const primarySourceTable =
+      (primaryReleaseKey ? sourceTableByRelease.get(primaryReleaseKey) : null) ??
+      granular.find((r) => r.sourceTable?.trim())?.sourceTable?.trim() ??
+      null;
+
     result.set(unitId, {
       bachelorMajorCount: distinctCips.size,
       topCipFamilies,
+      releaseKeys,
+      primaryReleaseKey,
+      primarySourceTable,
     });
   }
   return result;
@@ -315,7 +373,7 @@ function aggregatePrograms(
 function buildProjectedRow(
   cand: CandidateJoinRow,
   metrics: Map<string, MetricRow>,
-  programAgg: { bachelorMajorCount: number; topCipFamilies: string[] } | undefined,
+  programAgg: ProgramAggregation | undefined,
   cdsUnitIds: Set<string>
 ): ProjectedRow {
   const num = (key: string): number | null => metrics.get(key)?.valueNumeric ?? null;
@@ -324,6 +382,12 @@ function buildProjectedRow(
     return v && v.trim().length > 0 ? v.trim() : null;
   };
   const vid = (key: string): string | undefined => metrics.get(key)?.verificationId;
+
+  const usedReleaseKeys = new Set<string>();
+  const markUsed = (key: string) => {
+    const rk = metrics.get(key)?.releaseKey?.trim();
+    if (rk) usedReleaseKeys.add(rk);
+  };
 
   const verificationIds: Record<string, string> = {};
   const recordVid = (group: string, keys: string[]) => {
@@ -336,14 +400,30 @@ function buildProjectedRow(
     }
   };
 
-  const city = txt('hd2024_city');
-  const state = txt('hd2024_stabbr') ?? cand.candState;
-  if (city || state) recordVid('location', ['hd2024_city', 'hd2024_stabbr']);
+  const city2025 = txt('hd2025_city');
+  const city2024 = city2025 === null ? txt('hd2024_city') : null;
+  const city = city2025 ?? city2024;
+  const cityKey = city2025 !== null ? 'hd2025_city' : city2024 !== null ? 'hd2024_city' : null;
+  if (cityKey) markUsed(cityKey);
+
+  const state2025 = txt('hd2025_stabbr');
+  const state2024 = state2025 === null ? txt('hd2024_stabbr') : null;
+  const state = state2025 ?? state2024 ?? cand.candState;
+  const stateKey = state2025 !== null ? 'hd2025_stabbr' : state2024 !== null ? 'hd2024_stabbr' : null;
+  if (stateKey) markUsed(stateKey);
+
+  const locationKeys = [cityKey, stateKey].filter((k): k is string => k !== null);
+  if (locationKeys.length > 0) recordVid('location', locationKeys);
 
   const applicants = validInt(num('adm2024_applcn'), 0);
   const admitted = validInt(num('adm2024_admssn'), 0);
   const enrolled = validInt(num('adm2024_enrlt'), 0);
-  if (applicants !== null) recordVid('applicants', ['adm2024_applcn']);
+  if (applicants !== null) {
+    markUsed('adm2024_applcn');
+    recordVid('applicants', ['adm2024_applcn']);
+  }
+  if (admitted !== null) markUsed('adm2024_admssn');
+  if (enrolled !== null) markUsed('adm2024_enrlt');
 
   let acceptanceRate: number | null = null;
   if (applicants !== null && applicants > 0 && admitted !== null && admitted <= applicants) {
@@ -353,6 +433,7 @@ function buildProjectedRow(
     const dvadm01 = num('drvadm2024_dvadm01');
     if (dvadm01 !== null && Number.isFinite(dvadm01) && dvadm01 >= 0 && dvadm01 <= 100) {
       acceptanceRate = round4(dvadm01 / 100);
+      markUsed('drvadm2024_dvadm01');
       recordVid('acceptanceRate', ['drvadm2024_dvadm01']);
     }
   }
@@ -361,6 +442,10 @@ function buildProjectedRow(
   const satReading75 = validInt(num('adm2024_satvr75'), 200, 800);
   const satMath25 = validInt(num('adm2024_satmt25'), 200, 800);
   const satMath75 = validInt(num('adm2024_satmt75'), 200, 800);
+  if (satReading25 !== null) markUsed('adm2024_satvr25');
+  if (satReading75 !== null) markUsed('adm2024_satvr75');
+  if (satMath25 !== null) markUsed('adm2024_satmt25');
+  if (satMath75 !== null) markUsed('adm2024_satmt75');
   const satTotal25 = satReading25 !== null && satMath25 !== null ? satReading25 + satMath25 : null;
   const satTotal75 = satReading75 !== null && satMath75 !== null ? satReading75 + satMath75 : null;
   if (satTotal25 !== null || satTotal75 !== null) {
@@ -369,28 +454,50 @@ function buildProjectedRow(
 
   const actComposite25 = validInt(num('adm2024_actcm25'), 1, 36);
   const actComposite75 = validInt(num('adm2024_actcm75'), 1, 36);
+  if (actComposite25 !== null) markUsed('adm2024_actcm25');
+  if (actComposite75 !== null) markUsed('adm2024_actcm75');
   if (actComposite25 !== null || actComposite75 !== null) {
     recordVid('act', ['adm2024_actcm75', 'adm2024_actcm25']);
   }
 
-  const tuitionInState = validInt(num('cost1_2024_chg2ay3'), 0) ?? validInt(num('cost1_2024_tuition2'), 0);
-  if (tuitionInState !== null) recordVid('tuitionInState', ['cost1_2024_chg2ay3', 'cost1_2024_tuition2']);
+  const tuitionInChg = validInt(num('cost1_2024_chg2ay3'), 0);
+  const tuitionInFallback = tuitionInChg === null ? validInt(num('cost1_2024_tuition2'), 0) : null;
+  const tuitionInState = tuitionInChg ?? tuitionInFallback;
+  const tuitionInKey =
+    tuitionInChg !== null ? 'cost1_2024_chg2ay3' : tuitionInFallback !== null ? 'cost1_2024_tuition2' : null;
+  if (tuitionInKey) {
+    markUsed(tuitionInKey);
+    recordVid('tuitionInState', [tuitionInKey]);
+  }
 
-  const tuitionOutOfState = validInt(num('cost1_2024_chg3ay3'), 0) ?? validInt(num('cost1_2024_tuition3'), 0);
-  if (tuitionOutOfState !== null) recordVid('tuitionOutOfState', ['cost1_2024_chg3ay3', 'cost1_2024_tuition3']);
+  const tuitionOutChg = validInt(num('cost1_2024_chg3ay3'), 0);
+  const tuitionOutFallback = tuitionOutChg === null ? validInt(num('cost1_2024_tuition3'), 0) : null;
+  const tuitionOutOfState = tuitionOutChg ?? tuitionOutFallback;
+  const tuitionOutKey =
+    tuitionOutChg !== null ? 'cost1_2024_chg3ay3' : tuitionOutFallback !== null ? 'cost1_2024_tuition3' : null;
+  if (tuitionOutKey) {
+    markUsed(tuitionOutKey);
+    recordVid('tuitionOutOfState', [tuitionOutKey]);
+  }
 
   const roomAndBoard = validInt(num('cost1_2024_chg5ay3'), 0);
-  if (roomAndBoard !== null) recordVid('roomAndBoard', ['cost1_2024_chg5ay3']);
+  if (roomAndBoard !== null) {
+    markUsed('cost1_2024_chg5ay3');
+    recordVid('roomAndBoard', ['cost1_2024_chg5ay3']);
+  }
 
   const otherExpenses = validInt(num('cost1_2024_chg6ay3'), 0);
-  if (otherExpenses !== null) recordVid('otherExpenses', ['cost1_2024_chg6ay3']);
+  if (otherExpenses !== null) {
+    markUsed('cost1_2024_chg6ay3');
+    recordVid('otherExpenses', ['cost1_2024_chg6ay3']);
+  }
 
   const estimatedOutOfStateCoa =
     tuitionOutOfState !== null && roomAndBoard !== null
       ? tuitionOutOfState + roomAndBoard + (otherExpenses ?? 0)
       : null;
   if (estimatedOutOfStateCoa !== null) {
-    recordVid('coa', ['cost1_2024_chg3ay3', 'cost1_2024_tuition3', 'cost1_2024_chg5ay3']);
+    recordVid('coa', [tuitionOutKey ?? 'cost1_2024_chg3ay3', 'cost1_2024_chg5ay3']);
   }
 
   const rawGrad = num('drvgr2024_grrttot');
@@ -398,17 +505,38 @@ function buildProjectedRow(
     rawGrad !== null && Number.isFinite(rawGrad) && rawGrad >= 0 && rawGrad <= 100
       ? round4(rawGrad / 100)
       : null;
-  if (gradRate6yr !== null) recordVid('gradRate6yr', ['drvgr2024_grrttot']);
+  if (gradRate6yr !== null) {
+    markUsed('drvgr2024_grrttot');
+    recordVid('gradRate6yr', ['drvgr2024_grrttot']);
+  }
 
   const rawRet = num('ef2024d_ret_pcf');
   const retentionRate =
     rawRet !== null && Number.isFinite(rawRet) && rawRet >= 0 && rawRet <= 100
       ? round4(rawRet / 100)
       : null;
-  if (retentionRate !== null) recordVid('retentionRate', ['ef2024d_ret_pcf']);
+  if (retentionRate !== null) {
+    markUsed('ef2024d_ret_pcf');
+    recordVid('retentionRate', ['ef2024d_ret_pcf']);
+  }
 
   const undergradEnrollment = validInt(num('drvef2024_efug'), 0);
-  if (undergradEnrollment !== null) recordVid('undergradEnrollment', ['drvef2024_efug']);
+  if (undergradEnrollment !== null) {
+    markUsed('drvef2024_efug');
+    recordVid('undergradEnrollment', ['drvef2024_efug']);
+  }
+
+  const bachelorMajorCount = programAgg?.bachelorMajorCount ?? 0;
+  if (programAgg && bachelorMajorCount > 0) {
+    for (const rk of programAgg.releaseKeys) {
+      usedReleaseKeys.add(rk);
+    }
+    if (programAgg.primarySourceTable && programAgg.primaryReleaseKey) {
+      verificationIds.programs = `${programAgg.primarySourceTable}_${cand.unitId}_BACHELOR_${programAgg.primaryReleaseKey}`;
+    }
+  }
+
+  const sourceRelease = formatSourceRelease(usedReleaseKeys, cand.candReleaseKey);
 
   const controlType = cand.control === '1' ? 'PUBLIC' : 'PRIVATE_NONPROFIT';
   const nameZh = cand.uniNameZh ?? US_UNIVERSITY_ZH_NAMES[cand.uniNameEn] ?? null;
@@ -445,10 +573,10 @@ function buildProjectedRow(
     gradRate6yr,
     retentionRate,
     undergradEnrollment,
-    bachelorMajorCount: programAgg?.bachelorMajorCount ?? 0,
+    bachelorMajorCount,
     topCipFamilies: programAgg?.topCipFamilies ?? [],
     hasCdsData: cdsUnitIds.has(cand.unitId),
-    sourceRelease: SOURCE_RELEASE,
+    sourceRelease,
     verificationIds,
   };
 }
@@ -591,6 +719,7 @@ async function main() {
         ic."universityId",
         ic."nameEn" AS "candName",
         ic."state" AS "candState",
+        ic."releaseKey" AS "candReleaseKey",
         ic."control",
         ic."eligibilityScore",
         u."nameEn" AS "uniNameEn",
@@ -607,7 +736,7 @@ async function main() {
     const unitIds = candidates.map((c) => c.unitId);
 
     const metricRes = await pool.query<MetricRow>(
-      `SELECT "unitId", "metricKey", "valueNumeric", "valueText", "verificationId"
+      `SELECT "unitId", "metricKey", "valueNumeric", "valueText", "verificationId", "releaseKey"
        FROM "InstitutionMetric"
        WHERE "unitId" = ANY($1::text[])
          AND "metricKey" = ANY($2::text[])`,
@@ -625,7 +754,7 @@ async function main() {
     }
 
     const programRes = await pool.query<ProgramRow>(
-      `SELECT "unitId", "cipCode", "completionsTotal"
+      `SELECT "unitId", "cipCode", "completionsTotal", "releaseKey", "sourceTable"
        FROM "InstitutionProgramField"
        WHERE "unitId" = ANY($1::text[])
          AND "degreeLevel" = 'BACHELOR'
@@ -714,6 +843,8 @@ async function main() {
             bachelorMajorCount: s.bachelorMajorCount,
             topCipFamilies: s.topCipFamilies,
             hasCdsData: s.hasCdsData,
+            sourceRelease: s.sourceRelease,
+            verificationIds: s.verificationIds,
           })),
         },
         null,

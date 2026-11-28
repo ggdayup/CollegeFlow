@@ -37,8 +37,10 @@ import type {
 } from '../types/explore';
 import {
   BUDGET_META,
+  deriveItemsIpedsLabel,
   formatAcceptanceRate,
   formatControlLabel,
+  formatIpedsLabel,
   formatPercent,
   formatRange,
   formatUniversityPrimaryName,
@@ -262,6 +264,11 @@ export default function SharedShortlistPage({ language = 'zh' }: SharedShortlist
       if (copyTimerRef.current != null) window.clearTimeout(copyTimerRef.current);
     };
   }, []);
+
+  const ipedsLabel = useMemo(
+    () => (state.status === 'ready' ? deriveItemsIpedsLabel(state.data.items) : 'IPEDS'),
+    [state]
+  );
 
   const enrichedItems = useMemo(() => {
     if (state.status !== 'ready') return [];
@@ -497,8 +504,8 @@ export default function SharedShortlistPage({ language = 'zh' }: SharedShortlist
             <ShieldCheck className="h-3.5 w-3.5" />
             <span>
               {t(
-                '家庭讨论只读清单 · IPEDS 2024–25 官方数据核验',
-                'Read-Only Family Discussion Shortlist · Verified IPEDS 2024–25'
+                `家庭讨论只读清单 · ${ipedsLabel} 官方数据核验`,
+                `Read-Only Family Discussion Shortlist · Verified ${ipedsLabel}`
               )}
             </span>
           </div>
@@ -1022,7 +1029,7 @@ export default function SharedShortlistPage({ language = 'zh' }: SharedShortlist
                       <div className="mt-3.5 flex items-center justify-between border-t border-slate-100 pt-2.5 font-mono text-[11px] text-slate-400">
                         <span className="inline-flex items-center gap-1">
                           <Database className="h-3 w-3" />
-                          IPEDS {item.provenance.academicYear}
+                          {formatIpedsLabel(item.provenance.academicYear)}
                           {item.unitId ? ` · UNITID ${item.unitId}` : ''}
                         </span>
                       </div>
@@ -1061,7 +1068,7 @@ export default function SharedShortlistPage({ language = 'zh' }: SharedShortlist
                 </button>
               )}
               <span className="font-mono text-xs text-slate-500 tabular-nums">
-                IPEDS 2024–25
+                {ipedsLabel}
               </span>
             </div>
           </div>

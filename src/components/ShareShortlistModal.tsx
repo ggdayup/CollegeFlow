@@ -16,22 +16,34 @@ import {
   ShieldCheck,
   X,
 } from 'lucide-react';
+import { fetchExploreFiltersOnce } from './BackgroundBar';
 import type {
   CreateSharedShortlistRequest,
   CreateSharedShortlistResponse,
   SharedShortlistInputItem,
   StudentBackground,
 } from '../types/explore';
-import { formatUsd, localize, type ExploreLanguage } from '../utils/exploreDisplay';
+import {
+  deriveItemsIpedsLabel,
+  formatIpedsLabel,
+  formatUsd,
+  localize,
+  type ExploreLanguage,
+} from '../utils/exploreDisplay';
 import { hasActiveBackground } from '../utils/shortlistStore';
+
+type ShareableShortlistItem = SharedShortlistInputItem & {
+  provenance?: { academicYear?: string | null };
+};
 
 interface ShareShortlistModalProps {
   open: boolean;
   onClose: () => void;
   onNavigatePreview?: () => void;
   language: ExploreLanguage;
-  items: SharedShortlistInputItem[];
+  items: ShareableShortlistItem[];
   background: StudentBackground;
+  provenanceLabel?: string;
 }
 
 type ModalPhase =
@@ -74,6 +86,7 @@ export default function ShareShortlistModal({
   language,
   items,
   background,
+  provenanceLabel,
 }: ShareShortlistModalProps) {
   const navigate = useNavigate();
   const t = (zh: string, en: string) => localize(language, zh, en);
@@ -85,7 +98,31 @@ export default function ShareShortlistModal({
   const [includeBackground, setIncludeBackground] = useState(canShareBackground);
   const [phase, setPhase] = useState<ModalPhase>({ status: 'draft', error: null });
   const [copied, setCopied] = useState(false);
+  const [catalogIpedsLabel, setCatalogIpedsLabel] = useState<string | null>(null);
   const copyTimerRef = useRef<number | null>(null);
+
+  const itemsIpedsLabel = useMemo(() => deriveItemsIpedsLabel(items), [items]);
+  const resolvedProvenanceLabel =
+    itemsIpedsLabel !== 'IPEDS'
+      ? itemsIpedsLabel
+      : provenanceLabel && provenanceLabel !== 'IPEDS'
+        ? provenanceLabel
+        : catalogIpedsLabel ?? 'IPEDS';
+
+  useEffect(() => {
+    if (!open || itemsIpedsLabel !== 'IPEDS' || (provenanceLabel && provenanceLabel !== 'IPEDS')) {
+      return;
+    }
+    let active = true;
+    fetchExploreFiltersOnce().then((data) => {
+      if (active && data?.summary.dataProvenance?.academicYearLabel) {
+        setCatalogIpedsLabel(formatIpedsLabel(data.summary.dataProvenance.academicYearLabel));
+      }
+    });
+    return () => {
+      active = false;
+    };
+  }, [open, itemsIpedsLabel, provenanceLabel]);
 
   useEffect(() => {
     if (!open) return;
@@ -143,7 +180,12 @@ export default function ShareShortlistModal({
       title: title.trim() || defaultTitle,
       familySummary: familySummary.trim() || null,
       background: canShareBackground && includeBackground ? background : null,
-      items,
+      items: items.map(({ universityId, manualTier, note, addedAt }) => ({
+        universityId,
+        manualTier,
+        note,
+        ...(addedAt ? { addedAt } : {}),
+      })),
     };
 
     try {
@@ -249,8 +291,8 @@ export default function ShareShortlistModal({
             <Database className="h-3.5 w-3.5 text-blue-600" />
             <span>
               {t(
-                `共 ${items.length} 所院校 · 权威数据由 IPEDS 2024–25 实时核验`,
-                `${items.length} institutions · Verified live via IPEDS 2024–25`
+                `共 ${items.length} 所院校 · 权威数据由 ${resolvedProvenanceLabel} 实时核验`,
+                `${items.length} institutions · Verified live via ${resolvedProvenanceLabel}`
               )}
             </span>
           </div>

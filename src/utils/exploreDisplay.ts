@@ -1,3 +1,7 @@
+/**
+ * @intent Shared bilingual formatting helpers for explore metrics, tier/budget labels, and dynamic IPEDS release labels.
+ * @constraint Keep formatting pure and consistent across HomeDiscoveryPage, ExploreSchoolsPage, ComparisonPage, UniversityDetailPage, and SharedShortlistPage.
+ */
 import type { AdmissionTier, BudgetFit, ControlType } from '../types/explore';
 import { toTraditional } from './chineseLocalization';
 
@@ -128,4 +132,25 @@ export function getTierLabel(tier: AdmissionTier, language: ExploreLanguage, com
   if (language === 'en') return compact ? meta.shortEn : meta.labelEn;
   const zh = compact ? meta.shortZh : meta.labelZh;
   return localizeZhText(language, zh);
+}
+
+export function formatIpedsLabel(academicYear?: string | null): string {
+  const cleaned = academicYear?.trim();
+  return cleaned ? `IPEDS ${cleaned}` : 'IPEDS';
+}
+
+export function deriveItemsIpedsLabel(
+  items: ReadonlyArray<{ provenance?: { academicYear?: string | null } }>
+): string {
+  const years = new Set<string>();
+  for (const item of items) {
+    const raw = item.provenance?.academicYear;
+    if (!raw) continue;
+    for (const part of raw.split('/')) {
+      const trimmed = part.trim();
+      if (trimmed) years.add(trimmed);
+    }
+  }
+  if (years.size === 0) return 'IPEDS';
+  return `IPEDS ${Array.from(years).sort((a, b) => a.localeCompare(b)).join(' / ')}`;
 }

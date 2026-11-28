@@ -1,6 +1,6 @@
 /**
  * @intent Conversational zero-barrier landing entry (/) with starter topics, structured criteria extraction, and live DB handoff to /explore (PRD-309).
- * @constraint Never render dense data tables on / or external outbound university links; all match counts come strictly from PostgreSQL IPEDS 2024-25.
+ * @constraint Never render dense data tables on / or external outbound university links; all match counts come strictly from PostgreSQL IPEDS.
  */
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
@@ -18,6 +18,7 @@ import {
   Sparkles,
   X,
 } from 'lucide-react';
+import { fetchExploreFiltersOnce } from '../components/BackgroundBar';
 import type {
   DiscoveryChatMessage,
   DiscoveryChatRequest,
@@ -25,6 +26,7 @@ import type {
   DiscoveryCriteriaDelta,
   DiscoveryPreviewResponse,
   DiscoverySampleSchool,
+  ExploreFiltersResponse,
   ExploreSortKey,
   ExtractedExploreCriteria,
   StudentBackground,
@@ -41,6 +43,7 @@ import {
 import {
   formatAcceptanceRate,
   formatControlLabel,
+  formatIpedsLabel,
   formatUniversityPrimaryName,
   formatUsd,
   localize,
@@ -263,11 +266,28 @@ export default function HomeDiscoveryPage({ language }: HomeDiscoveryPageProps) 
   const [lastUpdatedAt, setLastUpdatedAt] = useState<number | null>(null);
   const [isCardHighlighted, setIsCardHighlighted] = useState(false);
   const [isCriteriaCollapsed, setIsCriteriaCollapsed] = useState(false);
+  const [filters, setFilters] = useState<ExploreFiltersResponse | null>(null);
 
   const chatAbortRef = useRef<AbortController | null>(null);
   const previewAbortRef = useRef<AbortController | null>(null);
   const bottomRef = useRef<HTMLDivElement | null>(null);
   const composerRef = useRef<HTMLTextAreaElement | null>(null);
+
+  useEffect(() => {
+    let active = true;
+    fetchExploreFiltersOnce().then((data) => {
+      if (active && data) setFilters(data);
+    });
+    return () => {
+      active = false;
+    };
+  }, []);
+
+  const ipedsLabel = formatIpedsLabel(filters?.summary.dataProvenance?.academicYearLabel);
+  const totalCatalogText =
+    filters?.summary.totalUniversities != null
+      ? filters.summary.totalUniversities.toLocaleString('en-US')
+      : null;
 
   useEffect(() => {
     if (messages.length === 0 && !hasActiveCriteria(criteria)) {
@@ -515,10 +535,15 @@ export default function HomeDiscoveryPage({ language }: HomeDiscoveryPageProps) 
           <div className="inline-flex items-center gap-2 rounded-full border border-slate-200/90 bg-white px-3.5 py-1.5 text-xs font-semibold text-slate-600 shadow-xs">
             <Database className="h-3.5 w-3.5 text-blue-600" />
             <span>
-              {t(
-                'IPEDS 2024–25 · 2,450 所美国四年制本科官方库',
-                'IPEDS 2024–25 · 2,450 Verified US 4-Yr Colleges'
-              )}
+              {totalCatalogText != null
+                ? t(
+                    `${ipedsLabel} · ${totalCatalogText} 所美国四年制本科官方库`,
+                    `${ipedsLabel} · ${totalCatalogText} Verified US 4-Yr Colleges`
+                  )
+                : t(
+                    `${ipedsLabel} · 美国四年制本科官方库`,
+                    `${ipedsLabel} · Verified US 4-Yr Colleges`
+                  )}
             </span>
           </div>
 
@@ -603,7 +628,14 @@ export default function HomeDiscoveryPage({ language }: HomeDiscoveryPageProps) 
             to="/explore"
             className="inline-flex items-center gap-1 font-semibold text-blue-600 transition-colors hover:text-blue-800"
           >
-            <span>{t('直接进入院校数据表 (2,450 所)', 'Go straight to Schools Table (2,450)')}</span>
+            <span>
+              {totalCatalogText != null
+                ? t(
+                    `直接进入院校数据表 (${totalCatalogText} 所)`,
+                    `Go straight to Schools Table (${totalCatalogText})`
+                  )
+                : t('直接进入院校数据表', 'Go straight to Schools Table')}
+            </span>
             <ArrowRight className="h-3.5 w-3.5" />
           </Link>
         </div>
@@ -620,7 +652,7 @@ export default function HomeDiscoveryPage({ language }: HomeDiscoveryPageProps) 
             {t('对话找方向', 'Discovery Conversation')}
           </span>
           <span className="hidden text-xs text-slate-400 sm:inline">
-            · {t('IPEDS 2024–25 实时核对', 'Live IPEDS 2024–25 verification')}
+            · {t(`${ipedsLabel} 实时核对`, `Live ${ipedsLabel} verification`)}
           </span>
         </div>
 
@@ -760,10 +792,15 @@ export default function HomeDiscoveryPage({ language }: HomeDiscoveryPageProps) 
               <div className="flex items-center gap-2.5 text-sm font-medium text-slate-600">
                 <Loader2 className="h-4 w-4 animate-spin text-blue-600" />
                 <span>
-                  {t(
-                    '正在整理选校思路并核对 2,450 所美国本科官方数据...',
-                    'Organizing recommendations and verifying against 2,450 US colleges...'
-                  )}
+                  {totalCatalogText != null
+                    ? t(
+                        `正在整理选校思路并核对 ${totalCatalogText} 所美国本科官方数据...`,
+                        `Organizing recommendations and verifying against ${totalCatalogText} US colleges...`
+                      )
+                    : t(
+                        '正在整理选校思路并核对美国本科官方数据...',
+                        'Organizing recommendations and verifying against US colleges...'
+                      )}
                 </span>
               </div>
               <div className="mt-3 space-y-2">
@@ -828,13 +865,13 @@ export default function HomeDiscoveryPage({ language }: HomeDiscoveryPageProps) 
                       <Database className="h-3 w-3 text-blue-600" />
                       <span>
                         {t(
-                          `数据库实测命中 ${matchCount.toLocaleString('en-US')} 所 · IPEDS 2024–25`,
-                          `${matchCount.toLocaleString('en-US')} verified matches · IPEDS 2024–25`
+                          `数据库实测命中 ${matchCount.toLocaleString('en-US')} 所 · ${ipedsLabel}`,
+                          `${matchCount.toLocaleString('en-US')} verified matches · ${ipedsLabel}`
                         )}
                       </span>
                     </>
                   ) : (
-                    <span>IPEDS 2024–25</span>
+                    <span>{ipedsLabel}</span>
                   )}
                 </div>
 
@@ -896,17 +933,22 @@ export default function HomeDiscoveryPage({ language }: HomeDiscoveryPageProps) 
 
                 {criteria.nonUsRegionsMentioned && criteria.nonUsRegionsMentioned.length > 0 && (
                   <p className="mt-2.5 rounded-xl border border-amber-200/80 bg-amber-50/70 px-3 py-1.5 text-[11px] leading-relaxed text-amber-800">
-                    {t(
-                      `提示：目前美国本科（2,450 所 IPEDS 官方库）已上线；你提到的 ${criteria.nonUsRegionsMentioned.join(' / ')} 以及英/港/新/澳/加等地区权威数据正在 Phase 2 接入中。`,
-                      `Note: US undergrad (2,450 verified IPEDS colleges) is live now; UK, HK, SG, AU, CA (${criteria.nonUsRegionsMentioned.join(', ')}) are planned for Phase 2.`
-                    )}
+                    {totalCatalogText != null
+                      ? t(
+                          `提示：目前美国本科（${totalCatalogText} 所 ${ipedsLabel} 官方库）已上线；你提到的 ${criteria.nonUsRegionsMentioned.join(' / ')} 以及英/港/新/澳/加等地区权威数据正在 Phase 2 接入中。`,
+                          `Note: US undergrad (${totalCatalogText} verified ${ipedsLabel} colleges) is live now; UK, HK, SG, AU, CA (${criteria.nonUsRegionsMentioned.join(', ')}) are planned for Phase 2.`
+                        )
+                      : t(
+                          `提示：目前美国本科（${ipedsLabel} 官方库）已上线；你提到的 ${criteria.nonUsRegionsMentioned.join(' / ')} 以及英/港/新/澳/加等地区权威数据正在 Phase 2 接入中。`,
+                          `Note: US undergrad (verified ${ipedsLabel} colleges) is live now; UK, HK, SG, AU, CA (${criteria.nonUsRegionsMentioned.join(', ')}) are planned for Phase 2.`
+                        )}
                   </p>
                 )}
 
                 {sampleSchools.length > 0 && (
                   <div className="mt-3">
                     <div className="mb-1.5 text-[11px] font-medium text-slate-400">
-                      {t('当前条件代表院校（IPEDS 2024–25）', 'Top matching schools (IPEDS 2024–25)')}
+                      {t(`当前条件代表院校（${ipedsLabel}）`, `Top matching schools (${ipedsLabel})`)}
                     </div>
                     <div className="grid grid-cols-1 gap-2 sm:grid-cols-3">
                       {sampleSchools.slice(0, 3).map((school) => {

@@ -6,8 +6,20 @@ import type {
   TierAssessment,
   TieringSensitivity,
 } from '../types/explore.ts';
+import { formatIpedsLabel } from './exploreDisplay.ts';
 
-type TierSubject = Pick<ExploreUniversityItem, 'admissions' | 'cost'>;
+type TierSubject = Pick<ExploreUniversityItem, 'admissions' | 'cost'> & {
+  provenance?: { academicYear?: string | null };
+};
+
+function resolveIpedsLabel(uni: TierSubject, fallbackLabel = 'IPEDS'): string {
+  const academicYear = uni.provenance?.academicYear?.trim();
+  if (academicYear) {
+    return formatIpedsLabel(academicYear);
+  }
+  const cleanedFallback = fallbackLabel.trim();
+  return cleanedFallback || 'IPEDS';
+}
 
 const SENSITIVITY_THRESHOLDS: Record<TieringSensitivity, { safety: number; target: number }> = {
   CONSERVATIVE: { safety: 78, target: 52 },
@@ -92,7 +104,8 @@ function mapScoreToTier(score: number, sensitivity: TieringSensitivity): Exclude
 function buildRawSummary(
   uni: TierSubject,
   bg: StudentBackground,
-  usedTest: 'SAT' | 'ACT' | null
+  usedTest: 'SAT' | 'ACT' | null,
+  ipedsLabel: string
 ): { rawSummaryEn: string; rawSummaryZh: string } {
   const enParts: string[] = [];
   const zhParts: string[] = [];
@@ -118,8 +131,8 @@ function buildRawSummary(
 
   if (enParts.length === 0) {
     return {
-      rawSummaryEn: 'IPEDS 2024-25 admissions figures not reported',
-      rawSummaryZh: 'IPEDS 2024–25 未报送录取率与标化分位',
+      rawSummaryEn: `${ipedsLabel} admissions figures not reported`,
+      rawSummaryZh: `${ipedsLabel} 未报送录取率与标化分位`,
     };
   }
 
@@ -129,7 +142,12 @@ function buildRawSummary(
   };
 }
 
-export function evaluateUniversityTier(uni: TierSubject, bg: StudentBackground): TierAssessment {
+export function evaluateUniversityTier(
+  uni: TierSubject,
+  bg: StudentBackground,
+  ipedsLabel = 'IPEDS'
+): TierAssessment {
+  const label = resolveIpedsLabel(uni, ipedsLabel);
   const sensitivity: TieringSensitivity = bg.sensitivity ?? 'BALANCED';
   const studentSat = bg.sat != null && Number.isFinite(bg.sat) && bg.sat >= 400 && bg.sat <= 1600 ? bg.sat : null;
   const studentAct = bg.act != null && Number.isFinite(bg.act) && bg.act >= 1 && bg.act <= 36 ? bg.act : null;
@@ -139,7 +157,7 @@ export function evaluateUniversityTier(uni: TierSubject, bg: StudentBackground):
   const selectivityScore = hasAccept ? computeSelectivityScore(acceptanceRate) : null;
 
   if (studentSat === null && studentAct === null) {
-    const { rawSummaryEn, rawSummaryZh } = buildRawSummary(uni, bg, null);
+    const { rawSummaryEn, rawSummaryZh } = buildRawSummary(uni, bg, null, label);
     return {
       tier: 'UNRATED',
       compositeScore: null,
@@ -153,7 +171,7 @@ export function evaluateUniversityTier(uni: TierSubject, bg: StudentBackground):
       rawSummaryEn,
       rawSummaryZh,
       reasonsEn: ['Add an SAT or ACT score to see Reach / Target / Safety estimates.'],
-      reasonsZh: ['填写 SAT 或 ACT 分数后，将基于 IPEDS 2024–25 真实数据生成冲刺/匹配/保底参考。'],
+      reasonsZh: [`填写 SAT 或 ACT 分数后，将基于 ${label} 真实数据生成冲刺/匹配/保底参考。`],
     };
   }
 
@@ -188,7 +206,7 @@ export function evaluateUniversityTier(uni: TierSubject, bg: StudentBackground):
     scorePos = actPos;
   }
 
-  const { rawSummaryEn, rawSummaryZh } = buildRawSummary(uni, bg, usedTest);
+  const { rawSummaryEn, rawSummaryZh } = buildRawSummary(uni, bg, usedTest, label);
   const reasonsEn: string[] = [];
   const reasonsZh: string[] = [];
 
@@ -205,17 +223,17 @@ export function evaluateUniversityTier(uni: TierSubject, bg: StudentBackground):
       lowSelectivityAdvisoryZh: null,
       rawSummaryEn,
       rawSummaryZh,
-      reasonsEn: ['IPEDS 2024-25 did not report acceptance rate or test score percentiles for this institution.'],
-      reasonsZh: ['该校 IPEDS 2024–25 未报送录取率与标化分位，暂不做分档估算。'],
+      reasonsEn: [`${label} did not report acceptance rate or test score percentiles for this institution.`],
+      reasonsZh: [`该校 ${label} 未报送录取率与标化分位，暂不做分档估算。`],
     };
   }
 
   if (scorePos === null && selectivityScore !== null) {
     const tier = mapScoreToTier(selectivityScore, sensitivity);
     reasonsEn.push(
-      'This institution did not report SAT/ACT percentiles in IPEDS 2024-25; tier is estimated from official acceptance rate only.'
+      `This institution did not report SAT/ACT percentiles in ${label}; tier is estimated from official acceptance rate only.`
     );
-    reasonsZh.push('该校 IPEDS 2024–25 未提供标化分位，分档仅参考官方录取率。');
+    reasonsZh.push(`该校 ${label} 未提供标化分位，分档仅参考官方录取率。`);
 
     const needsAdvisory = hasAccept && acceptanceRate < 0.2 && (tier === 'TARGET' || tier === 'SAFETY');
     const pct = hasAccept ? formatPct(acceptanceRate) : '';
@@ -250,8 +268,8 @@ export function evaluateUniversityTier(uni: TierSubject, bg: StudentBackground):
   } else {
     compositeScore = finalScorePos;
     dataGap = 'NO_ACCEPTANCE_RATE';
-    reasonsEn.push('Official acceptance rate is missing in IPEDS 2024-25; tier relies on test percentiles only.');
-    reasonsZh.push('该校 IPEDS 2024–25 缺官方录取率，分档仅参考标化分位。');
+    reasonsEn.push(`Official acceptance rate is missing in ${label}; tier relies on test percentiles only.`);
+    reasonsZh.push(`该校 ${label} 缺官方录取率，分档仅参考标化分位。`);
   }
 
   if (choseBetterOfBoth && usedTest) {
@@ -287,7 +305,12 @@ export function evaluateUniversityTier(uni: TierSubject, bg: StudentBackground):
   };
 }
 
-export function evaluateBudgetFit(uni: TierSubject, bg: StudentBackground): BudgetAssessment {
+export function evaluateBudgetFit(
+  uni: TierSubject,
+  bg: StudentBackground,
+  ipedsLabel = 'IPEDS'
+): BudgetAssessment {
+  const label = resolveIpedsLabel(uni, ipedsLabel);
   const budget =
     bg.annualBudgetUsd != null && Number.isFinite(bg.annualBudgetUsd) && bg.annualBudgetUsd > 0
       ? Math.round(bg.annualBudgetUsd)
@@ -305,11 +328,11 @@ export function evaluateBudgetFit(uni: TierSubject, bg: StudentBackground): Budg
       reasonEn:
         coa !== null
           ? `Estimated out-of-state COA is ${formatUsd(coa)}/yr. Add an annual budget to check fit.`
-          : 'Full room & board cost was not reported in IPEDS 2024-25.',
+          : `Full room & board cost was not reported in ${label}.`,
       reasonZh:
         coa !== null
           ? `州外预估总费用 ${formatUsd(coa)}/年，填写年度预算后可查看匹配度。`
-          : 'IPEDS 2024–25 未报送完整食宿费用。',
+          : `${label} 未报送完整食宿费用。`,
     };
   }
 
@@ -321,8 +344,8 @@ export function evaluateBudgetFit(uni: TierSubject, bg: StudentBackground): Budg
       deltaUsd: null,
       labelEn: 'Cost data incomplete',
       labelZh: '缺完整总费用',
-      reasonEn: 'Full room & board cost was not reported in IPEDS 2024-25; COA is not estimated.',
-      reasonZh: 'IPEDS 2024–25 未报送完整食宿费用，不进行估算。',
+      reasonEn: `Full room & board cost was not reported in ${label}; COA is not estimated.`,
+      reasonZh: `${label} 未报送完整食宿费用，不进行估算。`,
     };
   }
 

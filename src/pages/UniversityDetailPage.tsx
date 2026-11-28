@@ -522,7 +522,7 @@ export default function UniversityDetailPage({ language = 'zh' }: UniversityDeta
               {t('Common Data Set (CDS) 补充指标', 'Common Data Set (CDS) Highlights')}
             </h2>
             <span className="rounded-lg bg-indigo-50 px-2.5 py-1 font-mono text-xs font-semibold text-indigo-700">
-              CDS {detail.cdsHighlights[0]?.academicYear ?? '2024-25'}
+              {detail.cdsHighlights[0]?.academicYear ? `CDS ${detail.cdsHighlights[0].academicYear}` : 'CDS'}
             </span>
           </div>
           <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3">

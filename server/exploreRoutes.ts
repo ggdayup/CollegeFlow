@@ -30,8 +30,13 @@ import type {
   TieringSensitivity,
 } from '../src/types/explore.ts';
 import { CIP_2DIGIT_DICTIONARY, getCip2Label } from '../src/utils/cipDictionary.ts';
+import { formatIpedsLabel } from '../src/utils/exploreDisplay.ts';
 import { evaluateBudgetFit, evaluateUniversityTier } from '../src/utils/tieringEngine.ts';
-import { handleDiscoveryChat, sanitizeCriteria } from './exploreChat';
+import {
+  handleDiscoveryChat,
+  sanitizeCriteria,
+  type ExploreCatalogProvenanceContext,
+} from './exploreChat';
 
 interface ProfileDbRow {
   universityId: string;
@@ -682,11 +687,73 @@ export function buildDynamicCoaThresholds(range: CoaRangeSummary): number[] {
   return Array.from(thresholds).sort((a, b) => a - b);
 }
 
+function computeDataProvenance(
+  profileReleases: string[],
+  programReleasesRaw: string[]
+): ExploreDataProvenanceSummary {
+  const programReleases = splitAndSortReleaseKeys(programReleasesRaw);
+  const allReleases = splitAndSortReleaseKeys([...profileReleases, ...programReleases]);
+  const allYears = extractReleaseYears(allReleases.join(' '));
+  const programReleaseKey = programReleases.length > 0 ? programReleases.join(' + ') : null;
+  const programAcademicYear = programReleaseKey ? deriveAcademicYearLabel(programReleaseKey) : null;
+  return {
+    sourceSystem: 'IPEDS',
+    academicYearLabel: allYears.length > 0 ? allYears.join(' / ') : allReleases.join(' + '),
+    latestAcademicYear: allYears[allYears.length - 1] ?? '',
+    releases: allReleases,
+    programReleaseKey,
+    programAcademicYear,
+  };
+}
+
 export function createExploreRouter(_prisma: PrismaClient, pool: pg.Pool): express.Router {
   const router = express.Router();
 
   let filtersCache: { expiresAt: number; data: ExploreFiltersResponse } | null = null;
+  let catalogContextCache: { expiresAt: number; data: ExploreCatalogProvenanceContext } | null = null;
   let cipUnitMapCache: { expiresAt: number; map: Map<string, string[]> } | null = null;
+
+  async function getCatalogProvenanceContext(): Promise<ExploreCatalogProvenanceContext> {
+    const now = Date.now();
+    if (filtersCache && filtersCache.expiresAt > now) {
+      return {
+        totalUniversities: filtersCache.data.summary.totalUniversities,
+        ipedsLabel: formatIpedsLabel(filtersCache.data.summary.dataProvenance.academicYearLabel),
+      };
+    }
+    if (catalogContextCache && catalogContextCache.expiresAt > now) {
+      return catalogContextCache.data;
+    }
+
+    const [countRes, profileReleaseRes, programReleaseRes] = await Promise.all([
+      pool.query<{ total: string }>(
+        `SELECT COUNT(*)::text AS total
+         FROM "UniversityUndergradProfile"
+         WHERE "countryCode" = 'US'`
+      ),
+      pool.query<{ sourceRelease: string }>(
+        `SELECT DISTINCT "sourceRelease"
+         FROM "UniversityUndergradProfile"
+         WHERE "countryCode" = 'US' AND "sourceRelease" IS NOT NULL`
+      ),
+      pool.query<{ releaseKey: string }>(
+        `SELECT DISTINCT "releaseKey"
+         FROM "InstitutionProgramField"
+         WHERE "sourceSystem" = 'IPEDS' AND "degreeLevel" = 'BACHELOR' AND "releaseKey" IS NOT NULL`
+      ),
+    ]);
+
+    const provenance = computeDataProvenance(
+      profileReleaseRes.rows.map((r) => r.sourceRelease),
+      programReleaseRes.rows.map((r) => r.releaseKey)
+    );
+    const context: ExploreCatalogProvenanceContext = {
+      totalUniversities: Number(countRes.rows[0]?.total ?? 0),
+      ipedsLabel: formatIpedsLabel(provenance.academicYearLabel),
+    };
+    catalogContextCache = { expiresAt: now + 5 * 60 * 1000, data: context };
+    return context;
+  }
 
   async function getCip2UnitMap(): Promise<Map<string, string[]>> {
     if (cipUnitMapCache && cipUnitMapCache.expiresAt > Date.now()) {
@@ -831,22 +898,10 @@ export function createExploreRouter(_prisma: PrismaClient, pool: pg.Pool): expre
             ).rows.map((r) => ({ maxUsd: Number(r.max_usd), count: Number(r.cnt) }))
           : [];
 
-      const programReleases = splitAndSortReleaseKeys(programReleaseRes.rows.map((r) => r.releaseKey));
-      const allReleases = splitAndSortReleaseKeys([
-        ...profileReleaseRes.rows.map((r) => r.sourceRelease),
-        ...programReleases,
-      ]);
-      const allYears = extractReleaseYears(allReleases.join(' '));
-      const programReleaseKey = programReleases.length > 0 ? programReleases.join(' + ') : null;
-      const programAcademicYear = programReleaseKey ? deriveAcademicYearLabel(programReleaseKey) : null;
-      const dataProvenance: ExploreDataProvenanceSummary = {
-        sourceSystem: 'IPEDS',
-        academicYearLabel: allYears.length > 0 ? allYears.join(' / ') : allReleases.join(' + '),
-        latestAcademicYear: allYears[allYears.length - 1] ?? '',
-        releases: allReleases,
-        programReleaseKey,
-        programAcademicYear,
-      };
+      const dataProvenance = computeDataProvenance(
+        profileReleaseRes.rows.map((r) => r.sourceRelease),
+        programReleaseRes.rows.map((r) => r.releaseKey)
+      );
 
       const payload: ExploreFiltersResponse = {
         states: stateRes.rows.map((r) => ({ code: r.state, count: Number(r.cnt) })),
@@ -1446,9 +1501,11 @@ export function createExploreRouter(_prisma: PrismaClient, pool: pg.Pool): expre
           ? Math.round(rawPrevMatchCount)
           : null;
 
+      const catalogContext = await getCatalogProvenanceContext();
       const response = await handleDiscoveryChat(
         { messages, currentCriteria, previousMatchCount, language },
-        previewCriteriaMatches
+        previewCriteriaMatches,
+        catalogContext
       );
       res.json(response);
     } catch (err) {

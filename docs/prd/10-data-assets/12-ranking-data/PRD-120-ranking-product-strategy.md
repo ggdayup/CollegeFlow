@@ -27,21 +27,49 @@ Ranking and reputation data must distinguish:
 
 Overall ranking and subject/program ranking are different signals. A school can be generally prestigious without being strongest in the student's target field, and a school can be less prominent overall while being highly relevant in a target field.
 
+## P0 Ranking Portfolio & Expansion Roadmap
+
+To break single-source bias (previously U.S. News only), the platform organizes rankings across four decision lenses: **Global Reputation & Research**, **U.S. Domestic Standing & Outcomes**, **Campus Experience & Fit**, and **Subject / Major Strength**.
+
+### P0 Institution / Overall Rankings
+
+| Source | Primary Lens | PRD |
+| :--- | :--- | :--- |
+| **U.S. News & World Report** (National Universities & Liberal Arts Colleges) | U.S. domestic academic benchmark | [PRD-121](PRD-121-usnews-rankings.md) |
+| **QS World University Rankings** | Global academic & employer reputation (key for international students) | [PRD-122](PRD-122-qs-rankings.md) |
+| **Times Higher Education (THE)** | Global teaching, research & citations | [PRD-123](PRD-123-times-higher-education-rankings.md) |
+| **Niche Best Colleges** | Student perception, campus life & letter grades (A+ to D-) | [PRD-124](PRD-124-niche-rankings.md) |
+| **The Princeton Review** | Topical Top-20 lists (career services, quality of life, happiness, dorms, food, value) | [PRD-126](PRD-126-princeton-review-rankings.md) |
+| **WSJ / College Pulse Best Colleges** | U.S. career outcomes, salary impact & social mobility | [PRD-127](PRD-127-wsj-college-pulse-rankings.md) |
+
+### P0 Subject / Major Rankings
+
+| Source | Primary Lens | PRD |
+| :--- | :--- | :--- |
+| **U.S. News Best Undergraduate Programs** | U.S. undergraduate specialty programs (Business, Engineering, CS, Nursing, etc.) | [PRD-121](PRD-121-usnews-rankings.md), [PRD-128](PRD-128-subject-and-major-rankings.md) |
+| **QS World University Rankings by Subject** | Global discipline standing across 5 broad areas & 55+ subjects | [PRD-122](PRD-122-qs-rankings.md), [PRD-128](PRD-128-subject-and-major-rankings.md) |
+| **CSRankings** | Metric-driven Computer Science research output by sub-area | [PRD-128](PRD-128-subject-and-major-rankings.md) |
+| **Niche Best Colleges by Major** | Broad U.S. undergraduate major coverage blending outcomes & student reviews | [PRD-124](PRD-124-niche-rankings.md), [PRD-128](PRD-128-subject-and-major-rankings.md) |
+
+### P1 / P2 Expansion Roadmap
+
+- **Institution-level**: ARWU (ShanghaiRanking), U.S. News Best Global Universities, Forbes America's Top Colleges, Washington Monthly, PayScale College Salary Report, Georgetown CEW (10/20/40-year ROI/NPV), QS Graduate Employability.
+- **Subject / Vertical**: THE World University Rankings by Subject, ARWU GRAS, Poets&Quants / Financial Times (Business & Finance), DesignIntelligence (Architecture), The Hollywood Reporter / Animation Career Review (Film, Animation & Game Design).
+
 ## P0 Ranking Lens
 
 The first paid comparison experience should support:
 
-- overall institution ranking where available;
-- subject, discipline, program, or major-related ranking where available;
-- ranking source;
-- ranking year;
-- ranking category;
-- ranking scope;
-- tie handling;
-- missing, unranked, or unavailable states;
-- contrast between overall ranking and target-field ranking.
+- overall institution ranking where available across all P0 sources;
+- subject, discipline, program, or major-related ranking where available across all P0 subject sources;
+- ranking source, year, category, and scope;
+- tie handling and missing/unranked/unavailable states;
+- **listing-page source switching and sorting**: users can switch the active ranking source on university and major discovery lists and sort by that source (unranked institutions appear after ranked ones with an explicit `"Not ranked"` state; non-ordinal sources such as Niche letter grades or Princeton Review topical Top-20 lists support grade/topic filtering and badge sorting rather than forced global ordinal mixing);
+- **comparison workspace automated divergence highlighting**: automatically surface and explain both:
+  1. **Overall vs. Subject/Major Divergence** (e.g., strong target-major rank despite moderate overall rank, or prestigious overall rank with weaker/unranked target-major standing);
+  2. **Cross-Source Divergence** (e.g., significant gap between U.S. News, QS, THE, WSJ, and Niche for the same school, paired with methodology context).
 
-The contrast between overall reputation and target-field strength is a P0 product value because it helps users avoid treating prestige as a single undifferentiated signal.
+The contrast between overall reputation and target-field strength, together with transparent cross-source divergence, is a P0 product value because it helps users avoid treating prestige as a single undifferentiated signal.
 
 ## Product Rules
 

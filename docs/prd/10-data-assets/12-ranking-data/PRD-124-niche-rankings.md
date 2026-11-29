@@ -4,9 +4,9 @@ Status: Draft
 
 ## Data Asset Contract
 
-- Source Authority: Niche published rankings and ratings (Best Colleges, Best Campus, student reviews).
-- Product Value: Supports student-facing perception, fit, and qualitative comparison when appropriate. Niche provides student-sourced data on campus life, safety, diversity, and student satisfaction that complements official ranking sources.
-- User-visible Fields: Overall grade/rating, category-specific ratings (campus life, safety, diversity, food, housing, professors), review count, rating year.
+- Source Authority: Niche published rankings and ratings (Best Colleges, Best Colleges by Major, Best Campus, student reviews).
+- Product Value: Supports student-facing perception, fit, qualitative campus-life comparison, and broad U.S. undergraduate major discovery. Niche provides student-sourced data on campus life, safety, diversity, and student satisfaction alongside major-level rankings that complement official ranking sources.
+- User-visible Fields: Overall rank and letter grade (A+ to D-), major-specific rank (Best Colleges by Major), category-specific grades (academics, campus life, value, professors, diversity, safety, food, housing), review count, rating year.
 - Verification Requirement: Ranking or rating claims must retain source, category, year or release context.
 - Freshness Requirement: Annual refresh aligned with Niche data availability.
 - Versioning Rule: Source-specific rating and ranking changes must remain traceable.
@@ -17,9 +17,10 @@ Status: Draft
 
 **Coverage**: U.S. colleges and universities with significant student review data.
 
-**Rating Categories**:
-- Overall grade (A+ to F)
-- Academics, Campus Life, Value, Professors, Diversity, Safety, Food, Housing
+**Rating & Ranking Categories**:
+- Best Colleges (overall rank & letter grade A+ to D-)
+- Best Colleges by Major (P0 subject/major coverage; see [PRD-128](PRD-128-subject-and-major-rankings.md))
+- Category grades: Academics, Campus Life, Value, Professors, Diversity, Safety, Food, Housing
 - Student review counts and sentiment
 
 ## Product Rules

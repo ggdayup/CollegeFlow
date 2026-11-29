@@ -1,0 +1,4145 @@
+{
+  "100663": {
+    "nameEn": "University of Alabama at Birmingham",
+    "nameZh": "亚拉巴马大學伯明翰校區",
+    "wikidataId": "Q1472663"
+  },
+  "100706": {
+    "nameEn": "University of Alabama in Huntsville",
+    "nameZh": "亚拉巴马大學亨斯维尔校區",
+    "wikidataId": "Q1783148"
+  },
+  "100724": {
+    "nameEn": "Alabama State University",
+    "nameZh": "阿拉巴马州立大学",
+    "wikidataId": "Q941524"
+  },
+  "100751": {
+    "nameEn": "The University of Alabama",
+    "nameZh": "阿拉巴马大学",
+    "wikidataId": "Q492318"
+  },
+  "100830": {
+    "nameEn": "Auburn University at Montgomery",
+    "nameZh": "奥本大學蒙哥馬利分校",
+    "wikidataId": "Q758560"
+  },
+  "100858": {
+    "nameEn": "Auburn University",
+    "nameZh": "奥本大学",
+    "wikidataId": "Q540672"
+  },
+  "101435": {
+    "nameEn": "Huntingdon College",
+    "nameZh": "亨廷顿学院",
+    "wikidataId": "Q5945112"
+  },
+  "101480": {
+    "nameEn": "Jacksonville State University",
+    "nameZh": "杰克森维尔州立大學",
+    "wikidataId": "Q957995"
+  },
+  "101587": {
+    "nameEn": "University of West Alabama",
+    "nameZh": "西亚拉巴马大學",
+    "wikidataId": "Q637346"
+  },
+  "101879": {
+    "nameEn": "University of North Alabama",
+    "nameZh": "北亚拉巴马大學",
+    "wikidataId": "Q1273836"
+  },
+  "102049": {
+    "nameEn": "Samford University",
+    "nameZh": "桑福德大学",
+    "wikidataId": "Q6381586"
+  },
+  "102094": {
+    "nameEn": "University of South Alabama",
+    "nameZh": "南亚拉巴马大學",
+    "wikidataId": "Q13572981"
+  },
+  "102377": {
+    "nameEn": "Tuskegee University",
+    "nameZh": "塔斯基吉大学",
+    "wikidataId": "Q1682329"
+  },
+  "102553": {
+    "nameEn": "University of Alaska Anchorage",
+    "nameZh": "阿拉斯加大学安克雷奇分校",
+    "wikidataId": "Q1285252"
+  },
+  "102614": {
+    "nameEn": "University of Alaska Fairbanks",
+    "nameZh": "阿拉斯加大学费尔班克斯分校",
+    "wikidataId": "Q1285262"
+  },
+  "104151": {
+    "nameEn": "Arizona State University Campus Immersion",
+    "nameZh": "亚利桑那州立大学",
+    "wikidataId": "Q670897"
+  },
+  "104179": {
+    "nameEn": "University of Arizona",
+    "nameZh": "亚利桑那大学",
+    "wikidataId": "Q503419"
+  },
+  "104717": {
+    "nameEn": "Grand Canyon University",
+    "nameZh": "大峡谷大学",
+    "wikidataId": "Q4570025"
+  },
+  "105330": {
+    "nameEn": "Northern Arizona University",
+    "nameZh": "北亞利桑那大學",
+    "wikidataId": "Q139901"
+  },
+  "105428": {
+    "nameEn": "Phoenix College",
+    "nameZh": "菲尼克斯学院",
+    "wikidataId": "Q7186815"
+  },
+  "106245": {
+    "nameEn": "University of Arkansas at Little Rock",
+    "nameZh": "阿肯色大學小岩城分校",
+    "wikidataId": "Q500154"
+  },
+  "106263": {
+    "nameEn": "University of Arkansas for Medical Sciences",
+    "nameZh": "阿肯色大学医学院",
+    "wikidataId": "Q941298"
+  },
+  "106397": {
+    "nameEn": "University of Arkansas",
+    "nameZh": "阿肯色大学",
+    "wikidataId": "Q1070333"
+  },
+  "106412": {
+    "nameEn": "University of Arkansas at Pine Bluff",
+    "nameZh": "阿肯色大學布拉芙松分校",
+    "wikidataId": "Q2495825"
+  },
+  "106458": {
+    "nameEn": "Arkansas State University",
+    "nameZh": "阿肯色州立大学",
+    "wikidataId": "Q500131"
+  },
+  "106467": {
+    "nameEn": "Arkansas Tech University",
+    "nameZh": "阿肯色理工大學",
+    "wikidataId": "Q673111"
+  },
+  "106704": {
+    "nameEn": "University of Central Arkansas",
+    "nameZh": "中阿肯色大学",
+    "wikidataId": "Q1782724"
+  },
+  "107044": {
+    "nameEn": "Harding University",
+    "nameZh": "哈汀大學",
+    "wikidataId": "Q5656138"
+  },
+  "107080": {
+    "nameEn": "Hendrix College",
+    "nameZh": "汉德里克斯学院",
+    "wikidataId": "Q1605137"
+  },
+  "107141": {
+    "nameEn": "John Brown University",
+    "nameZh": "約翰·布朗大學",
+    "wikidataId": "Q6223569"
+  },
+  "107512": {
+    "nameEn": "Ouachita Baptist University",
+    "nameZh": "沃希托浸会大学",
+    "wikidataId": "Q7110141"
+  },
+  "107558": {
+    "nameEn": "University of the Ozarks",
+    "nameZh": "欧扎克学院",
+    "wikidataId": "Q7896711"
+  },
+  "108092": {
+    "nameEn": "University of Arkansas-Fort Smith",
+    "nameZh": "阿肯色大学史密斯堡分校",
+    "wikidataId": "Q2495828"
+  },
+  "109651": {
+    "nameEn": "Art Center College of Design",
+    "nameZh": "艺术设计中心学院",
+    "wikidataId": "Q3272069"
+  },
+  "109785": {
+    "nameEn": "Azusa Pacific University",
+    "nameZh": "阿蘇薩太平洋大學",
+    "wikidataId": "Q4583636"
+  },
+  "110097": {
+    "nameEn": "Biola University",
+    "nameZh": "拜欧拉大学",
+    "wikidataId": "Q864450"
+  },
+  "110361": {
+    "nameEn": "California Baptist University",
+    "nameZh": "加利福尼亞浸會大學",
+    "wikidataId": "Q1563992"
+  },
+  "110370": {
+    "nameEn": "California College of the Arts",
+    "nameZh": "加州藝術學院",
+    "wikidataId": "Q1026804"
+  },
+  "110404": {
+    "nameEn": "California Institute of Technology",
+    "nameZh": "加州理工学院"
+  },
+  "110413": {
+    "nameEn": "California Lutheran University",
+    "nameZh": "加利福尼亞路德大學",
+    "wikidataId": "Q1026831"
+  },
+  "110422": {
+    "nameEn": "California Polytechnic State University-San Luis Obispo",
+    "nameZh": "加州理工州立大學",
+    "wikidataId": "Q1026846"
+  },
+  "110486": {
+    "nameEn": "California State University-Bakersfield",
+    "nameZh": "加州州立大学，贝克斯菲尔德",
+    "wikidataId": "Q1026902"
+  },
+  "110495": {
+    "nameEn": "California State University-Stanislaus",
+    "nameZh": "加州州立大学，特洛克",
+    "wikidataId": "Q624564"
+  },
+  "110510": {
+    "nameEn": "California State University-San Bernardino",
+    "nameZh": "加州州立大学，圣聖貝纳迪诺",
+    "wikidataId": "Q1026944"
+  },
+  "110529": {
+    "nameEn": "California State Polytechnic University-Pomona",
+    "nameZh": "波莫纳加州州立理工大学",
+    "wikidataId": "Q1026868"
+  },
+  "110538": {
+    "nameEn": "California State University-Chico",
+    "nameZh": "加州州立大学奇科分校",
+    "wikidataId": "Q1026912"
+  },
+  "110556": {
+    "nameEn": "California State University-Fresno",
+    "nameZh": "加州州立大学，弗雷斯諾",
+    "wikidataId": "Q1026919"
+  },
+  "110565": {
+    "nameEn": "California State University-Fullerton",
+    "nameZh": "加州州立大学，富勒顿",
+    "wikidataId": "Q1026925"
+  },
+  "110574": {
+    "nameEn": "California State University-East Bay",
+    "nameZh": "加州州立大学，东湾",
+    "wikidataId": "Q1026916"
+  },
+  "110583": {
+    "nameEn": "California State University-Long Beach",
+    "nameZh": "加州州立大學長堤分校",
+    "wikidataId": "Q1026926"
+  },
+  "110592": {
+    "nameEn": "California State University-Los Angeles",
+    "nameZh": "加州州立大学，洛杉矶",
+    "wikidataId": "Q1026932"
+  },
+  "110608": {
+    "nameEn": "California State University-Northridge",
+    "nameZh": "加州州立大学，北嶺",
+    "wikidataId": "Q1026939"
+  },
+  "110617": {
+    "nameEn": "California State University-Sacramento",
+    "nameZh": "沙加緬度加州州立大學",
+    "wikidataId": "Q1026941"
+  },
+  "110635": {
+    "nameEn": "University of California-Berkeley",
+    "nameZh": "加州大学伯克利分校"
+  },
+  "110644": {
+    "nameEn": "University of California-Davis",
+    "nameZh": "加州大学戴维斯分校"
+  },
+  "110653": {
+    "nameEn": "University of California-Irvine",
+    "nameZh": "加州大学尔湾分校"
+  },
+  "110662": {
+    "nameEn": "University of California-Los Angeles",
+    "nameZh": "加州大学洛杉矶分校"
+  },
+  "110671": {
+    "nameEn": "University of California-Riverside",
+    "nameZh": "加州大学河滨分校",
+    "wikidataId": "Q1075148"
+  },
+  "110680": {
+    "nameEn": "University of California-San Diego",
+    "nameZh": "加州大学圣地亚哥分校"
+  },
+  "110699": {
+    "nameEn": "University of California-San Francisco",
+    "nameZh": "旧金山加利福尼亚大学",
+    "wikidataId": "Q1061104"
+  },
+  "110705": {
+    "nameEn": "University of California-Santa Barbara",
+    "nameZh": "加州大学圣塔芭芭拉分校"
+  },
+  "110714": {
+    "nameEn": "University of California-Santa Cruz",
+    "nameZh": "圣塔克鲁兹加利福尼亚大学",
+    "wikidataId": "Q1047293"
+  },
+  "111081": {
+    "nameEn": "California Institute of the Arts",
+    "nameZh": "加州艺术学院",
+    "wikidataId": "Q1026827"
+  },
+  "111188": {
+    "nameEn": "California State University Maritime Academy",
+    "nameZh": "加州海事学院",
+    "wikidataId": "Q1026832"
+  },
+  "111887": {
+    "nameEn": "Cerritos College",
+    "nameZh": "塞里图斯学院",
+    "wikidataId": "Q5064834"
+  },
+  "111948": {
+    "nameEn": "Chapman University",
+    "nameZh": "查普曼大學",
+    "wikidataId": "Q1805085"
+  },
+  "112260": {
+    "nameEn": "Claremont McKenna College",
+    "nameZh": "克莱尔蒙特麦克纳学院",
+    "wikidataId": "Q5126318"
+  },
+  "113236": {
+    "nameEn": "Cypress College",
+    "nameZh": "赛普里斯学院",
+    "wikidataId": "Q5200315"
+  },
+  "113333": {
+    "nameEn": "De Anza College",
+    "nameZh": "德安扎学院",
+    "wikidataId": "Q928272"
+  },
+  "113698": {
+    "nameEn": "Dominican University of California",
+    "nameZh": "加利福尼亚多明尼克大学",
+    "wikidataId": "Q5290855"
+  },
+  "113856": {
+    "nameEn": "East Los Angeles College",
+    "nameZh": "东洛杉矶学院",
+    "wikidataId": "Q5328880"
+  },
+  "114716": {
+    "nameEn": "Foothill College",
+    "nameZh": "山脚学院",
+    "wikidataId": "Q5466480"
+  },
+  "114813": {
+    "nameEn": "Fresno Pacific University",
+    "nameZh": "弗雷斯諾太平洋大學",
+    "wikidataId": "Q2587376"
+  },
+  "115409": {
+    "nameEn": "Harvey Mudd College",
+    "nameZh": "哈维穆德学院",
+    "wikidataId": "Q12236173"
+  },
+  "117140": {
+    "nameEn": "University of La Verne",
+    "nameZh": "拉文大學",
+    "wikidataId": "Q8214783"
+  },
+  "117168": {
+    "nameEn": "Laguna College of Art and Design",
+    "nameZh": "拉古納藝術與設計學院",
+    "wikidataId": "Q6472813"
+  },
+  "117627": {
+    "nameEn": "La Sierra University",
+    "nameZh": "拉西瑞亞大學",
+    "wikidataId": "Q6465284"
+  },
+  "117946": {
+    "nameEn": "Loyola Marymount University",
+    "nameZh": "洛约拉马利蒙特大学",
+    "wikidataId": "Q1786078"
+  },
+  "118693": {
+    "nameEn": "Menlo College",
+    "nameZh": "曼隆學院",
+    "wikidataId": "Q6817140"
+  },
+  "118912": {
+    "nameEn": "MiraCosta College",
+    "nameZh": "米拉科斯塔学院",
+    "wikidataId": "Q6872180"
+  },
+  "119605": {
+    "nameEn": "National University",
+    "nameZh": "国立大学",
+    "wikidataId": "Q265662"
+  },
+  "119678": {
+    "nameEn": "Naval Postgraduate School",
+    "nameZh": "美国海军研究生学校",
+    "wikidataId": "Q1515048"
+  },
+  "120254": {
+    "nameEn": "Occidental College",
+    "nameZh": "西方学院",
+    "wikidataId": "Q1346110"
+  },
+  "120403": {
+    "nameEn": "Otis College of Art and Design",
+    "nameZh": "奥蒂斯艺术与设计学院",
+    "wikidataId": "Q7108771"
+  },
+  "120537": {
+    "nameEn": "Hope International University",
+    "nameZh": "希望国际大学",
+    "wikidataId": "Q5899317"
+  },
+  "120865": {
+    "nameEn": "Pacific Union College",
+    "nameZh": "太平洋聯合學院",
+    "wikidataId": "Q3360203"
+  },
+  "121150": {
+    "nameEn": "Pepperdine University",
+    "nameZh": "佩珀代因大学",
+    "wikidataId": "Q117876"
+  },
+  "121257": {
+    "nameEn": "Pitzer College",
+    "nameZh": "皮茨学院",
+    "wikidataId": "Q7199570"
+  },
+  "121309": {
+    "nameEn": "Point Loma Nazarene University",
+    "nameZh": "波因特洛馬拿撒勒大學",
+    "wikidataId": "Q7208069"
+  },
+  "121345": {
+    "nameEn": "Pomona College",
+    "nameZh": "波莫纳学院"
+  },
+  "121619": {
+    "nameEn": "Santa Ana College",
+    "nameZh": "圣塔阿那学院",
+    "wikidataId": "Q7419158"
+  },
+  "122375": {
+    "nameEn": "San Diego Mesa College",
+    "nameZh": "圣迭戈梅萨学院",
+    "wikidataId": "Q7413692"
+  },
+  "122409": {
+    "nameEn": "San Diego State University",
+    "nameZh": "圣地亚哥州立大学",
+    "wikidataId": "Q913861"
+  },
+  "122436": {
+    "nameEn": "University of San Diego",
+    "nameZh": "圣迭戈大学",
+    "wikidataId": "Q262663"
+  },
+  "122506": {
+    "nameEn": "San Francisco Conservatory of Music",
+    "nameZh": "旧金山音乐学院",
+    "wikidataId": "Q2034815"
+  },
+  "122597": {
+    "nameEn": "San Francisco State University",
+    "nameZh": "旧金山州立大学",
+    "wikidataId": "Q1256981"
+  },
+  "122612": {
+    "nameEn": "University of San Francisco",
+    "nameZh": "旧金山大学",
+    "wikidataId": "Q1887879"
+  },
+  "122755": {
+    "nameEn": "San Jose State University",
+    "nameZh": "圣荷西州立大学",
+    "wikidataId": "Q498526"
+  },
+  "122931": {
+    "nameEn": "Santa Clara University",
+    "nameZh": "圣塔克拉拉大学",
+    "wikidataId": "Q992830"
+  },
+  "122977": {
+    "nameEn": "Santa Monica College",
+    "nameZh": "圣莫尼卡学院",
+    "wikidataId": "Q1033692"
+  },
+  "123165": {
+    "nameEn": "Scripps College",
+    "nameZh": "斯克利普斯学院",
+    "wikidataId": "Q10664609"
+  },
+  "123299": {
+    "nameEn": "Shasta College",
+    "nameZh": "沙斯塔学院",
+    "wikidataId": "Q7490593"
+  },
+  "123509": {
+    "nameEn": "Skyline College",
+    "nameZh": "斯凯兰学院",
+    "wikidataId": "Q7537896"
+  },
+  "123554": {
+    "nameEn": "Saint Mary's College of California",
+    "nameZh": "加利福尼亞聖瑪麗學院",
+    "wikidataId": "Q7401829"
+  },
+  "123563": {
+    "nameEn": "Solano Community College",
+    "nameZh": "索拉诺社区学院",
+    "wikidataId": "Q7555714"
+  },
+  "123572": {
+    "nameEn": "Sonoma State University",
+    "nameZh": "索诺马州立大学",
+    "wikidataId": "Q624571"
+  },
+  "123651": {
+    "nameEn": "Vanguard University of Southern California",
+    "nameZh": "南加利福尼亞先鋒大學",
+    "wikidataId": "Q7914844"
+  },
+  "123952": {
+    "nameEn": "Southern California Institute of Architecture",
+    "nameZh": "南加州建築學院",
+    "wikidataId": "Q1786506"
+  },
+  "123961": {
+    "nameEn": "University of Southern California",
+    "nameZh": "南加州大学"
+  },
+  "124113": {
+    "nameEn": "Taft College",
+    "nameZh": "塔夫脱学院",
+    "wikidataId": "Q7675030"
+  },
+  "124292": {
+    "nameEn": "Thomas Aquinas College",
+    "nameZh": "托馬斯阿奎那斯學院",
+    "wikidataId": "Q7787106"
+  },
+  "125091": {
+    "nameEn": "Victor Valley College",
+    "nameZh": "维克多谷学院",
+    "wikidataId": "Q7926413"
+  },
+  "125471": {
+    "nameEn": "West Los Angeles College",
+    "nameZh": "西洛杉矶学院",
+    "wikidataId": "Q7985808"
+  },
+  "125727": {
+    "nameEn": "Westmont College",
+    "nameZh": "維斯蒙特學院",
+    "wikidataId": "Q3444458"
+  },
+  "125763": {
+    "nameEn": "Whittier College",
+    "nameZh": "惠蒂爾學院",
+    "wikidataId": "Q7996868"
+  },
+  "125897": {
+    "nameEn": "Woodbury University",
+    "nameZh": "伍德伯里大學",
+    "wikidataId": "Q3445331"
+  },
+  "126580": {
+    "nameEn": "University of Colorado Colorado Springs",
+    "nameZh": "科羅拉多大學科羅拉多斯普林斯分校",
+    "wikidataId": "Q2495841"
+  },
+  "126669": {
+    "nameEn": "Colorado Christian University",
+    "nameZh": "科羅拉多克里斯蒂安大學",
+    "wikidataId": "Q5148756"
+  },
+  "126678": {
+    "nameEn": "Colorado College",
+    "nameZh": "科罗拉多学院",
+    "wikidataId": "Q1111261"
+  },
+  "126775": {
+    "nameEn": "Colorado School of Mines",
+    "nameZh": "科羅拉多礦業學院",
+    "wikidataId": "Q1111367"
+  },
+  "126818": {
+    "nameEn": "Colorado State University-Fort Collins",
+    "nameZh": "科罗拉多州立大学",
+    "wikidataId": "Q1111640"
+  },
+  "127060": {
+    "nameEn": "University of Denver",
+    "nameZh": "丹佛大学",
+    "wikidataId": "Q519427"
+  },
+  "127556": {
+    "nameEn": "Colorado Mesa University",
+    "nameZh": "科罗拉多州梅萨大学",
+    "wikidataId": "Q1507218"
+  },
+  "127741": {
+    "nameEn": "University of Northern Colorado",
+    "nameZh": "北科罗拉多大学",
+    "wikidataId": "Q1783608"
+  },
+  "127918": {
+    "nameEn": "Regis University",
+    "nameZh": "瑞吉斯大學",
+    "wikidataId": "Q649299"
+  },
+  "128328": {
+    "nameEn": "United States Air Force Academy",
+    "nameZh": "美国空军学院",
+    "wikidataId": "Q1331280"
+  },
+  "128744": {
+    "nameEn": "University of Bridgeport",
+    "nameZh": "桥港大学",
+    "wikidataId": "Q1055874"
+  },
+  "128902": {
+    "nameEn": "Connecticut College",
+    "nameZh": "康乃狄克学院",
+    "wikidataId": "Q1797448"
+  },
+  "129020": {
+    "nameEn": "University of Connecticut",
+    "nameZh": "康涅狄格大学",
+    "wikidataId": "Q49206"
+  },
+  "129242": {
+    "nameEn": "Fairfield University",
+    "nameZh": "费尔菲尔德大学",
+    "wikidataId": "Q1393265"
+  },
+  "129525": {
+    "nameEn": "University of Hartford",
+    "nameZh": "哈特福德大學",
+    "wikidataId": "Q747053"
+  },
+  "129941": {
+    "nameEn": "University of New Haven",
+    "nameZh": "紐黑文大學",
+    "wikidataId": "Q917899"
+  },
+  "130226": {
+    "nameEn": "Quinnipiac University",
+    "nameZh": "昆尼皮亞克大學",
+    "wikidataId": "Q1030044"
+  },
+  "130253": {
+    "nameEn": "Sacred Heart University",
+    "nameZh": "聖心大學",
+    "wikidataId": "Q1276963"
+  },
+  "130314": {
+    "nameEn": "University of Saint Joseph",
+    "nameZh": "圣若瑟大学",
+    "wikidataId": "Q986430"
+  },
+  "130590": {
+    "nameEn": "Trinity College",
+    "nameZh": "三一学院",
+    "wikidataId": "Q224342"
+  },
+  "130624": {
+    "nameEn": "United States Coast Guard Academy",
+    "nameZh": "美国海岸警卫队学院",
+    "wikidataId": "Q650935"
+  },
+  "130697": {
+    "nameEn": "Wesleyan University",
+    "nameZh": "维思大学",
+    "wikidataId": "Q49167"
+  },
+  "130794": {
+    "nameEn": "Yale University",
+    "nameZh": "耶鲁大学"
+  },
+  "130943": {
+    "nameEn": "University of Delaware",
+    "nameZh": "特拉华大学",
+    "wikidataId": "Q1068072"
+  },
+  "131159": {
+    "nameEn": "American University",
+    "nameZh": "美利坚大学",
+    "wikidataId": "Q168000"
+  },
+  "131283": {
+    "nameEn": "The Catholic University of America",
+    "nameZh": "美國天主教大學",
+    "wikidataId": "Q179036"
+  },
+  "131450": {
+    "nameEn": "Gallaudet University",
+    "nameZh": "加拉德特大学",
+    "wikidataId": "Q1056373"
+  },
+  "131469": {
+    "nameEn": "George Washington University",
+    "nameZh": "乔治·华盛顿大学",
+    "wikidataId": "Q432637"
+  },
+  "131496": {
+    "nameEn": "Georgetown University",
+    "nameZh": "乔治城大学"
+  },
+  "131520": {
+    "nameEn": "Howard University",
+    "nameZh": "霍华德大学",
+    "wikidataId": "Q1068752"
+  },
+  "132602": {
+    "nameEn": "Bethune-Cookman University",
+    "nameZh": "白求恩-庫克曼大學",
+    "wikidataId": "Q3298457"
+  },
+  "132657": {
+    "nameEn": "Lynn University",
+    "nameZh": "林恩大學",
+    "wikidataId": "Q3269570"
+  },
+  "132709": {
+    "nameEn": "Broward College",
+    "nameZh": "布劳沃德学院",
+    "wikidataId": "Q556733"
+  },
+  "132903": {
+    "nameEn": "University of Central Florida",
+    "nameZh": "中佛罗里达大学",
+    "wikidataId": "Q143451"
+  },
+  "133021": {
+    "nameEn": "Chipola College",
+    "nameZh": "奇波拉學院",
+    "wikidataId": "Q5101627"
+  },
+  "133492": {
+    "nameEn": "Eckerd College",
+    "nameZh": "埃克德学院",
+    "wikidataId": "Q5332879"
+  },
+  "133650": {
+    "nameEn": "Florida Agricultural and Mechanical University",
+    "nameZh": "佛罗里达农业和机械大学",
+    "wikidataId": "Q1430048"
+  },
+  "133669": {
+    "nameEn": "Florida Atlantic University",
+    "nameZh": "佛罗里达大西洋大学",
+    "wikidataId": "Q429863"
+  },
+  "133872": {
+    "nameEn": "AdventHealth University",
+    "nameZh": "復臨健康大學",
+    "wikidataId": "Q4686466"
+  },
+  "133881": {
+    "nameEn": "Florida Institute of Technology",
+    "nameZh": "佛羅里達理工學院",
+    "wikidataId": "Q3152650"
+  },
+  "133951": {
+    "nameEn": "Florida International University",
+    "nameZh": "佛羅里達國際大學",
+    "wikidataId": "Q1065809"
+  },
+  "134097": {
+    "nameEn": "Florida State University",
+    "nameZh": "佛罗里达州立大学",
+    "wikidataId": "Q861548"
+  },
+  "134130": {
+    "nameEn": "University of Florida",
+    "nameZh": "佛罗里达大学"
+  },
+  "134945": {
+    "nameEn": "Jacksonville University",
+    "nameZh": "杰克森维尔大学",
+    "wikidataId": "Q935018"
+  },
+  "135717": {
+    "nameEn": "Miami Dade College",
+    "nameZh": "迈阿密戴德学院",
+    "wikidataId": "Q3027788"
+  },
+  "135726": {
+    "nameEn": "University of Miami",
+    "nameZh": "迈阿密大学",
+    "wikidataId": "Q738258"
+  },
+  "136172": {
+    "nameEn": "University of North Florida",
+    "nameZh": "北佛羅里達大學",
+    "wikidataId": "Q1473796"
+  },
+  "136215": {
+    "nameEn": "Nova Southeastern University",
+    "nameZh": "諾瓦東南大學",
+    "wikidataId": "Q1798499"
+  },
+  "136358": {
+    "nameEn": "Palm Beach State College",
+    "nameZh": "棕櫚灘州立學院",
+    "wikidataId": "Q7128010"
+  },
+  "136774": {
+    "nameEn": "Ringling College of Art and Design",
+    "nameZh": "瑞格林藝術與設計學院",
+    "wikidataId": "Q3936030"
+  },
+  "136950": {
+    "nameEn": "Rollins College",
+    "nameZh": "罗林斯学院",
+    "wikidataId": "Q2164222"
+  },
+  "137032": {
+    "nameEn": "Saint Leo University",
+    "nameZh": "聖里奧大學",
+    "wikidataId": "Q892503"
+  },
+  "137096": {
+    "nameEn": "Santa Fe College",
+    "nameZh": "聖達菲學院",
+    "wikidataId": "Q7419511"
+  },
+  "137351": {
+    "nameEn": "University of South Florida",
+    "nameZh": "南佛罗里达大学",
+    "wikidataId": "Q500606"
+  },
+  "137476": {
+    "nameEn": "St. Thomas University",
+    "nameZh": "聖湯瑪士大學",
+    "wikidataId": "Q7591999"
+  },
+  "137546": {
+    "nameEn": "Stetson University",
+    "nameZh": "史丹森大學",
+    "wikidataId": "Q2341039"
+  },
+  "137564": {
+    "nameEn": "Southeastern University",
+    "nameZh": "东南大学",
+    "wikidataId": "Q7569505"
+  },
+  "137759": {
+    "nameEn": "Tallahassee State College",
+    "nameZh": "塔拉赫西社區學院",
+    "wikidataId": "Q1454789"
+  },
+  "137847": {
+    "nameEn": "The University of Tampa",
+    "nameZh": "坦帕大学",
+    "wikidataId": "Q751289"
+  },
+  "137953": {
+    "nameEn": "Trinity Baptist College",
+    "nameZh": "三一浸会学院",
+    "wikidataId": "Q7842579"
+  },
+  "138354": {
+    "nameEn": "University of West Florida",
+    "nameZh": "西佛羅里達大學",
+    "wikidataId": "Q659255"
+  },
+  "138558": {
+    "nameEn": "Abraham Baldwin Agricultural College",
+    "nameZh": "亚伯拉罕·鲍德温农业学院",
+    "wikidataId": "Q4668762"
+  },
+  "138600": {
+    "nameEn": "Agnes Scott College",
+    "nameZh": "阿格尼丝·斯各特学院",
+    "wikidataId": "Q2826926"
+  },
+  "138947": {
+    "nameEn": "Clark Atlanta University",
+    "nameZh": "亚特兰大大学",
+    "wikidataId": "Q4572296"
+  },
+  "139199": {
+    "nameEn": "Brenau University",
+    "nameZh": "布莱诺大学",
+    "wikidataId": "Q4960619"
+  },
+  "139658": {
+    "nameEn": "Emory University",
+    "nameZh": "埃默里大学"
+  },
+  "139755": {
+    "nameEn": "Georgia Institute of Technology-Main Campus",
+    "nameZh": "佐治亚理工学院"
+  },
+  "139861": {
+    "nameEn": "Georgia College & State University",
+    "nameZh": "佐治亚学院和州立大学",
+    "wikidataId": "Q5547419"
+  },
+  "139931": {
+    "nameEn": "Georgia Southern University",
+    "nameZh": "佐治亚南方大学",
+    "wikidataId": "Q624959"
+  },
+  "139940": {
+    "nameEn": "Georgia State University",
+    "nameZh": "乔治亚州大学艺术与科学学院",
+    "wikidataId": "Q1509333"
+  },
+  "139959": {
+    "nameEn": "University of Georgia",
+    "nameZh": "佐治亚大学"
+  },
+  "140234": {
+    "nameEn": "LaGrange College",
+    "nameZh": "拉格朗日學院",
+    "wikidataId": "Q6460745"
+  },
+  "140447": {
+    "nameEn": "Mercer University",
+    "nameZh": "摩斯大学",
+    "wikidataId": "Q1798612"
+  },
+  "140553": {
+    "nameEn": "Morehouse College",
+    "nameZh": "莫爾豪斯學院",
+    "wikidataId": "Q1524124"
+  },
+  "140696": {
+    "nameEn": "Oglethorpe University",
+    "nameZh": "奥格尔索普大学",
+    "wikidataId": "Q4400868"
+  },
+  "140951": {
+    "nameEn": "Savannah College of Art and Design",
+    "nameZh": "萨凡纳艺术设计学院",
+    "wikidataId": "Q1020699"
+  },
+  "141060": {
+    "nameEn": "Spelman College",
+    "nameZh": "史贝尔曼学院",
+    "wikidataId": "Q7575916"
+  },
+  "141334": {
+    "nameEn": "University of West Georgia",
+    "nameZh": "西佐治亚大学",
+    "wikidataId": "Q2495945"
+  },
+  "141361": {
+    "nameEn": "Young Harris College",
+    "nameZh": "楊哈里斯學院",
+    "wikidataId": "Q14686966"
+  },
+  "141565": {
+    "nameEn": "University of Hawaii at Hilo",
+    "nameZh": "夏威夷大学希罗分校",
+    "wikidataId": "Q2150914"
+  },
+  "141574": {
+    "nameEn": "University of Hawaii at Manoa",
+    "nameZh": "夏威夷大学马诺阿分校",
+    "wikidataId": "Q2000129"
+  },
+  "141981": {
+    "nameEn": "University of Hawaii-West Oahu",
+    "nameZh": "夏威夷大学西瓦胡分校",
+    "wikidataId": "Q1171185"
+  },
+  "142115": {
+    "nameEn": "Boise State University",
+    "nameZh": "博伊西州立大学",
+    "wikidataId": "Q891082"
+  },
+  "142276": {
+    "nameEn": "Idaho State University",
+    "nameZh": "愛達荷州立大學",
+    "wikidataId": "Q1656608"
+  },
+  "142285": {
+    "nameEn": "University of Idaho",
+    "nameZh": "爱达荷大学",
+    "wikidataId": "Q1854488"
+  },
+  "142294": {
+    "nameEn": "The College of Idaho",
+    "nameZh": "愛達荷愛柏森學院",
+    "wikidataId": "Q5146733"
+  },
+  "142328": {
+    "nameEn": "Lewis-Clark State College",
+    "nameZh": "路易斯克拉克州立學院",
+    "wikidataId": "Q1822063"
+  },
+  "142461": {
+    "nameEn": "Northwest Nazarene University",
+    "nameZh": "西北納薩瑞恩學院",
+    "wikidataId": "Q7060132"
+  },
+  "142522": {
+    "nameEn": "Brigham Young University-Idaho",
+    "nameZh": "爱达荷州杨百翰大学",
+    "wikidataId": "Q1029431"
+  },
+  "143048": {
+    "nameEn": "School of the Art Institute of Chicago",
+    "nameZh": "芝加哥艺术学院",
+    "wikidataId": "Q7432601"
+  },
+  "143084": {
+    "nameEn": "Augustana College",
+    "nameZh": "奧古斯塔納學院",
+    "wikidataId": "Q2024811"
+  },
+  "143118": {
+    "nameEn": "Aurora University",
+    "nameZh": "奧羅拉大學",
+    "wikidataId": "Q11959672"
+  },
+  "143358": {
+    "nameEn": "Bradley University",
+    "nameZh": "布拉德利大学",
+    "wikidataId": "Q897052"
+  },
+  "144050": {
+    "nameEn": "University of Chicago",
+    "nameZh": "芝加哥大学"
+  },
+  "144740": {
+    "nameEn": "DePaul University",
+    "nameZh": "德保罗大学",
+    "wikidataId": "Q1179603"
+  },
+  "144892": {
+    "nameEn": "Eastern Illinois University",
+    "nameZh": "东伊利诺伊大学",
+    "wikidataId": "Q624985"
+  },
+  "144962": {
+    "nameEn": "Elmhurst University",
+    "nameZh": "埃尔姆赫斯特大学",
+    "wikidataId": "Q5366768"
+  },
+  "145600": {
+    "nameEn": "University of Illinois Chicago",
+    "nameZh": "伊利諾大學芝加哥分校",
+    "wikidataId": "Q955764"
+  },
+  "145637": {
+    "nameEn": "University of Illinois at Urbana-Champaign",
+    "nameZh": "伊利诺伊大学厄巴纳-香槟分校"
+  },
+  "145646": {
+    "nameEn": "Illinois Wesleyan University",
+    "nameZh": "伊利诺伊卫斯理大学",
+    "wikidataId": "Q2159219"
+  },
+  "145725": {
+    "nameEn": "Illinois Institute of Technology",
+    "nameZh": "伊利諾理工學院",
+    "wikidataId": "Q659706"
+  },
+  "145813": {
+    "nameEn": "Illinois State University",
+    "nameZh": "伊利诺伊州立大学",
+    "wikidataId": "Q558922"
+  },
+  "146339": {
+    "nameEn": "Judson University",
+    "nameZh": "贾德森大学",
+    "wikidataId": "Q1711141"
+  },
+  "146481": {
+    "nameEn": "Lake Forest College",
+    "nameZh": "森林湖学院",
+    "wikidataId": "Q6475861"
+  },
+  "146719": {
+    "nameEn": "Loyola University Chicago",
+    "nameZh": "芝加哥洛約拉大學",
+    "wikidataId": "Q1537759"
+  },
+  "147244": {
+    "nameEn": "Millikin University",
+    "nameZh": "密利克大学",
+    "wikidataId": "Q3893320"
+  },
+  "147369": {
+    "nameEn": "Moody Bible Institute",
+    "nameZh": "慕迪圣经学院",
+    "wikidataId": "Q2257594"
+  },
+  "147536": {
+    "nameEn": "National Louis University",
+    "nameZh": "國家路易斯大學",
+    "wikidataId": "Q6974219"
+  },
+  "147703": {
+    "nameEn": "Northern Illinois University",
+    "nameZh": "北伊利诺伊大学",
+    "wikidataId": "Q1191344"
+  },
+  "147767": {
+    "nameEn": "Northwestern University",
+    "nameZh": "西北大学"
+  },
+  "148016": {
+    "nameEn": "Principia College",
+    "nameZh": "普林西庇亞學院",
+    "wikidataId": "Q7245134"
+  },
+  "148487": {
+    "nameEn": "Roosevelt University",
+    "nameZh": "羅斯福大學",
+    "wikidataId": "Q2124886"
+  },
+  "148511": {
+    "nameEn": "Rush University",
+    "nameZh": "拉什大学",
+    "wikidataId": "Q750639"
+  },
+  "148584": {
+    "nameEn": "University of St Francis",
+    "nameZh": "聖方濟各大學",
+    "wikidataId": "Q7896221"
+  },
+  "148654": {
+    "nameEn": "University of Illinois Springfield",
+    "nameZh": "伊利諾大學春田分校",
+    "wikidataId": "Q941855"
+  },
+  "149222": {
+    "nameEn": "Southern Illinois University-Carbondale",
+    "nameZh": "南伊利諾大學卡本戴爾分校",
+    "wikidataId": "Q1472347"
+  },
+  "149505": {
+    "nameEn": "Trinity Christian College",
+    "nameZh": "三一基督學院",
+    "wikidataId": "Q7842639"
+  },
+  "149781": {
+    "nameEn": "Wheaton College",
+    "nameZh": "惠頓學院",
+    "wikidataId": "Q1210657"
+  },
+  "150136": {
+    "nameEn": "Ball State University",
+    "nameZh": "鲍尔州立大学",
+    "wikidataId": "Q805122"
+  },
+  "150145": {
+    "nameEn": "Bethel University",
+    "nameZh": "贝塞尔大学",
+    "wikidataId": "Q4897955"
+  },
+  "150163": {
+    "nameEn": "Butler University",
+    "nameZh": "巴特勒大学",
+    "wikidataId": "Q1017974"
+  },
+  "150400": {
+    "nameEn": "DePauw University",
+    "nameZh": "迪堡大学",
+    "wikidataId": "Q1179599"
+  },
+  "150455": {
+    "nameEn": "Earlham College",
+    "nameZh": "厄尔汉学院",
+    "wikidataId": "Q5326502"
+  },
+  "150534": {
+    "nameEn": "University of Evansville",
+    "nameZh": "伊凡斯維爾大學",
+    "wikidataId": "Q4026988"
+  },
+  "150668": {
+    "nameEn": "Goshen College",
+    "nameZh": "歌神学院",
+    "wikidataId": "Q1538540"
+  },
+  "150756": {
+    "nameEn": "Hanover College",
+    "nameZh": "汉诺威学院",
+    "wikidataId": "Q5649375"
+  },
+  "150941": {
+    "nameEn": "Huntington University",
+    "nameZh": "亨廷頓大學",
+    "wikidataId": "Q5945518"
+  },
+  "151102": {
+    "nameEn": "Purdue University Fort Wayne",
+    "nameZh": "普渡大學韋恩堡分校",
+    "wikidataId": "Q55456518"
+  },
+  "151111": {
+    "nameEn": "Indiana University-Indianapolis",
+    "nameZh": "印第安纳大学与普渡大学印第安纳波里斯联合分校",
+    "wikidataId": "Q1433199"
+  },
+  "151263": {
+    "nameEn": "University of Indianapolis",
+    "nameZh": "印帝安那波利斯大学",
+    "wikidataId": "Q7895554"
+  },
+  "151324": {
+    "nameEn": "Indiana State University",
+    "nameZh": "印第安纳州立大学",
+    "wikidataId": "Q666128"
+  },
+  "151342": {
+    "nameEn": "Indiana University-South Bend",
+    "nameZh": "印第安納大學南彎分校",
+    "wikidataId": "Q6023665"
+  },
+  "151351": {
+    "nameEn": "Indiana University-Bloomington",
+    "nameZh": "印第安纳大学布卢明顿分校",
+    "wikidataId": "Q1079140"
+  },
+  "151388": {
+    "nameEn": "Indiana University-East",
+    "nameZh": "印第安納大學東部分校",
+    "wikidataId": "Q6023582"
+  },
+  "151777": {
+    "nameEn": "Manchester University",
+    "nameZh": "曼彻斯特大学",
+    "wikidataId": "Q230899"
+  },
+  "152080": {
+    "nameEn": "University of Notre Dame",
+    "nameZh": "圣母大学"
+  },
+  "152318": {
+    "nameEn": "Rose-Hulman Institute of Technology",
+    "nameZh": "羅斯-豪曼理工學院",
+    "wikidataId": "Q2166712"
+  },
+  "152600": {
+    "nameEn": "Valparaiso University",
+    "nameZh": "瓦尔帕莱索大学",
+    "wikidataId": "Q186047"
+  },
+  "152673": {
+    "nameEn": "Wabash College",
+    "nameZh": "瓦伯西學院",
+    "wikidataId": "Q7958639"
+  },
+  "153144": {
+    "nameEn": "Coe College",
+    "nameZh": "安科學院",
+    "wikidataId": "Q5140489"
+  },
+  "153162": {
+    "nameEn": "Cornell College",
+    "nameZh": "康奈尔学院",
+    "wikidataId": "Q5171517"
+  },
+  "153269": {
+    "nameEn": "Drake University",
+    "nameZh": "德雷克大学",
+    "wikidataId": "Q5305629"
+  },
+  "153384": {
+    "nameEn": "Grinnell College",
+    "nameZh": "格林内尔学院",
+    "wikidataId": "Q2982991"
+  },
+  "153603": {
+    "nameEn": "Iowa State University",
+    "nameZh": "爱荷华州立大学",
+    "wikidataId": "Q1136919"
+  },
+  "153658": {
+    "nameEn": "University of Iowa",
+    "nameZh": "衣阿华大学",
+    "wikidataId": "Q182973"
+  },
+  "153825": {
+    "nameEn": "Loras College",
+    "nameZh": "洛拉斯學院",
+    "wikidataId": "Q6678799"
+  },
+  "154721": {
+    "nameEn": "Bethany College",
+    "nameZh": "貝森尼學院",
+    "wikidataId": "Q4897729"
+  },
+  "155025": {
+    "nameEn": "Emporia State University",
+    "nameZh": "恩波里亚州立大学",
+    "wikidataId": "Q1339396"
+  },
+  "155061": {
+    "nameEn": "Fort Hays State University",
+    "nameZh": "富特海斯州立大学",
+    "wikidataId": "Q591426"
+  },
+  "155317": {
+    "nameEn": "University of Kansas",
+    "nameZh": "堪萨斯大学",
+    "wikidataId": "Q52413"
+  },
+  "155399": {
+    "nameEn": "Kansas State University",
+    "nameZh": "堪萨斯州立大学",
+    "wikidataId": "Q31249"
+  },
+  "155681": {
+    "nameEn": "Pittsburg State University",
+    "nameZh": "匹茲堡州立大學",
+    "wikidataId": "Q2097334"
+  },
+  "156125": {
+    "nameEn": "Wichita State University",
+    "nameZh": "卫奇塔州立大学",
+    "wikidataId": "Q429561"
+  },
+  "156286": {
+    "nameEn": "Bellarmine University",
+    "nameZh": "贝拉明大学",
+    "wikidataId": "Q2894666"
+  },
+  "156295": {
+    "nameEn": "Berea College",
+    "nameZh": "伯里亚学院",
+    "wikidataId": "Q846859"
+  },
+  "156408": {
+    "nameEn": "Centre College",
+    "nameZh": "中央学院",
+    "wikidataId": "Q1804942"
+  },
+  "156541": {
+    "nameEn": "University of the Cumberlands",
+    "nameZh": "坎伯蘭大學",
+    "wikidataId": "Q7896695"
+  },
+  "156620": {
+    "nameEn": "Eastern Kentucky University",
+    "nameZh": "東肯塔基大學",
+    "wikidataId": "Q1278206"
+  },
+  "157085": {
+    "nameEn": "University of Kentucky",
+    "nameZh": "肯塔基大学",
+    "wikidataId": "Q1360303"
+  },
+  "157289": {
+    "nameEn": "University of Louisville",
+    "nameZh": "路易斯維爾大學",
+    "wikidataId": "Q1317143"
+  },
+  "157401": {
+    "nameEn": "Murray State University",
+    "nameZh": "莫瑞州立大学",
+    "wikidataId": "Q574586"
+  },
+  "157447": {
+    "nameEn": "Northern Kentucky University",
+    "nameZh": "北肯塔基大学",
+    "wikidataId": "Q2001033"
+  },
+  "157748": {
+    "nameEn": "The Southern Baptist Theological Seminary",
+    "nameZh": "美國南方浸信会神学院",
+    "wikidataId": "Q7569667"
+  },
+  "157818": {
+    "nameEn": "Transylvania University",
+    "nameZh": "特兰西瓦尼亚大学",
+    "wikidataId": "Q956056"
+  },
+  "157951": {
+    "nameEn": "Western Kentucky University",
+    "nameZh": "西肯塔基大学",
+    "wikidataId": "Q1474105"
+  },
+  "158477": {
+    "nameEn": "Centenary College of Louisiana",
+    "nameZh": "路易斯安那百年學院",
+    "wikidataId": "Q5059076"
+  },
+  "158802": {
+    "nameEn": "Dillard University",
+    "nameZh": "迪拉德大學",
+    "wikidataId": "Q4359655"
+  },
+  "159009": {
+    "nameEn": "Grambling State University",
+    "nameZh": "格蘭布林州立大學",
+    "wikidataId": "Q5593620"
+  },
+  "159391": {
+    "nameEn": "Louisiana State University and Agricultural & Mechanical College",
+    "nameZh": "路易斯安那州立大學",
+    "wikidataId": "Q1521725"
+  },
+  "159416": {
+    "nameEn": "Louisiana State University-Shreveport",
+    "nameZh": "什里夫波特路易斯安那州立大学",
+    "wikidataId": "Q6689312"
+  },
+  "159647": {
+    "nameEn": "Louisiana Tech University",
+    "nameZh": "路易斯安那理工大學",
+    "wikidataId": "Q1872239"
+  },
+  "159656": {
+    "nameEn": "Loyola University New Orleans",
+    "nameZh": "新奧爾良洛約拉大學",
+    "wikidataId": "Q172430"
+  },
+  "159939": {
+    "nameEn": "University of New Orleans",
+    "nameZh": "路易斯安那州立大學新奥尔良分校",
+    "wikidataId": "Q1474157"
+  },
+  "159948": {
+    "nameEn": "New Orleans Baptist Theological Seminary",
+    "nameZh": "紐澳良浸信會神學院",
+    "wikidataId": "Q11283766"
+  },
+  "159966": {
+    "nameEn": "Nicholls State University",
+    "nameZh": "尼古拉斯州立大学",
+    "wikidataId": "Q11884307"
+  },
+  "159993": {
+    "nameEn": "University of Louisiana at Monroe",
+    "nameZh": "路易斯安那州門羅大學",
+    "wikidataId": "Q1552010"
+  },
+  "160038": {
+    "nameEn": "Northwestern State University of Louisiana",
+    "nameZh": "西北州立大学",
+    "wikidataId": "Q2001231"
+  },
+  "160658": {
+    "nameEn": "University of Louisiana at Lafayette",
+    "nameZh": "路易斯安那大學拉法葉分校",
+    "wikidataId": "Q116485"
+  },
+  "160755": {
+    "nameEn": "Tulane University of Louisiana",
+    "nameZh": "杜兰大学",
+    "wikidataId": "Q1193547"
+  },
+  "160904": {
+    "nameEn": "Xavier University of Louisiana",
+    "nameZh": "路易斯安那賽維爾大學",
+    "wikidataId": "Q390087"
+  },
+  "160959": {
+    "nameEn": "College of the Atlantic",
+    "nameZh": "大西洋學院",
+    "wikidataId": "Q5146880"
+  },
+  "160977": {
+    "nameEn": "Bates College",
+    "nameZh": "贝茨学院",
+    "wikidataId": "Q810771"
+  },
+  "161004": {
+    "nameEn": "Bowdoin College",
+    "nameZh": "鲍登学院"
+  },
+  "161086": {
+    "nameEn": "Colby College",
+    "nameZh": "寇比學院",
+    "wikidataId": "Q1075116"
+  },
+  "161253": {
+    "nameEn": "University of Maine",
+    "nameZh": "缅因大学",
+    "wikidataId": "Q1307345"
+  },
+  "161299": {
+    "nameEn": "Maine Maritime Academy",
+    "nameZh": "緬因海上學院",
+    "wikidataId": "Q5978689"
+  },
+  "161873": {
+    "nameEn": "University of Baltimore",
+    "nameZh": "巴尔的摩大学",
+    "wikidataId": "Q7895109"
+  },
+  "162654": {
+    "nameEn": "Goucher College",
+    "nameZh": "古彻学院",
+    "wikidataId": "Q4134258"
+  },
+  "162928": {
+    "nameEn": "Johns Hopkins University",
+    "nameZh": "约翰斯·霍普金斯大学"
+  },
+  "163046": {
+    "nameEn": "Loyola University Maryland",
+    "nameZh": "馬里蘭洛約拉大學",
+    "wikidataId": "Q5399470"
+  },
+  "163259": {
+    "nameEn": "University of Maryland, Baltimore",
+    "nameZh": "馬里蘭大學巴爾的摩分校",
+    "wikidataId": "Q4119470"
+  },
+  "163268": {
+    "nameEn": "University of Maryland-Baltimore County",
+    "nameZh": "马里兰大学巴尔的摩县分校",
+    "wikidataId": "Q735049"
+  },
+  "163286": {
+    "nameEn": "University of Maryland-College Park",
+    "nameZh": "马里兰大学帕克分校"
+  },
+  "163295": {
+    "nameEn": "Maryland Institute College of Art",
+    "nameZh": "馬里蘭藝術學院",
+    "wikidataId": "Q6781349"
+  },
+  "163912": {
+    "nameEn": "St. Mary's College of Maryland",
+    "nameZh": "馬里蘭州聖瑪莉學院",
+    "wikidataId": "Q7590249"
+  },
+  "163976": {
+    "nameEn": "St. John's College",
+    "nameZh": "圣约翰学院",
+    "wikidataId": "Q417951"
+  },
+  "164076": {
+    "nameEn": "Towson University",
+    "nameZh": "陶森大學",
+    "wikidataId": "Q1474129"
+  },
+  "164155": {
+    "nameEn": "United States Naval Academy",
+    "nameZh": "美国海军学院",
+    "wikidataId": "Q559549"
+  },
+  "164173": {
+    "nameEn": "Stevenson University",
+    "nameZh": "維拉·朱利學院",
+    "wikidataId": "Q7615536"
+  },
+  "164216": {
+    "nameEn": "Washington College",
+    "nameZh": "華盛頓學院",
+    "wikidataId": "Q4564567"
+  },
+  "164465": {
+    "nameEn": "Amherst College",
+    "nameZh": "阿默斯特学院"
+  },
+  "164580": {
+    "nameEn": "Babson College",
+    "nameZh": "巴布森学院",
+    "wikidataId": "Q650167"
+  },
+  "164632": {
+    "nameEn": "Bay Path University",
+    "nameZh": "贝佩丝大学",
+    "wikidataId": "Q3695687"
+  },
+  "164739": {
+    "nameEn": "Bentley University",
+    "nameZh": "本特利学院",
+    "wikidataId": "Q693674"
+  },
+  "164748": {
+    "nameEn": "Berklee College of Music",
+    "nameZh": "伯克利音樂學院",
+    "wikidataId": "Q248970"
+  },
+  "164924": {
+    "nameEn": "Boston College",
+    "nameZh": "波士顿学院"
+  },
+  "164988": {
+    "nameEn": "Boston University",
+    "nameZh": "波士顿大学"
+  },
+  "165015": {
+    "nameEn": "Brandeis University",
+    "nameZh": "布兰戴斯大学",
+    "wikidataId": "Q49119"
+  },
+  "165334": {
+    "nameEn": "Clark University",
+    "nameZh": "克拉克大学",
+    "wikidataId": "Q1095773"
+  },
+  "165662": {
+    "nameEn": "Emerson College",
+    "nameZh": "爱默生学院",
+    "wikidataId": "Q1335573"
+  },
+  "165671": {
+    "nameEn": "Emmanuel College",
+    "nameZh": "以馬內利學院",
+    "wikidataId": "Q940072"
+  },
+  "166027": {
+    "nameEn": "Harvard University",
+    "nameZh": "哈佛大学"
+  },
+  "166124": {
+    "nameEn": "College of the Holy Cross",
+    "nameZh": "聖十字學院",
+    "wikidataId": "Q2620177"
+  },
+  "166391": {
+    "nameEn": "Lasell University",
+    "nameZh": "拉塞尔学院",
+    "wikidataId": "Q6492933"
+  },
+  "166513": {
+    "nameEn": "University of Massachusetts-Lowell",
+    "nameZh": "马萨诸塞大学洛厄尔分校",
+    "wikidataId": "Q15143"
+  },
+  "166638": {
+    "nameEn": "University of Massachusetts-Boston",
+    "nameZh": "麻州大學波士頓分校",
+    "wikidataId": "Q15144"
+  },
+  "166674": {
+    "nameEn": "Massachusetts College of Art and Design",
+    "nameZh": "马萨诸塞艺术学院",
+    "wikidataId": "Q4381563"
+  },
+  "166683": {
+    "nameEn": "Massachusetts Institute of Technology",
+    "nameZh": "麻省理工学院"
+  },
+  "166708": {
+    "nameEn": "University of Massachusetts Chan Medical School",
+    "nameZh": "麻薩諸塞大學醫學院",
+    "wikidataId": "Q108899288"
+  },
+  "166850": {
+    "nameEn": "Merrimack College",
+    "nameZh": "梅里马克学院",
+    "wikidataId": "Q558957"
+  },
+  "166869": {
+    "nameEn": "MGH Institute of Health Professions",
+    "nameZh": "麻省总医院卫生职业学院",
+    "wikidataId": "Q6715708"
+  },
+  "166939": {
+    "nameEn": "Mount Holyoke College",
+    "nameZh": "曼荷莲学院",
+    "wikidataId": "Q1140542"
+  },
+  "167057": {
+    "nameEn": "The New England Conservatory of Music",
+    "nameZh": "新英格兰音乐学院",
+    "wikidataId": "Q1347162"
+  },
+  "167358": {
+    "nameEn": "Northeastern University",
+    "nameZh": "东北大学"
+  },
+  "167783": {
+    "nameEn": "Simmons University",
+    "nameZh": "西蒙斯学院",
+    "wikidataId": "Q14437811"
+  },
+  "167835": {
+    "nameEn": "Smith College",
+    "nameZh": "史密斯学院",
+    "wikidataId": "Q49204"
+  },
+  "167899": {
+    "nameEn": "Springfield College",
+    "nameZh": "春田学院",
+    "wikidataId": "Q2809940"
+  },
+  "167987": {
+    "nameEn": "University of Massachusetts-Dartmouth",
+    "nameZh": "麻州大学达特茅斯分校",
+    "wikidataId": "Q4118040"
+  },
+  "167996": {
+    "nameEn": "Stonehill College",
+    "nameZh": "史东希尔学院",
+    "wikidataId": "Q14715866"
+  },
+  "168148": {
+    "nameEn": "Tufts University",
+    "nameZh": "塔夫茨大学"
+  },
+  "168218": {
+    "nameEn": "Wellesley College",
+    "nameZh": "卫斯理学院",
+    "wikidataId": "Q49205"
+  },
+  "168227": {
+    "nameEn": "Wentworth Institute of Technology",
+    "nameZh": "溫特沃斯理工學院",
+    "wikidataId": "Q12010517"
+  },
+  "168254": {
+    "nameEn": "Western New England University",
+    "nameZh": "新西英格蘭大學",
+    "wikidataId": "Q7988102"
+  },
+  "168281": {
+    "nameEn": "Wheaton College (Massachusetts)",
+    "nameZh": "韦顿学院",
+    "wikidataId": "Q924318"
+  },
+  "168342": {
+    "nameEn": "Williams College",
+    "nameZh": "威廉姆斯学院"
+  },
+  "168421": {
+    "nameEn": "Worcester Polytechnic Institute",
+    "nameZh": "伍斯特理工学院",
+    "wikidataId": "Q195046"
+  },
+  "168546": {
+    "nameEn": "Albion College",
+    "nameZh": "阿爾賓學院",
+    "wikidataId": "Q2831920"
+  },
+  "168740": {
+    "nameEn": "Andrews University",
+    "nameZh": "安得烈大學",
+    "wikidataId": "Q109176"
+  },
+  "169080": {
+    "nameEn": "Calvin University",
+    "nameZh": "加爾文學院",
+    "wikidataId": "Q2698482"
+  },
+  "169248": {
+    "nameEn": "Central Michigan University",
+    "nameZh": "中密歇根大学",
+    "wikidataId": "Q250205"
+  },
+  "169716": {
+    "nameEn": "University of Detroit Mercy",
+    "nameZh": "底特律梅西大學",
+    "wikidataId": "Q1320232"
+  },
+  "169798": {
+    "nameEn": "Eastern Michigan University",
+    "nameZh": "东密歇根大学",
+    "wikidataId": "Q1278221"
+  },
+  "169910": {
+    "nameEn": "Ferris State University",
+    "nameZh": "弗里斯州立大學",
+    "wikidataId": "Q1407897"
+  },
+  "169983": {
+    "nameEn": "Kettering University",
+    "nameZh": "凯特凌大学",
+    "wikidataId": "Q6395480"
+  },
+  "170082": {
+    "nameEn": "Grand Valley State University",
+    "nameZh": "大峽谷州立大學",
+    "wikidataId": "Q1472315"
+  },
+  "170286": {
+    "nameEn": "Hillsdale College",
+    "nameZh": "希尔斯代尔学院",
+    "wikidataId": "Q5763774"
+  },
+  "170301": {
+    "nameEn": "Hope College",
+    "nameZh": "霍普学院",
+    "wikidataId": "Q2475371"
+  },
+  "170532": {
+    "nameEn": "Kalamazoo College",
+    "nameZh": "卡拉马祖学院",
+    "wikidataId": "Q6350383"
+  },
+  "170675": {
+    "nameEn": "Lawrence Technological University",
+    "nameZh": "勞倫斯理工大學",
+    "wikidataId": "Q6504630"
+  },
+  "170976": {
+    "nameEn": "University of Michigan-Ann Arbor",
+    "nameZh": "密歇根大学安娜堡分校"
+  },
+  "171100": {
+    "nameEn": "Michigan State University",
+    "nameZh": "密歇根州立大学",
+    "wikidataId": "Q270222"
+  },
+  "171128": {
+    "nameEn": "Michigan Technological University",
+    "nameZh": "密西根理工大學",
+    "wikidataId": "Q12432"
+  },
+  "171137": {
+    "nameEn": "University of Michigan-Dearborn",
+    "nameZh": "密歇根大学迪尔伯恩分校",
+    "wikidataId": "Q7895782"
+  },
+  "171146": {
+    "nameEn": "University of Michigan-Flint",
+    "nameZh": "密歇根大学弗林特分校",
+    "wikidataId": "Q7895785"
+  },
+  "171571": {
+    "nameEn": "Oakland University",
+    "nameZh": "奧克蘭大學",
+    "wikidataId": "Q782116"
+  },
+  "172334": {
+    "nameEn": "Spring Arbor University",
+    "nameZh": "斯普林阿伯大学",
+    "wikidataId": "Q7580375"
+  },
+  "172644": {
+    "nameEn": "Wayne State University",
+    "nameZh": "韦恩州立大学",
+    "wikidataId": "Q349055"
+  },
+  "172699": {
+    "nameEn": "Western Michigan University",
+    "nameZh": "西密歇根大学",
+    "wikidataId": "Q1546191"
+  },
+  "173258": {
+    "nameEn": "Carleton College",
+    "nameZh": "卡尔顿学院",
+    "wikidataId": "Q1041671"
+  },
+  "173647": {
+    "nameEn": "Gustavus Adolphus College",
+    "nameZh": "古斯塔夫阿道夫學院",
+    "wikidataId": "Q5621541"
+  },
+  "173902": {
+    "nameEn": "Macalester College",
+    "nameZh": "麦卡利斯特学院",
+    "wikidataId": "Q1141571"
+  },
+  "173920": {
+    "nameEn": "Minnesota State University-Mankato",
+    "nameZh": "明尼苏达州立大学曼凯托分校",
+    "wikidataId": "Q1937387"
+  },
+  "174020": {
+    "nameEn": "Metropolitan State University",
+    "nameZh": "大都会州立大学",
+    "wikidataId": "Q6825262"
+  },
+  "174066": {
+    "nameEn": "University of Minnesota-Twin Cities",
+    "nameZh": "明尼苏达大学",
+    "wikidataId": "Q238101"
+  },
+  "174127": {
+    "nameEn": "Minneapolis College of Art and Design",
+    "nameZh": "明尼阿波利斯艺术与设计学院",
+    "wikidataId": "Q6867974"
+  },
+  "174233": {
+    "nameEn": "University of Minnesota-Duluth",
+    "nameZh": "明尼苏达大学德卢斯分校",
+    "wikidataId": "Q2495874"
+  },
+  "174747": {
+    "nameEn": "College of Saint Benedict",
+    "nameZh": "聖本尼迪克特學院和聖約翰大學",
+    "wikidataId": "Q5146820"
+  },
+  "174792": {
+    "nameEn": "Saint Johns University",
+    "nameZh": "圣约翰大学",
+    "wikidataId": "Q422514"
+  },
+  "174817": {
+    "nameEn": "Saint Mary's University of Minnesota",
+    "nameZh": "明尼蘇達聖瑪莉大學",
+    "wikidataId": "Q2212976"
+  },
+  "174844": {
+    "nameEn": "St Olaf College",
+    "nameZh": "圣奥拉夫学院",
+    "wikidataId": "Q1515763"
+  },
+  "174914": {
+    "nameEn": "University of St Thomas",
+    "nameZh": "聖湯瑪士大學",
+    "wikidataId": "Q7591999"
+  },
+  "175078": {
+    "nameEn": "Southwest Minnesota State University",
+    "nameZh": "美國明州西南州立大學",
+    "wikidataId": "Q7571324"
+  },
+  "175342": {
+    "nameEn": "Alcorn State University",
+    "nameZh": "艾尔康州立大学",
+    "wikidataId": "Q1805243"
+  },
+  "175421": {
+    "nameEn": "Belhaven University",
+    "nameZh": "贝翰文學院",
+    "wikidataId": "Q4882717"
+  },
+  "175856": {
+    "nameEn": "Jackson State University",
+    "nameZh": "杰克逊州立大学",
+    "wikidataId": "Q1747601"
+  },
+  "175980": {
+    "nameEn": "Millsaps College",
+    "nameZh": "米萨普斯学院",
+    "wikidataId": "Q6860022"
+  },
+  "176017": {
+    "nameEn": "University of Mississippi",
+    "nameZh": "密西西比大学",
+    "wikidataId": "Q1138384"
+  },
+  "176035": {
+    "nameEn": "Mississippi University for Women",
+    "nameZh": "密西西比女子大学",
+    "wikidataId": "Q3468084"
+  },
+  "176053": {
+    "nameEn": "Mississippi College",
+    "nameZh": "密西西比學院",
+    "wikidataId": "Q6879096"
+  },
+  "176080": {
+    "nameEn": "Mississippi State University",
+    "nameZh": "密西西比州立大学",
+    "wikidataId": "Q1939211"
+  },
+  "176372": {
+    "nameEn": "University of Southern Mississippi",
+    "nameZh": "南密西西比大学",
+    "wikidataId": "Q624090"
+  },
+  "176406": {
+    "nameEn": "Tougaloo College",
+    "nameZh": "陶格魯學院",
+    "wikidataId": "Q6603941"
+  },
+  "176479": {
+    "nameEn": "William Carey University",
+    "nameZh": "威廉·凱瑞學院",
+    "wikidataId": "Q8006551"
+  },
+  "176965": {
+    "nameEn": "University of Central Missouri",
+    "nameZh": "中密苏里大学",
+    "wikidataId": "Q7895252"
+  },
+  "177214": {
+    "nameEn": "Drury University",
+    "nameZh": "杜利大學",
+    "wikidataId": "Q5309401"
+  },
+  "177339": {
+    "nameEn": "Evangel University",
+    "nameZh": "伊凡格爾大學",
+    "wikidataId": "Q4569311"
+  },
+  "177746": {
+    "nameEn": "Kansas City Art Institute",
+    "nameZh": "堪萨斯城艺术学院",
+    "wikidataId": "Q6364655"
+  },
+  "178059": {
+    "nameEn": "Maryville University of Saint Louis",
+    "nameZh": "玛丽维尔大学",
+    "wikidataId": "Q6781811"
+  },
+  "178396": {
+    "nameEn": "University of Missouri-Columbia",
+    "nameZh": "密苏里大学",
+    "wikidataId": "Q579968"
+  },
+  "178402": {
+    "nameEn": "University of Missouri-Kansas City",
+    "nameZh": "密苏里大学堪萨斯城分校",
+    "wikidataId": "Q940690"
+  },
+  "178411": {
+    "nameEn": "Missouri University of Science and Technology",
+    "nameZh": "密蘇里科技大學",
+    "wikidataId": "Q4380853"
+  },
+  "178420": {
+    "nameEn": "University of Missouri-St Louis",
+    "nameZh": "密蘇里大學聖路易校區",
+    "wikidataId": "Q625103"
+  },
+  "178615": {
+    "nameEn": "Truman State University",
+    "nameZh": "杜鲁门州立大学",
+    "wikidataId": "Q7847734"
+  },
+  "179043": {
+    "nameEn": "Rockhurst University",
+    "nameZh": "罗克赫斯特大学",
+    "wikidataId": "Q5594651"
+  },
+  "179159": {
+    "nameEn": "Saint Louis University",
+    "nameZh": "圣路易斯大学",
+    "wikidataId": "Q734774"
+  },
+  "179548": {
+    "nameEn": "Stephens College",
+    "nameZh": "史蒂芬斯學院",
+    "wikidataId": "Q12070051"
+  },
+  "179867": {
+    "nameEn": "Washington University in St Louis",
+    "nameZh": "圣路易斯华盛顿大学"
+  },
+  "179894": {
+    "nameEn": "Webster University",
+    "nameZh": "韦伯斯特大学",
+    "wikidataId": "Q1465303"
+  },
+  "180416": {
+    "nameEn": "Montana Technological University",
+    "nameZh": "蒙大拿技術學院",
+    "wikidataId": "Q6904341"
+  },
+  "180461": {
+    "nameEn": "Montana State University",
+    "nameZh": "蒙大拿州立大學",
+    "wikidataId": "Q1861687"
+  },
+  "180489": {
+    "nameEn": "The University of Montana",
+    "nameZh": "蒙大拿大學",
+    "wikidataId": "Q2302336"
+  },
+  "180814": {
+    "nameEn": "Bellevue University",
+    "nameZh": "贝尔维尤大学",
+    "wikidataId": "Q4883967"
+  },
+  "181002": {
+    "nameEn": "Creighton University",
+    "nameZh": "克雷顿大学",
+    "wikidataId": "Q770544"
+  },
+  "181394": {
+    "nameEn": "University of Nebraska at Omaha",
+    "nameZh": "內布拉斯加奧馬哈大學",
+    "wikidataId": "Q2495890"
+  },
+  "181428": {
+    "nameEn": "University of Nebraska Medical Center",
+    "nameZh": "內布拉斯加大學醫葯学院",
+    "wikidataId": "Q7895888"
+  },
+  "181464": {
+    "nameEn": "University of Nebraska-Lincoln",
+    "nameZh": "内布拉斯加大学林肯分校",
+    "wikidataId": "Q1353679"
+  },
+  "181604": {
+    "nameEn": "College of Saint Mary",
+    "nameZh": "聖瑪莉學院",
+    "wikidataId": "Q5146822"
+  },
+  "182005": {
+    "nameEn": "College of Southern Nevada",
+    "nameZh": "南内华达学院",
+    "wikidataId": "Q5146840"
+  },
+  "182281": {
+    "nameEn": "University of Nevada-Las Vegas",
+    "nameZh": "内华达大学拉斯维加斯分校",
+    "wikidataId": "Q2302311"
+  },
+  "182290": {
+    "nameEn": "University of Nevada-Reno",
+    "nameZh": "内华达大学雷诺分校",
+    "wikidataId": "Q1185955"
+  },
+  "182670": {
+    "nameEn": "Dartmouth College",
+    "nameZh": "达特茅斯学院"
+  },
+  "183026": {
+    "nameEn": "Southern New Hampshire University",
+    "nameZh": "南新罕布什尔大学",
+    "wikidataId": "Q3445256"
+  },
+  "183044": {
+    "nameEn": "University of New Hampshire-Main Campus",
+    "nameZh": "新罕布什尔大学",
+    "wikidataId": "Q49207"
+  },
+  "183239": {
+    "nameEn": "Saint Anselm College",
+    "nameZh": "聖安瑟倫學院",
+    "wikidataId": "Q3463654"
+  },
+  "184348": {
+    "nameEn": "Drew University",
+    "nameZh": "德鲁大学",
+    "wikidataId": "Q1795487"
+  },
+  "184782": {
+    "nameEn": "Rowan University",
+    "nameZh": "羅文大學",
+    "wikidataId": "Q1799872"
+  },
+  "185262": {
+    "nameEn": "Kean University",
+    "nameZh": "肯恩大學",
+    "wikidataId": "Q6382148"
+  },
+  "185572": {
+    "nameEn": "Monmouth University",
+    "nameZh": "蒙莫斯大学",
+    "wikidataId": "Q922647"
+  },
+  "185590": {
+    "nameEn": "Montclair State University",
+    "nameZh": "蒙特克莱尔州立大学",
+    "wikidataId": "Q5018694"
+  },
+  "185828": {
+    "nameEn": "New Jersey Institute of Technology",
+    "nameZh": "新澤西理工學院",
+    "wikidataId": "Q3272013"
+  },
+  "186131": {
+    "nameEn": "Princeton University",
+    "nameZh": "普林斯顿大学"
+  },
+  "186283": {
+    "nameEn": "Rider University",
+    "nameZh": "莱德大学",
+    "wikidataId": "Q3551664"
+  },
+  "186371": {
+    "nameEn": "Rutgers University-Camden",
+    "nameZh": "罗格斯大学肯顿分校",
+    "wikidataId": "Q7382823"
+  },
+  "186399": {
+    "nameEn": "Rutgers University-Newark",
+    "nameZh": "罗格斯大学纽瓦克分校",
+    "wikidataId": "Q7382780"
+  },
+  "186584": {
+    "nameEn": "Seton Hall University",
+    "nameZh": "薛顿贺尔大学",
+    "wikidataId": "Q585828"
+  },
+  "186867": {
+    "nameEn": "Stevens Institute of Technology",
+    "nameZh": "斯蒂文斯理工学院",
+    "wikidataId": "Q657222"
+  },
+  "186876": {
+    "nameEn": "Stockton University",
+    "nameZh": "斯托克頓大學",
+    "wikidataId": "Q7329259"
+  },
+  "187134": {
+    "nameEn": "The College of New Jersey",
+    "nameZh": "新泽西大学",
+    "wikidataId": "Q7726772"
+  },
+  "187444": {
+    "nameEn": "William Paterson University of New Jersey",
+    "nameZh": "威廉帕特森大学",
+    "wikidataId": "Q3444527"
+  },
+  "187648": {
+    "nameEn": "Eastern New Mexico University-Main Campus",
+    "nameZh": "東新墨西哥大學",
+    "wikidataId": "Q10854154"
+  },
+  "187897": {
+    "nameEn": "New Mexico Highlands University",
+    "nameZh": "新墨西哥高地大学",
+    "wikidataId": "Q7010189"
+  },
+  "187967": {
+    "nameEn": "New Mexico Institute of Mining and Technology",
+    "nameZh": "新墨西哥矿业及科技学院",
+    "wikidataId": "Q1052208"
+  },
+  "187985": {
+    "nameEn": "University of New Mexico-Main Campus",
+    "nameZh": "新墨西哥大学",
+    "wikidataId": "Q1190812"
+  },
+  "188030": {
+    "nameEn": "New Mexico State University-Main Campus",
+    "nameZh": "新墨西哥州立大学",
+    "wikidataId": "Q1353248"
+  },
+  "188429": {
+    "nameEn": "Adelphi University",
+    "nameZh": "阿德菲大学",
+    "wikidataId": "Q4682076"
+  },
+  "188641": {
+    "nameEn": "Alfred University",
+    "nameZh": "阿尔弗雷德大学",
+    "wikidataId": "Q3446091"
+  },
+  "188854": {
+    "nameEn": "American Musical and Dramatic Academy",
+    "nameZh": "美国音乐戏剧学院",
+    "wikidataId": "Q4744555"
+  },
+  "189088": {
+    "nameEn": "Bard College",
+    "nameZh": "巴德学院",
+    "wikidataId": "Q49109"
+  },
+  "189097": {
+    "nameEn": "Barnard College",
+    "nameZh": "巴纳德学院",
+    "wikidataId": "Q167733"
+  },
+  "190044": {
+    "nameEn": "Clarkson University",
+    "nameZh": "克拉克森大學",
+    "wikidataId": "Q931865"
+  },
+  "190099": {
+    "nameEn": "Colgate University",
+    "nameZh": "柯盖德大学",
+    "wikidataId": "Q1191335"
+  },
+  "190150": {
+    "nameEn": "Columbia University in the City of New York",
+    "nameZh": "哥伦比亚大学"
+  },
+  "190372": {
+    "nameEn": "The Cooper Union for the Advancement of Science and Art",
+    "nameZh": "库伯联盟学院",
+    "wikidataId": "Q130981"
+  },
+  "190415": {
+    "nameEn": "Cornell University",
+    "nameZh": "康奈尔大学"
+  },
+  "190503": {
+    "nameEn": "Culinary Institute of America",
+    "nameZh": "美國烹飪學院",
+    "wikidataId": "Q1143412"
+  },
+  "190512": {
+    "nameEn": "CUNY Bernard M Baruch College",
+    "nameZh": "紐約市立大學柏魯克分校",
+    "wikidataId": "Q809633"
+  },
+  "190549": {
+    "nameEn": "CUNY Brooklyn College",
+    "nameZh": "布鲁克林学院",
+    "wikidataId": "Q371625"
+  },
+  "190558": {
+    "nameEn": "College of Staten Island CUNY",
+    "nameZh": "史泰登岛学院",
+    "wikidataId": "Q5146845"
+  },
+  "190567": {
+    "nameEn": "CUNY City College",
+    "nameZh": "纽约市立学院",
+    "wikidataId": "Q1093910"
+  },
+  "190576": {
+    "nameEn": "CUNY Graduate School and University Center",
+    "nameZh": "纽约城市大学研究生中心",
+    "wikidataId": "Q1024543"
+  },
+  "190594": {
+    "nameEn": "CUNY Hunter College",
+    "nameZh": "亨特学院",
+    "wikidataId": "Q1446181"
+  },
+  "190600": {
+    "nameEn": "CUNY John Jay College of Criminal Justice",
+    "nameZh": "约翰杰刑事法学院",
+    "wikidataId": "Q1700617"
+  },
+  "190637": {
+    "nameEn": "CUNY Lehman College",
+    "nameZh": "利曼學院",
+    "wikidataId": "Q1128593"
+  },
+  "190664": {
+    "nameEn": "CUNY Queens College",
+    "nameZh": "皇后學院",
+    "wikidataId": "Q1760438"
+  },
+  "190716": {
+    "nameEn": "D'Youville  University",
+    "nameZh": "德尤維爾學院",
+    "wikidataId": "Q5203187"
+  },
+  "191126": {
+    "nameEn": "Fashion Institute of Technology",
+    "nameZh": "时尚科技学院",
+    "wikidataId": "Q844999"
+  },
+  "191241": {
+    "nameEn": "Fordham University",
+    "nameZh": "福坦莫大学",
+    "wikidataId": "Q130965"
+  },
+  "191515": {
+    "nameEn": "Hamilton College",
+    "nameZh": "汉密尔顿学院",
+    "wikidataId": "Q3113011"
+  },
+  "191533": {
+    "nameEn": "Hartwick College",
+    "nameZh": "哈特維克學院",
+    "wikidataId": "Q2653975"
+  },
+  "191597": {
+    "nameEn": "Helene Fuld College of Nursing",
+    "nameZh": "海琳·福尔德护理学院",
+    "wikidataId": "Q39058354"
+  },
+  "191630": {
+    "nameEn": "Hobart William Smith Colleges",
+    "nameZh": "赫伯特和威廉史密斯学院",
+    "wikidataId": "Q4119316"
+  },
+  "191649": {
+    "nameEn": "Hofstra University",
+    "nameZh": "霍夫斯特拉大学",
+    "wikidataId": "Q1623314"
+  },
+  "191676": {
+    "nameEn": "Houghton University",
+    "nameZh": "霍頓大學",
+    "wikidataId": "Q4500472"
+  },
+  "191968": {
+    "nameEn": "Ithaca College",
+    "nameZh": "伊萨卡学院",
+    "wikidataId": "Q3540690"
+  },
+  "192040": {
+    "nameEn": "Jewish Theological Seminary of America",
+    "nameZh": "美洲犹太教神学院",
+    "wikidataId": "Q1688743"
+  },
+  "192110": {
+    "nameEn": "The Juilliard School",
+    "nameZh": "朱利亚德学院",
+    "wikidataId": "Q503246"
+  },
+  "192323": {
+    "nameEn": "Le Moyne College",
+    "nameZh": "萊莫恩學院",
+    "wikidataId": "Q5591138"
+  },
+  "192703": {
+    "nameEn": "Manhattan University",
+    "nameZh": "曼哈顿学院",
+    "wikidataId": "Q2749572"
+  },
+  "192712": {
+    "nameEn": "Manhattan School of Music",
+    "nameZh": "曼哈顿音乐学院",
+    "wikidataId": "Q1702106"
+  },
+  "192749": {
+    "nameEn": "Manhattanville University",
+    "nameZh": "曼哈顿维尔學院",
+    "wikidataId": "Q14706889"
+  },
+  "192819": {
+    "nameEn": "Marist University",
+    "nameZh": "圣母学院",
+    "wikidataId": "Q6765664"
+  },
+  "192864": {
+    "nameEn": "Marymount Manhattan College",
+    "nameZh": "玛丽山曼哈顿学院",
+    "wikidataId": "Q3296302"
+  },
+  "193016": {
+    "nameEn": "Mercy University",
+    "nameZh": "慈悲大学",
+    "wikidataId": "Q16951582"
+  },
+  "193292": {
+    "nameEn": "Molloy University",
+    "nameZh": "莫洛伊學院",
+    "wikidataId": "Q6896481"
+  },
+  "193405": {
+    "nameEn": "Icahn School of Medicine at Mount Sinai",
+    "nameZh": "西奈山醫學院",
+    "wikidataId": "Q1950740"
+  },
+  "193584": {
+    "nameEn": "Nazareth University",
+    "nameZh": "拿撒勒大学",
+    "wikidataId": "Q6983313"
+  },
+  "193654": {
+    "nameEn": "The New School",
+    "nameZh": "新学院",
+    "wikidataId": "Q599316"
+  },
+  "193900": {
+    "nameEn": "New York University",
+    "nameZh": "纽约大学"
+  },
+  "193973": {
+    "nameEn": "Niagara University",
+    "nameZh": "尼亚加拉大学",
+    "wikidataId": "Q3551657"
+  },
+  "194091": {
+    "nameEn": "New York Institute of Technology",
+    "nameZh": "纽约科技学院",
+    "wikidataId": "Q1709596"
+  },
+  "194310": {
+    "nameEn": "Pace University",
+    "nameZh": "佩斯大学",
+    "wikidataId": "Q556098"
+  },
+  "194578": {
+    "nameEn": "Pratt Institute-Main",
+    "nameZh": "普瑞特艺术学院",
+    "wikidataId": "Q1204714"
+  },
+  "194824": {
+    "nameEn": "Rensselaer Polytechnic Institute",
+    "nameZh": "伦斯勒理工学院",
+    "wikidataId": "Q49211"
+  },
+  "195003": {
+    "nameEn": "Rochester Institute of Technology",
+    "nameZh": "罗切斯特理工学院",
+    "wikidataId": "Q2140778"
+  },
+  "195030": {
+    "nameEn": "University of Rochester",
+    "nameZh": "罗切斯特大学"
+  },
+  "195049": {
+    "nameEn": "The Rockefeller University",
+    "nameZh": "洛克菲勒大学",
+    "wikidataId": "Q270272"
+  },
+  "195164": {
+    "nameEn": "St Bonaventure University",
+    "nameZh": "圣文德大学",
+    "wikidataId": "Q93662"
+  },
+  "195216": {
+    "nameEn": "St Lawrence University",
+    "nameZh": "圣劳伦斯大学",
+    "wikidataId": "Q1411093"
+  },
+  "195304": {
+    "nameEn": "Sarah Lawrence College",
+    "nameZh": "莎拉劳伦斯学院",
+    "wikidataId": "Q1051840"
+  },
+  "195526": {
+    "nameEn": "Skidmore College",
+    "nameZh": "斯基德莫尔学院",
+    "wikidataId": "Q7535073"
+  },
+  "196024": {
+    "nameEn": "SUNY College of Technology at Delhi",
+    "nameZh": "纽约州立大学德里学院",
+    "wikidataId": "Q7603622"
+  },
+  "196033": {
+    "nameEn": "SUNY College of Agriculture and Technology at Cobleskill",
+    "nameZh": "纽约州立大学科博斯吉尔学院",
+    "wikidataId": "Q7603621"
+  },
+  "196042": {
+    "nameEn": "Farmingdale State College",
+    "nameZh": "纽约州立大学法名戴尔学院",
+    "wikidataId": "Q5435862"
+  },
+  "196060": {
+    "nameEn": "University at Albany",
+    "nameZh": "纽约州立大学奥尔巴尼分校",
+    "wikidataId": "Q1780816"
+  },
+  "196079": {
+    "nameEn": "Binghamton University",
+    "nameZh": "宾汉顿大学",
+    "wikidataId": "Q863813"
+  },
+  "196088": {
+    "nameEn": "University at Buffalo",
+    "nameZh": "布法罗大学",
+    "wikidataId": "Q681025"
+  },
+  "196097": {
+    "nameEn": "Stony Brook University",
+    "nameZh": "石溪大学",
+    "wikidataId": "Q969850"
+  },
+  "196103": {
+    "nameEn": "SUNY College of Environmental Science and Forestry",
+    "nameZh": "纽约州立大学环境与森林学院",
+    "wikidataId": "Q7603610"
+  },
+  "196149": {
+    "nameEn": "State University of New York at Cortland",
+    "nameZh": "纽约州立大学哥特兰学院",
+    "wikidataId": "Q7603623"
+  },
+  "196158": {
+    "nameEn": "SUNY at Fredonia",
+    "nameZh": "纽约州立大学弗里多尼亚分校",
+    "wikidataId": "Q6487738"
+  },
+  "196167": {
+    "nameEn": "SUNY College at Geneseo",
+    "nameZh": "纽约州立大学几内索学院",
+    "wikidataId": "Q6149540"
+  },
+  "196185": {
+    "nameEn": "SUNY Oneonta",
+    "nameZh": "纽约州立大学奥内斯塔学院",
+    "wikidataId": "Q4146980"
+  },
+  "196194": {
+    "nameEn": "State University of New York at Oswego",
+    "nameZh": "纽约州立大学奥斯威戈学院",
+    "wikidataId": "Q7603627"
+  },
+  "196200": {
+    "nameEn": "SUNY College at Potsdam",
+    "nameZh": "纽约州立大学普兹丹学院",
+    "wikidataId": "Q7603628"
+  },
+  "196219": {
+    "nameEn": "SUNY at Purchase College",
+    "nameZh": "纽约州立大学帕切斯学院",
+    "wikidataId": "Q4359408"
+  },
+  "196237": {
+    "nameEn": "SUNY Old Westbury",
+    "nameZh": "纽约州立大学旧韦斯特布里学院",
+    "wikidataId": "Q7603624"
+  },
+  "196264": {
+    "nameEn": "Empire State University",
+    "nameZh": "纽约州立大学帝国州学院",
+    "wikidataId": "Q5374138"
+  },
+  "196413": {
+    "nameEn": "Syracuse University",
+    "nameZh": "雪城大学",
+    "wikidataId": "Q617433"
+  },
+  "196866": {
+    "nameEn": "Union College",
+    "nameZh": "联合学院",
+    "wikidataId": "Q1567748"
+  },
+  "197027": {
+    "nameEn": "United States Merchant Marine Academy",
+    "nameZh": "美国商船学院",
+    "wikidataId": "Q1806541"
+  },
+  "197036": {
+    "nameEn": "United States Military Academy",
+    "nameZh": "西点军校",
+    "wikidataId": "Q9219"
+  },
+  "197133": {
+    "nameEn": "Vassar College",
+    "nameZh": "瓦瑟学院",
+    "wikidataId": "Q2093794"
+  },
+  "197221": {
+    "nameEn": "Webb Institute",
+    "nameZh": "韋伯學院",
+    "wikidataId": "Q7978660"
+  },
+  "197708": {
+    "nameEn": "Yeshiva University",
+    "nameZh": "叶史瓦大学"
+  },
+  "197869": {
+    "nameEn": "Appalachian State University",
+    "nameZh": "阿帕拉契大學",
+    "wikidataId": "Q620640"
+  },
+  "198136": {
+    "nameEn": "Campbell University",
+    "nameZh": "坎貝爾大學",
+    "wikidataId": "Q904219"
+  },
+  "198215": {
+    "nameEn": "Catawba College",
+    "nameZh": "卡托巴學院",
+    "wikidataId": "Q5051596"
+  },
+  "198385": {
+    "nameEn": "Davidson College",
+    "nameZh": "戴维森学院",
+    "wikidataId": "Q2902978"
+  },
+  "198419": {
+    "nameEn": "Duke University",
+    "nameZh": "杜克大学"
+  },
+  "198464": {
+    "nameEn": "East Carolina University",
+    "nameZh": "東卡羅來納大學",
+    "wikidataId": "Q1277776"
+  },
+  "198507": {
+    "nameEn": "Elizabeth City State University",
+    "nameZh": "伊莉莎白城市州立大學",
+    "wikidataId": "Q5362587"
+  },
+  "198516": {
+    "nameEn": "Elon University",
+    "nameZh": "依隆大學",
+    "wikidataId": "Q4568893"
+  },
+  "198561": {
+    "nameEn": "Gardner-Webb University",
+    "nameZh": "加德納-韋伯大學",
+    "wikidataId": "Q3551409"
+  },
+  "198613": {
+    "nameEn": "Guilford College",
+    "nameZh": "吉尔佛大学",
+    "wikidataId": "Q5615915"
+  },
+  "198695": {
+    "nameEn": "High Point University",
+    "nameZh": "高點大學",
+    "wikidataId": "Q5756235"
+  },
+  "198835": {
+    "nameEn": "Lenoir-Rhyne University",
+    "nameZh": "勒努瓦–萊恩大學",
+    "wikidataId": "Q6523054"
+  },
+  "199102": {
+    "nameEn": "North Carolina A & T State University",
+    "nameZh": "北卡农业和技术大学",
+    "wikidataId": "Q1476484"
+  },
+  "199111": {
+    "nameEn": "University of North Carolina Asheville",
+    "nameZh": "北卡羅來納大學艾西維爾分校",
+    "wikidataId": "Q7895940"
+  },
+  "199120": {
+    "nameEn": "University of North Carolina at Chapel Hill",
+    "nameZh": "北卡罗来纳大学教堂山分校"
+  },
+  "199139": {
+    "nameEn": "University of North Carolina at Charlotte",
+    "nameZh": "北卡羅來納大學夏洛特分校",
+    "wikidataId": "Q1783178"
+  },
+  "199148": {
+    "nameEn": "University of North Carolina at Greensboro",
+    "nameZh": "北卡罗来纳大學Greensboro",
+    "wikidataId": "Q1321380"
+  },
+  "199157": {
+    "nameEn": "North Carolina Central University",
+    "nameZh": "北卡罗来纳州中央區大学",
+    "wikidataId": "Q1518804"
+  },
+  "199184": {
+    "nameEn": "University of North Carolina School of the Arts",
+    "nameZh": "北卡罗来纳州艺术学院",
+    "wikidataId": "Q7895938"
+  },
+  "199193": {
+    "nameEn": "North Carolina State University at Raleigh",
+    "nameZh": "北卡罗来纳州立大学",
+    "wikidataId": "Q1132346"
+  },
+  "199218": {
+    "nameEn": "University of North Carolina Wilmington",
+    "nameZh": "北卡羅來納大學威明頓分校",
+    "wikidataId": "Q2092214"
+  },
+  "199412": {
+    "nameEn": "Queens University of Charlotte",
+    "nameZh": "夏洛特皇后大學",
+    "wikidataId": "Q7270829"
+  },
+  "199607": {
+    "nameEn": "Salem College",
+    "nameZh": "賽勒姆學院",
+    "wikidataId": "Q7404072"
+  },
+  "199847": {
+    "nameEn": "Wake Forest University",
+    "nameZh": "威克森林大学",
+    "wikidataId": "Q392667"
+  },
+  "199865": {
+    "nameEn": "Warren Wilson College",
+    "nameZh": "沃伦威尔逊学院",
+    "wikidataId": "Q7970595"
+  },
+  "199999": {
+    "nameEn": "Winston-Salem State University",
+    "nameZh": "溫斯頓-賽倫州立大學",
+    "wikidataId": "Q8026034"
+  },
+  "200004": {
+    "nameEn": "Western Carolina University",
+    "nameZh": "西卡羅來納大學",
+    "wikidataId": "Q1050078"
+  },
+  "200022": {
+    "nameEn": "Bismarck State College",
+    "nameZh": "俾斯麦州立学院",
+    "wikidataId": "Q4918312"
+  },
+  "200280": {
+    "nameEn": "University of North Dakota",
+    "nameZh": "北達科他大學",
+    "wikidataId": "Q968559"
+  },
+  "200332": {
+    "nameEn": "North Dakota State University-Main Campus",
+    "nameZh": "北達科塔州立大學",
+    "wikidataId": "Q2000624"
+  },
+  "200484": {
+    "nameEn": "Trinity Bible College and Graduate School",
+    "nameZh": "三一聖經學院",
+    "wikidataId": "Q7842593"
+  },
+  "200572": {
+    "nameEn": "Valley City State University",
+    "nameZh": "谷市州立大学",
+    "wikidataId": "Q7912012"
+  },
+  "201061": {
+    "nameEn": "Art Academy of Cincinnati",
+    "nameZh": "辛辛那提艺术学院",
+    "wikidataId": "Q4796670"
+  },
+  "201195": {
+    "nameEn": "Baldwin Wallace University",
+    "nameZh": "鲍德温-华莱士学院",
+    "wikidataId": "Q1805202"
+  },
+  "201371": {
+    "nameEn": "Bluffton University",
+    "nameZh": "布拉夫顿大学",
+    "wikidataId": "Q886141"
+  },
+  "201441": {
+    "nameEn": "Bowling Green State University-Main Campus",
+    "nameZh": "鲍林格林州立大学",
+    "wikidataId": "Q895457"
+  },
+  "201548": {
+    "nameEn": "Capital University",
+    "nameZh": "首都大学",
+    "wikidataId": "Q5035685"
+  },
+  "201645": {
+    "nameEn": "Case Western Reserve University",
+    "nameZh": "凯斯西储大学"
+  },
+  "201885": {
+    "nameEn": "University of Cincinnati-Main Campus",
+    "nameZh": "辛辛纳提大学",
+    "wikidataId": "Q153265"
+  },
+  "202046": {
+    "nameEn": "Cleveland Institute of Art",
+    "nameZh": "克利夫兰艺术学院",
+    "wikidataId": "Q4166619"
+  },
+  "202073": {
+    "nameEn": "Cleveland Institute of Music",
+    "nameZh": "克利夫兰音乐学院",
+    "wikidataId": "Q5132172"
+  },
+  "202134": {
+    "nameEn": "Cleveland State University",
+    "nameZh": "克里夫兰州立大学",
+    "wikidataId": "Q1100801"
+  },
+  "202170": {
+    "nameEn": "Columbus College of Art & Design",
+    "nameZh": "哥倫布藝術與設計學院",
+    "wikidataId": "Q5150026"
+  },
+  "202222": {
+    "nameEn": "Columbus State Community College",
+    "nameZh": "哥伦布州立社区大学",
+    "wikidataId": "Q5150126"
+  },
+  "202480": {
+    "nameEn": "University of Dayton",
+    "nameZh": "戴顿大学",
+    "wikidataId": "Q2092392"
+  },
+  "202523": {
+    "nameEn": "Denison University",
+    "nameZh": "丹尼森大学",
+    "wikidataId": "Q4493503"
+  },
+  "202806": {
+    "nameEn": "Franklin University",
+    "nameZh": "富兰克林大学",
+    "wikidataId": "Q4570194"
+  },
+  "203368": {
+    "nameEn": "John Carroll University",
+    "nameZh": "約翰卡羅爾大學",
+    "wikidataId": "Q1666981"
+  },
+  "203535": {
+    "nameEn": "Kenyon College",
+    "nameZh": "凯尼恩学院",
+    "wikidataId": "Q1797768"
+  },
+  "203845": {
+    "nameEn": "Marietta College",
+    "nameZh": "马里塔学院",
+    "wikidataId": "Q6763222"
+  },
+  "204024": {
+    "nameEn": "Miami University-Oxford",
+    "nameZh": "迈阿密大学",
+    "wikidataId": "Q590643"
+  },
+  "204200": {
+    "nameEn": "Mount St. Joseph University",
+    "nameZh": "聖約瑟夫山大學",
+    "wikidataId": "Q5146779"
+  },
+  "204501": {
+    "nameEn": "Oberlin College",
+    "nameZh": "奥伯林学院",
+    "wikidataId": "Q616591"
+  },
+  "204635": {
+    "nameEn": "Ohio Northern University",
+    "nameZh": "北俄亥俄州大學",
+    "wikidataId": "Q1683585"
+  },
+  "204796": {
+    "nameEn": "The Ohio State University-Main Campus",
+    "nameZh": "俄亥俄州立大学"
+  },
+  "204857": {
+    "nameEn": "Ohio University-Main Campus",
+    "nameZh": "俄亥俄大学",
+    "wikidataId": "Q1075339"
+  },
+  "204909": {
+    "nameEn": "Ohio Wesleyan University",
+    "nameZh": "俄亥俄卫斯理大学",
+    "wikidataId": "Q194266"
+  },
+  "205957": {
+    "nameEn": "Franciscan University of Steubenville",
+    "nameZh": "斯丢本维尔方济各会大学",
+    "wikidataId": "Q5483039"
+  },
+  "206084": {
+    "nameEn": "University of Toledo",
+    "nameZh": "托莱多大学",
+    "wikidataId": "Q2302319"
+  },
+  "206525": {
+    "nameEn": "Wittenberg University",
+    "nameZh": "威顿堡大学",
+    "wikidataId": "Q8028571"
+  },
+  "206589": {
+    "nameEn": "The College of Wooster",
+    "nameZh": "伍斯特学院",
+    "wikidataId": "Q1109093"
+  },
+  "206604": {
+    "nameEn": "Wright State University-Main Campus",
+    "nameZh": "莱特州立大学",
+    "wikidataId": "Q2002085"
+  },
+  "206622": {
+    "nameEn": "Xavier University",
+    "nameZh": "澤維爾大學",
+    "wikidataId": "Q1849843"
+  },
+  "207388": {
+    "nameEn": "Oklahoma State University-Main Campus",
+    "nameZh": "奧克拉荷馬州立大學",
+    "wikidataId": "Q749718"
+  },
+  "207403": {
+    "nameEn": "Oklahoma Baptist University",
+    "nameZh": "奥克拉荷玛浸会大学",
+    "wikidataId": "Q367774"
+  },
+  "207458": {
+    "nameEn": "Oklahoma City University",
+    "nameZh": "俄克拉荷马城市大学",
+    "wikidataId": "Q3443498"
+  },
+  "207500": {
+    "nameEn": "University of Oklahoma-Norman Campus",
+    "nameZh": "俄克拉何马大学",
+    "wikidataId": "Q640652"
+  },
+  "207564": {
+    "nameEn": "Oklahoma State University Institute of Technology",
+    "nameZh": "俄克拉荷馬州立大學理工學院",
+    "wikidataId": "Q7082389"
+  },
+  "207582": {
+    "nameEn": "Oral Roberts University",
+    "nameZh": "奥罗·罗伯特大学",
+    "wikidataId": "Q3121493"
+  },
+  "207722": {
+    "nameEn": "University of Science and Arts of Oklahoma",
+    "nameZh": "俄克拉荷马文理科大学",
+    "wikidataId": "Q7896279"
+  },
+  "207971": {
+    "nameEn": "University of Tulsa",
+    "nameZh": "塔尔萨大學",
+    "wikidataId": "Q1848657"
+  },
+  "208822": {
+    "nameEn": "George Fox University",
+    "nameZh": "喬治福克斯大學",
+    "wikidataId": "Q5539406"
+  },
+  "209056": {
+    "nameEn": "Lewis & Clark College",
+    "nameZh": "刘易斯-克拉克学院",
+    "wikidataId": "Q4227955"
+  },
+  "209065": {
+    "nameEn": "Linfield University",
+    "nameZh": "林菲爾德大學",
+    "wikidataId": "Q6553672"
+  },
+  "209250": {
+    "nameEn": "Mt Hood Community College",
+    "nameZh": "胡德山社區學院",
+    "wikidataId": "Q6930281"
+  },
+  "209490": {
+    "nameEn": "Oregon Health & Science University",
+    "nameZh": "俄勒冈健康与科学大学",
+    "wikidataId": "Q282097"
+  },
+  "209506": {
+    "nameEn": "Oregon Institute of Technology",
+    "nameZh": "俄勒岡理工學院",
+    "wikidataId": "Q427553"
+  },
+  "209542": {
+    "nameEn": "Oregon State University",
+    "nameZh": "俄勒冈州立大学",
+    "wikidataId": "Q861888"
+  },
+  "209551": {
+    "nameEn": "University of Oregon",
+    "nameZh": "俄勒岡大學",
+    "wikidataId": "Q766145"
+  },
+  "209612": {
+    "nameEn": "Pacific University",
+    "nameZh": "帕西菲克大學",
+    "wikidataId": "Q5929270"
+  },
+  "209807": {
+    "nameEn": "Portland State University",
+    "nameZh": "波特蘭州立大學",
+    "wikidataId": "Q1771717"
+  },
+  "209825": {
+    "nameEn": "University of Portland",
+    "nameZh": "波特兰大学",
+    "wikidataId": "Q513658"
+  },
+  "209922": {
+    "nameEn": "Reed College",
+    "nameZh": "里德学院",
+    "wikidataId": "Q1140775"
+  },
+  "210401": {
+    "nameEn": "Willamette University",
+    "nameZh": "威拉米特大学",
+    "wikidataId": "Q930291"
+  },
+  "210429": {
+    "nameEn": "Western Oregon University",
+    "nameZh": "西奥勒冈大学",
+    "wikidataId": "Q1629641"
+  },
+  "210571": {
+    "nameEn": "Albright College",
+    "nameZh": "奥尔布赖特学院",
+    "wikidataId": "Q4564494"
+  },
+  "210669": {
+    "nameEn": "Allegheny College",
+    "nameZh": "阿勒格尼学院",
+    "wikidataId": "Q4062566"
+  },
+  "211273": {
+    "nameEn": "Bryn Mawr College",
+    "nameZh": "布林莫爾學院",
+    "wikidataId": "Q995265"
+  },
+  "211291": {
+    "nameEn": "Bucknell University",
+    "nameZh": "巴克奈尔大学",
+    "wikidataId": "Q3444679"
+  },
+  "211440": {
+    "nameEn": "Carnegie Mellon University",
+    "nameZh": "卡内基梅隆大学"
+  },
+  "211556": {
+    "nameEn": "Chatham University",
+    "nameZh": "查塔姆学院",
+    "wikidataId": "Q5087708"
+  },
+  "211583": {
+    "nameEn": "Chestnut Hill College",
+    "nameZh": "栗山学院",
+    "wikidataId": "Q2962876"
+  },
+  "211893": {
+    "nameEn": "Curtis Institute of Music",
+    "nameZh": "柯蒂斯音樂學院",
+    "wikidataId": "Q60450"
+  },
+  "212009": {
+    "nameEn": "Dickinson College",
+    "nameZh": "迪金森学院",
+    "wikidataId": "Q1210045"
+  },
+  "212054": {
+    "nameEn": "Drexel University",
+    "nameZh": "德雷克塞尔大学",
+    "wikidataId": "Q603034"
+  },
+  "212106": {
+    "nameEn": "Duquesne University",
+    "nameZh": "迪尤肯大学",
+    "wikidataId": "Q74343"
+  },
+  "212197": {
+    "nameEn": "Elizabethtown College",
+    "nameZh": "伊麗莎白鎮學院",
+    "wikidataId": "Q5363873"
+  },
+  "212577": {
+    "nameEn": "Franklin and Marshall College",
+    "nameZh": "富兰克林·马歇尔学院",
+    "wikidataId": "Q664881"
+  },
+  "212601": {
+    "nameEn": "Gannon University",
+    "nameZh": "甘農大學",
+    "wikidataId": "Q5521430"
+  },
+  "212674": {
+    "nameEn": "Gettysburg College",
+    "nameZh": "葛底斯堡学院",
+    "wikidataId": "Q1520129"
+  },
+  "212911": {
+    "nameEn": "Haverford College",
+    "nameZh": "哈弗福德學院",
+    "wikidataId": "Q579611"
+  },
+  "213020": {
+    "nameEn": "Indiana University of Pennsylvania-Main Campus",
+    "nameZh": "賓州印第安那大學",
+    "wikidataId": "Q1661325"
+  },
+  "213251": {
+    "nameEn": "Juniata College",
+    "nameZh": "朱尼亚塔学院",
+    "wikidataId": "Q6313025"
+  },
+  "213367": {
+    "nameEn": "La Salle University",
+    "nameZh": "拉塞尔大学",
+    "wikidataId": "Q3106542"
+  },
+  "213385": {
+    "nameEn": "Lafayette College",
+    "nameZh": "拉法叶学院",
+    "wikidataId": "Q1592074"
+  },
+  "213543": {
+    "nameEn": "Lehigh University",
+    "nameZh": "理海大学",
+    "wikidataId": "Q622137"
+  },
+  "213668": {
+    "nameEn": "Lycoming College",
+    "nameZh": "萊康明大學",
+    "wikidataId": "Q6707331"
+  },
+  "213826": {
+    "nameEn": "Marywood University",
+    "nameZh": "玛丽伍德大学",
+    "wikidataId": "Q6781819"
+  },
+  "213996": {
+    "nameEn": "Messiah University",
+    "nameZh": "彌賽亞大學",
+    "wikidataId": "Q3307047"
+  },
+  "214148": {
+    "nameEn": "Moore College of Art and Design",
+    "nameZh": "摩尔艺术与设计学院",
+    "wikidataId": "Q3323609"
+  },
+  "214157": {
+    "nameEn": "Moravian University",
+    "nameZh": "摩拉维亚学院",
+    "wikidataId": "Q4571902"
+  },
+  "214175": {
+    "nameEn": "Muhlenberg College",
+    "nameZh": "穆伦堡学院",
+    "wikidataId": "Q1951942"
+  },
+  "214777": {
+    "nameEn": "Pennsylvania State University-Main Campus",
+    "nameZh": "宾夕法尼亚州立大学"
+  },
+  "215062": {
+    "nameEn": "University of Pennsylvania",
+    "nameZh": "宾夕法尼亚大学"
+  },
+  "215293": {
+    "nameEn": "University of Pittsburgh-Pittsburgh Campus",
+    "nameZh": "匹兹堡大学",
+    "wikidataId": "Q235034"
+  },
+  "215798": {
+    "nameEn": "Saint Vincent College",
+    "nameZh": "聖文森大學",
+    "wikidataId": "Q3444141"
+  },
+  "215929": {
+    "nameEn": "University of Scranton",
+    "nameZh": "斯克蘭頓大學",
+    "wikidataId": "Q2495907"
+  },
+  "216038": {
+    "nameEn": "Slippery Rock University of Pennsylvania",
+    "nameZh": "宾夕法尼亚州滑石大学",
+    "wikidataId": "Q1799642"
+  },
+  "216287": {
+    "nameEn": "Swarthmore College",
+    "nameZh": "斯沃斯莫尔学院"
+  },
+  "216339": {
+    "nameEn": "Temple University",
+    "nameZh": "天普大学",
+    "wikidataId": "Q1420239"
+  },
+  "216366": {
+    "nameEn": "Thomas Jefferson University",
+    "nameZh": "托马斯·杰斐逊大学",
+    "wikidataId": "Q2471216"
+  },
+  "216524": {
+    "nameEn": "Ursinus College",
+    "nameZh": "乌尔辛纳斯学院",
+    "wikidataId": "Q7901181"
+  },
+  "216597": {
+    "nameEn": "Villanova University",
+    "nameZh": "维拉诺瓦大学",
+    "wikidataId": "Q1466001"
+  },
+  "216667": {
+    "nameEn": "Washington & Jefferson College",
+    "nameZh": "华盛顿杰斐逊学院",
+    "wikidataId": "Q7971641"
+  },
+  "216764": {
+    "nameEn": "West Chester University of Pennsylvania",
+    "nameZh": "宾夕法尼亚州西切斯特大学",
+    "wikidataId": "Q3443893"
+  },
+  "217156": {
+    "nameEn": "Brown University",
+    "nameZh": "布朗大学"
+  },
+  "217165": {
+    "nameEn": "Bryant University",
+    "nameZh": "布莱恩特大学",
+    "wikidataId": "Q1012699"
+  },
+  "217402": {
+    "nameEn": "Providence College",
+    "nameZh": "普洛威顿斯学院",
+    "wikidataId": "Q1439629"
+  },
+  "217484": {
+    "nameEn": "University of Rhode Island",
+    "nameZh": "罗得岛大学",
+    "wikidataId": "Q1641788"
+  },
+  "217493": {
+    "nameEn": "Rhode Island School of Design",
+    "nameZh": "罗德岛设计学院",
+    "wikidataId": "Q49208"
+  },
+  "217749": {
+    "nameEn": "Bob Jones University",
+    "nameZh": "博俊大学",
+    "wikidataId": "Q2740389"
+  },
+  "217819": {
+    "nameEn": "College of Charleston",
+    "nameZh": "查尔斯顿学院",
+    "wikidataId": "Q4507421"
+  },
+  "217864": {
+    "nameEn": "Citadel Military College of South Carolina",
+    "nameZh": "南卡罗莱纳军事要塞学院",
+    "wikidataId": "Q1806300"
+  },
+  "217882": {
+    "nameEn": "Clemson University",
+    "nameZh": "克莱门森大学",
+    "wikidataId": "Q631066"
+  },
+  "217961": {
+    "nameEn": "Converse University",
+    "nameZh": "康佛斯學院",
+    "wikidataId": "Q5166453"
+  },
+  "217998": {
+    "nameEn": "Erskine College",
+    "nameZh": "厄斯金學院",
+    "wikidataId": "Q5395822"
+  },
+  "218070": {
+    "nameEn": "Furman University",
+    "nameZh": "傅爾曼大學",
+    "wikidataId": "Q1475020"
+  },
+  "218335": {
+    "nameEn": "Medical University of South Carolina",
+    "nameZh": "南卡羅萊納醫科大學",
+    "wikidataId": "Q6806451"
+  },
+  "218441": {
+    "nameEn": "North Greenville University",
+    "nameZh": "北格林維爾學院",
+    "wikidataId": "Q7055505"
+  },
+  "218539": {
+    "nameEn": "Presbyterian College",
+    "nameZh": "長老會學院",
+    "wikidataId": "Q7240768"
+  },
+  "218645": {
+    "nameEn": "University of South Carolina Aiken",
+    "nameZh": "南卡罗来纳大学艾肯",
+    "wikidataId": "Q7896316"
+  },
+  "218663": {
+    "nameEn": "University of South Carolina-Columbia",
+    "nameZh": "南卡罗来纳大学",
+    "wikidataId": "Q1024426"
+  },
+  "218742": {
+    "nameEn": "University of South Carolina-Upstate",
+    "nameZh": "南卡罗来纳大学斯巴坦堡",
+    "wikidataId": "Q7896324"
+  },
+  "218973": {
+    "nameEn": "Wofford College",
+    "nameZh": "伍佛德學院",
+    "wikidataId": "Q8029049"
+  },
+  "219082": {
+    "nameEn": "Dakota State University",
+    "nameZh": "達科達州立大學",
+    "wikidataId": "Q5210049"
+  },
+  "219198": {
+    "nameEn": "Mount Marty University",
+    "nameZh": "瑪莉山學院",
+    "wikidataId": "Q14709772"
+  },
+  "219347": {
+    "nameEn": "South Dakota School of Mines and Technology",
+    "nameZh": "南達科他礦業及理工學院",
+    "wikidataId": "Q7566983"
+  },
+  "219356": {
+    "nameEn": "South Dakota State University",
+    "nameZh": "南达科塔州立大学",
+    "wikidataId": "Q2302260"
+  },
+  "219471": {
+    "nameEn": "University of South Dakota",
+    "nameZh": "南達科塔大學",
+    "wikidataId": "Q1305521"
+  },
+  "219709": {
+    "nameEn": "Belmont University",
+    "nameZh": "貝爾蒙大學",
+    "wikidataId": "Q3298359"
+  },
+  "219806": {
+    "nameEn": "Carson-Newman University",
+    "nameZh": "卡森纽曼学院",
+    "wikidataId": "Q3445010"
+  },
+  "219976": {
+    "nameEn": "Lipscomb University",
+    "nameZh": "北佛羅里達社區學院",
+    "wikidataId": "Q1798619"
+  },
+  "220075": {
+    "nameEn": "East Tennessee State University",
+    "nameZh": "东田纳西州立大学",
+    "wikidataId": "Q634669"
+  },
+  "220181": {
+    "nameEn": "Fisk University",
+    "nameZh": "菲斯克大学",
+    "wikidataId": "Q49087"
+  },
+  "220473": {
+    "nameEn": "Johnson University",
+    "nameZh": "约翰逊大学",
+    "wikidataId": "Q12060891"
+  },
+  "220613": {
+    "nameEn": "Lee University",
+    "nameZh": "李大学",
+    "wikidataId": "Q6515384"
+  },
+  "220631": {
+    "nameEn": "Lincoln Memorial University",
+    "nameZh": "林肯紀念堂大學",
+    "wikidataId": "Q14710034"
+  },
+  "220862": {
+    "nameEn": "University of Memphis",
+    "nameZh": "曼菲斯大学",
+    "wikidataId": "Q2094177"
+  },
+  "220978": {
+    "nameEn": "Middle Tennessee State University",
+    "nameZh": "中田纳西州立大学",
+    "wikidataId": "Q1784748"
+  },
+  "221351": {
+    "nameEn": "Rhodes College",
+    "nameZh": "罗德学院",
+    "wikidataId": "Q1321046"
+  },
+  "221519": {
+    "nameEn": "The University of the South",
+    "nameZh": "西沃恩南方大学",
+    "wikidataId": "Q7458159"
+  },
+  "221740": {
+    "nameEn": "The University of Tennessee-Chattanooga",
+    "nameZh": "田纳西大学查塔努加分校",
+    "wikidataId": "Q1781384"
+  },
+  "221759": {
+    "nameEn": "The University of Tennessee-Knoxville",
+    "nameZh": "田纳西大学",
+    "wikidataId": "Q1150105"
+  },
+  "221838": {
+    "nameEn": "Tennessee State University",
+    "nameZh": "田纳西州立大学",
+    "wikidataId": "Q1782948"
+  },
+  "221847": {
+    "nameEn": "Tennessee Technological University",
+    "nameZh": "田納西理工大學",
+    "wikidataId": "Q7700206"
+  },
+  "221971": {
+    "nameEn": "Union University",
+    "nameZh": "联合大学",
+    "wikidataId": "Q7886376"
+  },
+  "221999": {
+    "nameEn": "Vanderbilt University",
+    "nameZh": "范德堡大学"
+  },
+  "222178": {
+    "nameEn": "Abilene Christian University",
+    "nameZh": "阿比林基督大學",
+    "wikidataId": "Q1805145"
+  },
+  "222831": {
+    "nameEn": "Angelo State University",
+    "nameZh": "安格拉州立大學",
+    "wikidataId": "Q536709"
+  },
+  "222983": {
+    "nameEn": "Austin College",
+    "nameZh": "奥斯丁大学",
+    "wikidataId": "Q4823037"
+  },
+  "222992": {
+    "nameEn": "Austin Community College District",
+    "nameZh": "奥斯汀社区大学",
+    "wikidataId": "Q3629946"
+  },
+  "223223": {
+    "nameEn": "Baylor College of Medicine",
+    "nameZh": "貝勒醫學院",
+    "wikidataId": "Q2892284"
+  },
+  "223232": {
+    "nameEn": "Baylor University",
+    "nameZh": "貝勒大學",
+    "wikidataId": "Q812573"
+  },
+  "224147": {
+    "nameEn": "Texas A & M University-Corpus Christi",
+    "nameZh": "德克薩斯農工大學科伯斯克里斯蒂分校",
+    "wikidataId": "Q634651"
+  },
+  "224323": {
+    "nameEn": "University of Dallas",
+    "nameZh": "達拉斯大學",
+    "wikidataId": "Q3551578"
+  },
+  "224545": {
+    "nameEn": "Texas A&M University-Texarkana",
+    "nameZh": "德州农工阿信德克萨肯纳分校",
+    "wikidataId": "Q14711364"
+  },
+  "224554": {
+    "nameEn": "East Texas A&M University",
+    "nameZh": "德州农工大学商学院",
+    "wikidataId": "Q2407584"
+  },
+  "225414": {
+    "nameEn": "University of Houston-Clear Lake",
+    "nameZh": "休斯顿大学清湖分校",
+    "wikidataId": "Q7895505"
+  },
+  "225423": {
+    "nameEn": "Houston Community College",
+    "nameZh": "休斯顿社区学院系统",
+    "wikidataId": "Q5361290"
+  },
+  "225432": {
+    "nameEn": "University of Houston-Downtown",
+    "nameZh": "休斯顿大学城中分校",
+    "wikidataId": "Q7895509"
+  },
+  "225502": {
+    "nameEn": "University of Houston-Victoria",
+    "nameZh": "休斯顿大学维多利亚分校",
+    "wikidataId": "Q7895510"
+  },
+  "225511": {
+    "nameEn": "University of Houston",
+    "nameZh": "休斯顿大学",
+    "wikidataId": "Q1472358"
+  },
+  "225627": {
+    "nameEn": "University of the Incarnate Word",
+    "nameZh": "德州聖道大學",
+    "wikidataId": "Q1813761"
+  },
+  "226091": {
+    "nameEn": "Lamar University",
+    "nameZh": "拉马尔大学",
+    "wikidataId": "Q2393647"
+  },
+  "226152": {
+    "nameEn": "Texas A & M International University",
+    "nameZh": "德克薩斯州農工國際大學",
+    "wikidataId": "Q7707466"
+  },
+  "226806": {
+    "nameEn": "Midland College",
+    "nameZh": "米德兰学院",
+    "wikidataId": "Q6842319"
+  },
+  "226833": {
+    "nameEn": "Midwestern State University",
+    "nameZh": "德克萨斯中西州立大学",
+    "wikidataId": "Q1932075"
+  },
+  "227216": {
+    "nameEn": "University of North Texas",
+    "nameZh": "北德克薩斯大學",
+    "wikidataId": "Q860527"
+  },
+  "227368": {
+    "nameEn": "The University of Texas Rio Grande Valley",
+    "nameZh": "德克萨斯大学大河谷分校",
+    "wikidataId": "Q17028121"
+  },
+  "227526": {
+    "nameEn": "Prairie View A & M University",
+    "nameZh": "普雷里維尤農工大學",
+    "wikidataId": "Q3306469"
+  },
+  "227757": {
+    "nameEn": "Rice University",
+    "nameZh": "莱斯大学"
+  },
+  "227845": {
+    "nameEn": "Saint Edward's University",
+    "nameZh": "聖愛德華大學",
+    "wikidataId": "Q3495253"
+  },
+  "227881": {
+    "nameEn": "Sam Houston State University",
+    "nameZh": "萨姆休斯顿州立大学",
+    "wikidataId": "Q1422594"
+  },
+  "228246": {
+    "nameEn": "Southern Methodist University",
+    "nameZh": "南美以美大学",
+    "wikidataId": "Q1536258"
+  },
+  "228343": {
+    "nameEn": "Southwestern University",
+    "nameZh": "西南大学",
+    "wikidataId": "Q3551493"
+  },
+  "228431": {
+    "nameEn": "Stephen F Austin State University",
+    "nameZh": "史蒂芬·奥斯丁州立大学",
+    "wikidataId": "Q2344683"
+  },
+  "228459": {
+    "nameEn": "Texas State University",
+    "nameZh": "德克薩斯州立大學",
+    "wikidataId": "Q1495387"
+  },
+  "228529": {
+    "nameEn": "Tarleton State University",
+    "nameZh": "塔爾頓州立大學",
+    "wikidataId": "Q3551554"
+  },
+  "228635": {
+    "nameEn": "University of Texas Southwestern Medical Center",
+    "nameZh": "得克萨斯大学西南医学中心",
+    "wikidataId": "Q2725999"
+  },
+  "228705": {
+    "nameEn": "Texas A&M University-Kingsville",
+    "nameZh": "德克萨斯农工大学-金斯维尔分校",
+    "wikidataId": "Q7707478"
+  },
+  "228723": {
+    "nameEn": "Texas A&M University-College Station",
+    "nameZh": "得克萨斯农工大学",
+    "wikidataId": "Q49212"
+  },
+  "228769": {
+    "nameEn": "The University of Texas at Arlington",
+    "nameZh": "德克薩斯大學阿靈頓分校",
+    "wikidataId": "Q1230739"
+  },
+  "228778": {
+    "nameEn": "University of Texas at Austin",
+    "nameZh": "德克萨斯大学奥斯汀分校"
+  },
+  "228787": {
+    "nameEn": "The University of Texas at Dallas",
+    "nameZh": "德克萨斯州大学达拉斯分校",
+    "wikidataId": "Q1781394"
+  },
+  "228796": {
+    "nameEn": "The University of Texas at El Paso",
+    "nameZh": "德克萨斯大学艾尔帕索分校",
+    "wikidataId": "Q2093110"
+  },
+  "228802": {
+    "nameEn": "The University of Texas at Tyler",
+    "nameZh": "德克薩斯大學泰勒分校",
+    "wikidataId": "Q212528"
+  },
+  "228875": {
+    "nameEn": "Texas Christian University",
+    "nameZh": "德克萨斯基督教大学",
+    "wikidataId": "Q2302280"
+  },
+  "229027": {
+    "nameEn": "The University of Texas at San Antonio",
+    "nameZh": "德克薩斯州大學聖安東尼奧分校",
+    "wikidataId": "Q183170"
+  },
+  "229063": {
+    "nameEn": "Texas Southern University",
+    "nameZh": "德克萨斯南方大学",
+    "wikidataId": "Q626591"
+  },
+  "229115": {
+    "nameEn": "Texas Tech University",
+    "nameZh": "德克萨斯理工大学",
+    "wikidataId": "Q1423756"
+  },
+  "229179": {
+    "nameEn": "Texas Woman's University",
+    "nameZh": "得克萨斯女子大学",
+    "wikidataId": "Q3468361"
+  },
+  "229267": {
+    "nameEn": "Trinity University",
+    "nameZh": "三一大学",
+    "wikidataId": "Q1311379"
+  },
+  "229300": {
+    "nameEn": "The University of Texas Health Science Center at Houston",
+    "nameZh": "德克萨斯大学休斯顿醫學中心",
+    "wikidataId": "Q7896431"
+  },
+  "229814": {
+    "nameEn": "West Texas A & M University",
+    "nameZh": "西德州農工大學",
+    "wikidataId": "Q7986651"
+  },
+  "230038": {
+    "nameEn": "Brigham Young University",
+    "nameZh": "杨百翰大学",
+    "wikidataId": "Q332498"
+  },
+  "230597": {
+    "nameEn": "Snow College",
+    "nameZh": "史諾學院",
+    "wikidataId": "Q7548203"
+  },
+  "230728": {
+    "nameEn": "Utah State University",
+    "nameZh": "犹他州立大学",
+    "wikidataId": "Q1052614"
+  },
+  "230764": {
+    "nameEn": "University of Utah",
+    "nameZh": "犹他大学",
+    "wikidataId": "Q168515"
+  },
+  "230782": {
+    "nameEn": "Weber State University",
+    "nameZh": "韦伯州立大学",
+    "wikidataId": "Q1787152"
+  },
+  "230816": {
+    "nameEn": "Bennington College",
+    "nameZh": "贝林顿学院",
+    "wikidataId": "Q817902"
+  },
+  "230852": {
+    "nameEn": "Champlain College",
+    "nameZh": "查普林學院",
+    "wikidataId": "Q5070172"
+  },
+  "230959": {
+    "nameEn": "Middlebury College",
+    "nameZh": "明德学院"
+  },
+  "230995": {
+    "nameEn": "Norwich University",
+    "nameZh": "诺维奇大学",
+    "wikidataId": "Q1681928"
+  },
+  "231059": {
+    "nameEn": "Saint Michael's College",
+    "nameZh": "圣迈克尔学院",
+    "wikidataId": "Q2212983"
+  },
+  "231174": {
+    "nameEn": "University of Vermont",
+    "nameZh": "佛蒙特大学",
+    "wikidataId": "Q1048898"
+  },
+  "231581": {
+    "nameEn": "Bridgewater College",
+    "nameZh": "布里奇沃特學院",
+    "wikidataId": "Q4966838"
+  },
+  "231624": {
+    "nameEn": "William & Mary",
+    "nameZh": "威廉和玛丽",
+    "wikidataId": "Q1947603"
+  },
+  "231651": {
+    "nameEn": "Regent University",
+    "nameZh": "瑞金大学",
+    "wikidataId": "Q502352"
+  },
+  "231712": {
+    "nameEn": "Christopher Newport University",
+    "nameZh": "克里斯托弗新港大學",
+    "wikidataId": "Q3444675"
+  },
+  "232186": {
+    "nameEn": "George Mason University",
+    "nameZh": "乔治梅森大学",
+    "wikidataId": "Q1411222"
+  },
+  "232256": {
+    "nameEn": "Hampden-Sydney College",
+    "nameZh": "漢普登-悉尼學院",
+    "wikidataId": "Q1797609"
+  },
+  "232423": {
+    "nameEn": "James Madison University",
+    "nameZh": "詹姆斯·麦迪逊大学",
+    "wikidataId": "Q258943"
+  },
+  "232557": {
+    "nameEn": "Liberty University",
+    "nameZh": "自由大學",
+    "wikidataId": "Q1468607"
+  },
+  "232609": {
+    "nameEn": "University of Lynchburg",
+    "nameZh": "林奇堡学院",
+    "wikidataId": "Q6708469"
+  },
+  "232681": {
+    "nameEn": "University of Mary Washington",
+    "nameZh": "瑪麗華盛頓大學",
+    "wikidataId": "Q657374"
+  },
+  "232982": {
+    "nameEn": "Old Dominion University",
+    "nameZh": "老道明大學",
+    "wikidataId": "Q1474100"
+  },
+  "233277": {
+    "nameEn": "Radford University",
+    "nameZh": "瑞德福大學",
+    "wikidataId": "Q632465"
+  },
+  "233301": {
+    "nameEn": "Randolph College",
+    "nameZh": "伦道夫·梅康女子学院",
+    "wikidataId": "Q7291803"
+  },
+  "233374": {
+    "nameEn": "University of Richmond",
+    "nameZh": "里士满大学",
+    "wikidataId": "Q1115878"
+  },
+  "233426": {
+    "nameEn": "Roanoke College",
+    "nameZh": "羅諾克學院",
+    "wikidataId": "Q7339779"
+  },
+  "233541": {
+    "nameEn": "Shenandoah University",
+    "nameZh": "雪兰多大学",
+    "wikidataId": "Q1799245"
+  },
+  "233718": {
+    "nameEn": "Sweet Briar College",
+    "nameZh": "斯威特布萊爾學院",
+    "wikidataId": "Q7655237"
+  },
+  "233897": {
+    "nameEn": "University of Virginia's College at Wise",
+    "nameZh": "弗吉尼亚大学怀斯学院",
+    "wikidataId": "Q128111"
+  },
+  "233921": {
+    "nameEn": "Virginia Polytechnic Institute and State University",
+    "nameZh": "弗吉尼亚理工学院暨州立大学",
+    "wikidataId": "Q65379"
+  },
+  "234030": {
+    "nameEn": "Virginia Commonwealth University",
+    "nameZh": "维吉尼亚联邦大学",
+    "wikidataId": "Q2303536"
+  },
+  "234076": {
+    "nameEn": "University of Virginia-Main Campus",
+    "nameZh": "弗吉尼亚大学"
+  },
+  "234085": {
+    "nameEn": "Virginia Military Institute",
+    "nameZh": "維吉尼亞軍事學校",
+    "wikidataId": "Q785357"
+  },
+  "234155": {
+    "nameEn": "Virginia State University",
+    "nameZh": "弗吉尼亞州立大學",
+    "wikidataId": "Q7934591"
+  },
+  "234207": {
+    "nameEn": "Washington and Lee University",
+    "nameZh": "华盛顿与李大学",
+    "wikidataId": "Q1785291"
+  },
+  "234827": {
+    "nameEn": "Central Washington University",
+    "nameZh": "中央華盛頓大學",
+    "wikidataId": "Q1054064"
+  },
+  "235097": {
+    "nameEn": "Eastern Washington University",
+    "nameZh": "东华盛顿大学",
+    "wikidataId": "Q1278253"
+  },
+  "235167": {
+    "nameEn": "The Evergreen State College",
+    "nameZh": "长青州立大学",
+    "wikidataId": "Q941731"
+  },
+  "235316": {
+    "nameEn": "Gonzaga University",
+    "nameZh": "貢薩格大學",
+    "wikidataId": "Q1537303"
+  },
+  "235343": {
+    "nameEn": "Green River College",
+    "nameZh": "綠河社區學院",
+    "wikidataId": "Q5603127"
+  },
+  "236133": {
+    "nameEn": "Northwest University",
+    "nameZh": "西北大学",
+    "wikidataId": "Q16880541"
+  },
+  "236230": {
+    "nameEn": "Pacific Lutheran University",
+    "nameZh": "太平洋路德大學",
+    "wikidataId": "Q3439925"
+  },
+  "236328": {
+    "nameEn": "University of Puget Sound",
+    "nameZh": "普吉特湾大学",
+    "wikidataId": "Q956780"
+  },
+  "236577": {
+    "nameEn": "Seattle Pacific University",
+    "nameZh": "西雅图太平洋大学",
+    "wikidataId": "Q2904851"
+  },
+  "236595": {
+    "nameEn": "Seattle University",
+    "nameZh": "西雅图大学",
+    "wikidataId": "Q615873"
+  },
+  "236610": {
+    "nameEn": "Shoreline Community College",
+    "nameZh": "雪蘭社區大學",
+    "wikidataId": "Q7501438"
+  },
+  "236939": {
+    "nameEn": "Washington State University",
+    "nameZh": "华盛顿州立大学",
+    "wikidataId": "Q597236"
+  },
+  "236948": {
+    "nameEn": "University of Washington-Seattle Campus",
+    "nameZh": "华盛顿大学西雅图分校"
+  },
+  "237057": {
+    "nameEn": "Whitman College",
+    "nameZh": "惠特曼学院",
+    "wikidataId": "Q7996607"
+  },
+  "237066": {
+    "nameEn": "Whitworth University",
+    "nameZh": "惠特沃斯大学",
+    "wikidataId": "Q7996977"
+  },
+  "237312": {
+    "nameEn": "University of Charleston",
+    "nameZh": "查尔斯顿大学",
+    "wikidataId": "Q117251"
+  },
+  "237525": {
+    "nameEn": "Marshall University",
+    "nameZh": "马歇尔大学",
+    "wikidataId": "Q1379613"
+  },
+  "238032": {
+    "nameEn": "West Virginia University",
+    "nameZh": "西弗吉尼亚",
+    "wikidataId": "Q115376"
+  },
+  "238333": {
+    "nameEn": "Beloit College",
+    "nameZh": "伯洛伊特學院",
+    "wikidataId": "Q2904557"
+  },
+  "238458": {
+    "nameEn": "Carroll University",
+    "nameZh": "卡羅爾大學",
+    "wikidataId": "Q1045167"
+  },
+  "238616": {
+    "nameEn": "Concordia University-Wisconsin",
+    "nameZh": "协和大学",
+    "wikidataId": "Q5159009"
+  },
+  "238661": {
+    "nameEn": "Edgewood College",
+    "nameZh": "埃奇伍德學院",
+    "wikidataId": "Q5337885"
+  },
+  "239017": {
+    "nameEn": "Lawrence University",
+    "nameZh": "勞倫斯大學",
+    "wikidataId": "Q1809286"
+  },
+  "239071": {
+    "nameEn": "Maranatha Baptist University",
+    "nameZh": "馬拉納塔浸會大學",
+    "wikidataId": "Q14714528"
+  },
+  "239105": {
+    "nameEn": "Marquette University",
+    "nameZh": "马凯特大学",
+    "wikidataId": "Q188370"
+  },
+  "239169": {
+    "nameEn": "Medical College of Wisconsin",
+    "nameZh": "威斯康星醫學院",
+    "wikidataId": "Q6806307"
+  },
+  "239309": {
+    "nameEn": "Milwaukee Institute of Art & Design",
+    "nameZh": "密爾沃基藝術設計學院",
+    "wikidataId": "Q6861755"
+  },
+  "239318": {
+    "nameEn": "Milwaukee School of Engineering",
+    "nameZh": "密爾沃基工學院",
+    "wikidataId": "Q1538982"
+  },
+  "239390": {
+    "nameEn": "Mount Mary University",
+    "nameZh": "瑪麗山大學",
+    "wikidataId": "Q6922044"
+  },
+  "239716": {
+    "nameEn": "Saint Norbert College",
+    "nameZh": "聖諾伯特學院",
+    "wikidataId": "Q7590859"
+  },
+  "240189": {
+    "nameEn": "University of Wisconsin-Whitewater",
+    "nameZh": "威斯康星大學白水分校",
+    "wikidataId": "Q3551772"
+  },
+  "240268": {
+    "nameEn": "University of Wisconsin-Eau Claire",
+    "nameZh": "威斯康星大学奥克莱尔分校",
+    "wikidataId": "Q3551771"
+  },
+  "240277": {
+    "nameEn": "University of Wisconsin-Green Bay",
+    "nameZh": "威斯康星大學綠灣分校",
+    "wikidataId": "Q2378091"
+  },
+  "240338": {
+    "nameEn": "Wisconsin Lutheran College",
+    "nameZh": "威斯康星路德學院",
+    "wikidataId": "Q8027229"
+  },
+  "240426": {
+    "nameEn": "University of Wisconsin-Superior",
+    "nameZh": "威斯康星大学苏必略分校",
+    "wikidataId": "Q10943718"
+  },
+  "240444": {
+    "nameEn": "University of Wisconsin-Madison",
+    "nameZh": "威斯康星大学麦迪逊分校"
+  },
+  "240453": {
+    "nameEn": "University of Wisconsin-Milwaukee",
+    "nameZh": "威斯康星大学密尔沃基分校",
+    "wikidataId": "Q1755318"
+  },
+  "240462": {
+    "nameEn": "University of Wisconsin-Platteville",
+    "nameZh": "威斯康星大學普拉特維爾分校",
+    "wikidataId": "Q2590962"
+  },
+  "240471": {
+    "nameEn": "University of Wisconsin-River Falls",
+    "nameZh": "威斯康星大學河瀑分校",
+    "wikidataId": "Q2687532"
+  },
+  "240727": {
+    "nameEn": "University of Wyoming",
+    "nameZh": "怀俄明大学",
+    "wikidataId": "Q1326975"
+  },
+  "243744": {
+    "nameEn": "Stanford University",
+    "nameZh": "斯坦福大学"
+  },
+  "243780": {
+    "nameEn": "Purdue University-Main Campus",
+    "nameZh": "普渡大学"
+  },
+  "247834": {
+    "nameEn": "Collin County Community College District",
+    "nameZh": "科林学院",
+    "wikidataId": "Q5147228"
+  },
+  "262129": {
+    "nameEn": "New College of Florida",
+    "nameZh": "新佛罗里达学院",
+    "wikidataId": "Q1982482"
+  },
+  "377564": {
+    "nameEn": "University of Washington-Tacoma Campus",
+    "nameZh": "华盛顿大学塔科马校区",
+    "wikidataId": "Q7896583"
+  },
+  "399911": {
+    "nameEn": "Soka University of America",
+    "nameZh": "美國創價大學",
+    "wikidataId": "Q11285095"
+  },
+  "416801": {
+    "nameEn": "The University of Texas MD Anderson Cancer Center",
+    "nameZh": "德州大学安德森癌症中心",
+    "wikidataId": "Q1525831"
+  },
+  "433660": {
+    "nameEn": "Florida Gulf Coast University",
+    "nameZh": "佛羅里達海灣海岸大學",
+    "wikidataId": "Q1430054"
+  },
+  "441900": {
+    "nameEn": "Nevada State University",
+    "nameZh": "内华达州立学院",
+    "wikidataId": "Q1658675"
+  },
+  "441937": {
+    "nameEn": "California State University-Channel Islands",
+    "nameZh": "加州州立大学，卡马里奥",
+    "wikidataId": "Q1026905"
+  },
+  "445188": {
+    "nameEn": "University of California-Merced",
+    "nameZh": "美熹德加利福尼亞大學",
+    "wikidataId": "Q1728622"
+  },
+  "446640": {
+    "nameEn": "Harrisburg University of Science and Technology",
+    "nameZh": "哈里斯堡科技大學",
+    "wikidataId": "Q5665307"
+  },
+  "451927": {
+    "nameEn": "Patrick Henry College",
+    "nameZh": "帕特里克·亨利学院",
+    "wikidataId": "Q741892"
+  },
+  "482149": {
+    "nameEn": "Augusta University",
+    "nameZh": "奥古斯塔大學",
+    "wikidataId": "Q5547686"
+  },
+  "482936": {
+    "nameEn": "Florida Polytechnic University",
+    "nameZh": "佛羅里達理工大學",
+    "wikidataId": "Q5461548"
+  },
+  "484844": {
+    "nameEn": "Minerva University",
+    "nameZh": "密涅瓦大学",
+    "wikidataId": "Q6864512"
+  },
+  "486840": {
+    "nameEn": "Kennesaw State University",
+    "nameZh": "肯尼索州立大学",
+    "wikidataId": "Q1532470"
+  },
+  "487524": {
+    "nameEn": "Husson University",
+    "nameZh": "哈森学院",
+    "wikidataId": "Q5949943"
+  },
+  "489779": {
+    "nameEn": "Purdue University Global",
+    "nameZh": "普渡大學全球分校",
+    "wikidataId": "Q55074849"
+  },
+  "490805": {
+    "nameEn": "Purdue University Northwest",
+    "nameZh": "普渡大學西北分校",
+    "wikidataId": "Q20709782"
+  },
+  "498571": {
+    "nameEn": "Pennsylvania Western University",
+    "nameZh": "西宾夕法尼亚大学",
+    "wikidataId": "Q109297499"
+  }
+}

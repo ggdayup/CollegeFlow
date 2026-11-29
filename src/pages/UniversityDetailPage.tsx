@@ -22,8 +22,17 @@ import {
 } from 'lucide-react';
 import BackgroundBar from '../components/BackgroundBar';
 import DataSourceBadge from '../components/DataSourceBadge';
-import type { AdmissionTier, ExploreUniversityDetail } from '../types/explore';
+import RankingBadge, { formatDegreeScopeLabel } from '../components/RankingBadge';
+import RankingDivergenceCallout from '../components/RankingDivergenceCallout';
+import type { AdmissionTier, ExploreUniversityDetail, RankingSnapshot } from '../types/explore';
 import { formatProgramDisplayName } from '../utils/cipDictionary';
+import {
+  detectRankingDivergences,
+  formatRankDisplay,
+  getPrincetonTopicLabel,
+  RANKING_SOURCE_META,
+  SUBJECT_RANKING_SOURCE_META,
+} from '../utils/rankingEngine';
 import {
   BUDGET_META,
   formatAcceptanceRate,
@@ -111,6 +120,31 @@ export default function UniversityDetailPage({ language = 'zh' }: UniversityDeta
     () => (detail ? evaluateBudgetFit(detail, background) : null),
     [detail, background]
   );
+
+  const rankingLineages = detail?.rankingLineages ?? [];
+  const majorRankings = detail?.majorRankings ?? [];
+  const princetonReviewBadges = detail?.princetonReviewBadges ?? [];
+
+  const detailDivergences = useMemo(() => {
+    if (!detail) return [];
+    const overallSnapshots: RankingSnapshot[] =
+      rankingLineages.length > 0
+        ? rankingLineages
+        : detail.rankingsSummary
+          ? (Object.values(detail.rankingsSummary).filter(Boolean) as RankingSnapshot[])
+          : [];
+    return detectRankingDivergences({
+      overallSnapshots,
+      majorRankings,
+      targetCip: background.intendedCip ?? null,
+    });
+  }, [detail, rankingLineages, majorRankings, background.intendedCip]);
+
+  const topMajorHighlight = useMemo(() => {
+    if (majorRankings.length === 0) return null;
+    const overallMatch = majorRankings.find((m) => m.category === 'OVERALL');
+    return overallMatch ?? majorRankings[0];
+  }, [majorRankings]);
 
   const programFamilies = useMemo(() => {
     if (!detail) return [];
@@ -259,10 +293,75 @@ export default function UniversityDetailPage({ language = 'zh' }: UniversityDeta
           <div className="space-y-2">
             <div className="flex flex-wrap items-center gap-2">
               {detail.rankingUsNews != null && (
-                <span className="inline-flex items-center gap-1 rounded-lg border border-amber-200 bg-amber-50 px-2.5 py-0.5 font-mono text-xs font-bold text-amber-800 tabular-nums">
-                  <Award className="h-3.5 w-3.5" />
-                  U.S. News #{detail.rankingUsNews}
-                </span>
+                <RankingBadge
+                  source="US_NEWS"
+                  snapshot={detail.rankingsSummary?.US_NEWS ?? { rankInteger: detail.rankingUsNews }}
+                  year={detail.rankingsSummary?.US_NEWS?.year}
+                  category={detail.rankingsSummary?.US_NEWS?.category ?? detail.rankingUsNewsCategory}
+                  verificationId={detail.rankingsSummary?.US_NEWS?.verificationId}
+                  language={language}
+                  size="md"
+                  prominent
+                />
+              )}
+              {detail.rankingQs != null && (
+                <RankingBadge
+                  source="QS"
+                  snapshot={detail.rankingsSummary?.QS ?? { rankInteger: detail.rankingQs }}
+                  year={detail.rankingsSummary?.QS?.year}
+                  verificationId={detail.rankingsSummary?.QS?.verificationId}
+                  language={language}
+                  size="md"
+                />
+              )}
+              {detail.rankingThe != null && (
+                <RankingBadge
+                  source="THE"
+                  snapshot={detail.rankingsSummary?.THE ?? { rankInteger: detail.rankingThe }}
+                  year={detail.rankingsSummary?.THE?.year}
+                  verificationId={detail.rankingsSummary?.THE?.verificationId}
+                  language={language}
+                  size="md"
+                />
+              )}
+              {detail.rankingWsj != null && (
+                <RankingBadge
+                  source="WSJ"
+                  snapshot={detail.rankingsSummary?.WSJ ?? { rankInteger: detail.rankingWsj }}
+                  year={detail.rankingsSummary?.WSJ?.year}
+                  verificationId={detail.rankingsSummary?.WSJ?.verificationId}
+                  language={language}
+                  size="md"
+                />
+              )}
+              {(detail.rankingNiche != null || detail.nicheGrade) && (
+                <RankingBadge
+                  source="NICHE"
+                  snapshot={
+                    detail.rankingsSummary?.NICHE ?? {
+                      rankInteger: detail.rankingNiche,
+                      letterGrade: detail.nicheGrade,
+                    }
+                  }
+                  year={detail.rankingsSummary?.NICHE?.year}
+                  verificationId={detail.rankingsSummary?.NICHE?.verificationId}
+                  language={language}
+                  size="md"
+                />
+              )}
+              {topMajorHighlight && (
+                <RankingBadge
+                  source={topMajorHighlight.source}
+                  snapshot={topMajorHighlight}
+                  year={topMajorHighlight.year}
+                  category={topMajorHighlight.category}
+                  sourceSubjectName={topMajorHighlight.sourceSubjectName}
+                  degreeScope={topMajorHighlight.degreeScope}
+                  verificationId={topMajorHighlight.verificationId}
+                  language={language}
+                  size="md"
+                  showScopeTag
+                />
               )}
               <span className="rounded-lg bg-slate-100 px-2.5 py-0.5 text-xs font-semibold text-slate-700">
                 {formatControlLabel(detail.controlType, language)}
@@ -530,6 +629,183 @@ export default function UniversityDetailPage({ language = 'zh' }: UniversityDeta
           </dl>
         </section>
       </div>
+
+      {(rankingLineages.length > 0 || princetonReviewBadges.length > 0) && (
+        <section className="rounded-2xl border border-slate-200 bg-white p-6 shadow-xs space-y-4">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div>
+              <h2 className="flex items-center gap-2 text-base font-bold text-slate-900">
+                <Award className="h-5 w-5 text-amber-600" />
+                {t('多维榜单与声誉矩阵', 'Multi-Source Rankings Matrix')}
+              </h2>
+              <p className="mt-0.5 text-xs text-slate-500">
+                {t(
+                  '各权威榜单独立展示方法论与核验编号，不做跨榜单平均名次计算',
+                  'Authoritative institution rankings displayed independently with methodology context and audit IDs'
+                )}
+              </p>
+            </div>
+          </div>
+
+          {detailDivergences.length > 0 && (
+            <RankingDivergenceCallout divergences={detailDivergences} language={language} />
+          )}
+
+          {rankingLineages.length > 0 && (
+            <div className="overflow-x-auto">
+              <table className="w-full text-left text-xs sm:text-sm">
+                <thead>
+                  <tr className="border-b border-slate-200 text-xs font-semibold text-slate-500">
+                    <th className="py-2.5 pr-4">{t('权威榜单来源', 'Ranking Source')}</th>
+                    <th className="py-2.5 pr-4">{t('排名 / 评级', 'Rank / Grade')}</th>
+                    <th className="py-2.5 pr-4">{t('年份与类别', 'Year & Category')}</th>
+                    <th className="py-2.5 pr-4">{t('评估侧重点', 'Methodology Focus')}</th>
+                    <th className="py-2.5 text-right">{t('核验编号', 'Audit ID')}</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-slate-100">
+                  {rankingLineages.map((snap, idx) => {
+                    const meta = RANKING_SOURCE_META[snap.source];
+                    return (
+                      <tr key={`${snap.source}-${snap.category}-${snap.year}-${idx}`} className="hover:bg-slate-50/70">
+                        <td className="py-2.5 pr-4 font-semibold text-slate-900">
+                          {language === 'en' ? meta.labelEn : localizeZhText(language, meta.labelZh)}
+                        </td>
+                        <td className="py-2.5 pr-4 font-mono font-bold text-slate-900 tabular-nums">
+                          {formatRankDisplay(snap, language)}
+                        </td>
+                        <td className="py-2.5 pr-4 text-xs text-slate-600 tabular-nums">
+                          {snap.year} ·{' '}
+                          {snap.source === 'PRINCETON_REVIEW'
+                            ? language === 'en'
+                              ? snap.category
+                              : localizeZhText(
+                                  language,
+                                  getPrincetonTopicLabel(snap.category, snap.category, language)
+                                )
+                            : snap.category}
+                        </td>
+                        <td className="py-2.5 pr-4 text-xs text-slate-600 max-w-md">
+                          {language === 'en'
+                            ? meta.methodologySummaryEn
+                            : localizeZhText(language, meta.methodologySummaryZh)}
+                        </td>
+                        <td className="py-2.5 text-right font-mono text-[11px] text-slate-400">
+                          {snap.verificationId ?? '—'}
+                        </td>
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
+            </div>
+          )}
+
+          {princetonReviewBadges.length > 0 && (
+            <div className="border-t border-slate-100 pt-3">
+              <div className="mb-2 text-xs font-semibold text-slate-600">
+                {t('普林斯顿评论 Top-20 校园体验特色榜', 'The Princeton Review Top-20 Topical Lists')}
+              </div>
+              <div className="flex flex-wrap gap-2">
+                {princetonReviewBadges.map((b) => (
+                  <RankingBadge
+                    key={`${b.listKey}-${b.year}`}
+                    source="PRINCETON_REVIEW"
+                    snapshot={{ rankInteger: b.rank }}
+                    year={b.year}
+                    category={
+                      language === 'en'
+                        ? b.listLabelEn
+                        : localizeZhText(
+                            language,
+                            getPrincetonTopicLabel(b.listKey, b.listLabelEn, language)
+                          )
+                    }
+                    verificationId={b.verificationId}
+                    language={language}
+                  />
+                ))}
+              </div>
+            </div>
+          )}
+        </section>
+      )}
+
+      {majorRankings.length > 0 && (
+        <section className="rounded-2xl border border-slate-200 bg-white p-6 shadow-xs space-y-4">
+          <div>
+            <h2 className="flex items-center gap-2 text-base font-bold text-slate-900">
+              <GraduationCap className="h-5 w-5 text-indigo-600" />
+              {t('专业与学科排名', 'Subject & Major Rankings')}
+            </h2>
+            <p className="mt-0.5 text-xs text-slate-500">
+              {t(
+                '明确区分本科专业评价、全球综合学科与院系顶会科研产出口径',
+                'Explicitly distinguishes undergraduate program peer ratings, global subject scores, and faculty research output'
+              )}
+            </p>
+          </div>
+
+          <div className="overflow-x-auto">
+            <table className="w-full text-left text-xs sm:text-sm">
+              <thead>
+                <tr className="border-b border-slate-200 text-xs font-semibold text-slate-500">
+                  <th className="py-2.5 pr-4">{t('榜单来源', 'Source')}</th>
+                  <th className="py-2.5 pr-4">{t('学科 / 方向', 'Subject / Area')}</th>
+                  <th className="py-2.5 pr-4">{t('口径范围', 'Degree Scope')}</th>
+                  <th className="py-2.5 pr-4">{t('名次', 'Rank')}</th>
+                  <th className="py-2.5 pr-4">{t('年份', 'Year')}</th>
+                  <th className="py-2.5 text-right">{t('核验编号', 'Audit ID')}</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-slate-100">
+                {majorRankings.map((mr, idx) => {
+                  const meta = SUBJECT_RANKING_SOURCE_META[mr.source];
+                  return (
+                    <tr
+                      key={`${mr.source}-${mr.category}-${mr.sourceSubjectName}-${mr.year}-${idx}`}
+                      className="hover:bg-slate-50/70"
+                    >
+                      <td className="py-2.5 pr-4 font-semibold text-slate-900">
+                        {language === 'en'
+                          ? meta.shortLabelEn
+                          : localizeZhText(language, meta.shortLabelZh)}
+                      </td>
+                      <td className="py-2.5 pr-4 text-slate-800">
+                        {mr.sourceSubjectName}
+                        {mr.category && mr.category !== 'OVERALL' && (
+                          <span className="ml-1.5 rounded bg-slate-100 px-1.5 py-0.5 font-mono text-[10px] text-slate-500">
+                            {mr.category}
+                          </span>
+                        )}
+                      </td>
+                      <td className="py-2.5 pr-4">
+                        <span className="inline-flex rounded-md border border-indigo-200 bg-indigo-50 px-2 py-0.5 text-[11px] font-semibold text-indigo-700">
+                          {formatDegreeScopeLabel(mr.degreeScope, language)}
+                        </span>
+                      </td>
+                      <td className="py-2.5 pr-4 font-mono font-bold text-slate-900 tabular-nums">
+                        {formatRankDisplay(mr, language)}
+                        {mr.totalRanked != null && (
+                          <span className="ml-1 text-[10px] font-normal text-slate-400">
+                            / {mr.totalRanked}
+                          </span>
+                        )}
+                      </td>
+                      <td className="py-2.5 pr-4 font-mono text-xs text-slate-600 tabular-nums">
+                        {mr.year}
+                      </td>
+                      <td className="py-2.5 text-right font-mono text-[11px] text-slate-400">
+                        {mr.verificationId}
+                      </td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+          </div>
+        </section>
+      )}
 
       {detail.cdsHighlights.length > 0 && (
         <section className="rounded-2xl border border-indigo-200/80 bg-white p-6 shadow-xs">

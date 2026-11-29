@@ -1,9 +1,111 @@
-import os
+"""
+@intent: Background crawl and curriculum parsing pipeline shared by FastAPI BackgroundTasks and optional Celery workers.
+@hard-gate: Validate crawl URLs against SSRF (http/https + non-private/non-loopback/non-link-local/non-reserved/non-multicast IPs) and constrain all task/crawl/curriculum file paths strictly inside their data directories.
+"""
+import ipaddress
 import json
+import logging
+import os
+import re
+import socket
 import subprocess
+from urllib.parse import urlparse
+
 from backend.celery_app import celery_app
 from backend.parser import prune_html
 from backend.gemini_parser import parse_curriculum_text
+
+logger = logging.getLogger(__name__)
+
+_SAFE_ID_RE = re.compile(r"^[A-Za-z0-9_-]{1,128}$")
+
+
+def _is_disallowed_ip(ip_obj: ipaddress.IPv4Address | ipaddress.IPv6Address) -> bool:
+    """Return True if the IP address belongs to a private, loopback, link-local, multicast, reserved, or unspecified range."""
+    if isinstance(ip_obj, ipaddress.IPv6Address) and ip_obj.ipv4_mapped is not None:
+        ip_obj = ip_obj.ipv4_mapped
+    return (
+        ip_obj.is_private
+        or ip_obj.is_loopback
+        or ip_obj.is_link_local
+        or ip_obj.is_reserved
+        or ip_obj.is_multicast
+        or ip_obj.is_unspecified
+    )
+
+
+def validate_crawl_url_core(url: str) -> str:
+    """
+    Validate a registrar crawl URL against SSRF.
+    Requires http/https scheme, valid hostname, no embedded credentials,
+    and rejects any resolved private, loopback, link-local, multicast,
+    reserved, or unspecified IP address.
+    """
+    if not isinstance(url, str) or not url.strip():
+        raise ValueError("Crawl URL is required.")
+
+    normalized = url.strip()
+    parsed = urlparse(normalized)
+
+    if parsed.scheme.lower() not in ("http", "https"):
+        raise ValueError("Crawl URL must use http or https scheme.")
+
+    if parsed.username or parsed.password:
+        raise ValueError("Crawl URL must not contain embedded credentials.")
+
+    hostname = parsed.hostname
+    if not hostname:
+        raise ValueError("Crawl URL must include a valid hostname.")
+
+    port = parsed.port or (443 if parsed.scheme.lower() == "https" else 80)
+
+    # First check if hostname is a literal IP address
+    try:
+        literal_ip = ipaddress.ip_address(hostname)
+    except ValueError:
+        literal_ip = None
+
+    if literal_ip is not None:
+        if _is_disallowed_ip(literal_ip):
+            raise ValueError("Crawl URL targets a disallowed IP range.")
+        return normalized
+
+    # Resolve hostname via DNS and verify every returned IP address
+    try:
+        addr_infos = socket.getaddrinfo(hostname, port, type=socket.SOCK_STREAM)
+    except socket.gaierror as exc:
+        logger.warning("SSRF validator failed to resolve hostname %r: %s", hostname, exc)
+        raise ValueError("Unable to resolve crawl target hostname.") from exc
+
+    if not addr_infos:
+        raise ValueError("Unable to resolve crawl target hostname.")
+
+    for _family, _type, _proto, _canonname, sockaddr in addr_infos:
+        ip_str = sockaddr[0]
+        try:
+            ip_obj = ipaddress.ip_address(ip_str)
+        except ValueError as exc:
+            raise ValueError("Crawl target resolved to an invalid IP address.") from exc
+
+        if _is_disallowed_ip(ip_obj):
+            raise ValueError("Crawl URL resolves to a disallowed IP range.")
+
+    return normalized
+
+
+def _validate_safe_id(value: str, field_name: str) -> str:
+    if not isinstance(value, str) or not _SAFE_ID_RE.fullmatch(value):
+        raise ValueError(f"Invalid {field_name} format.")
+    return value
+
+
+def _resolve_child_path(base_dir: str, filename: str) -> str:
+    real_base = os.path.realpath(base_dir)
+    real_target = os.path.realpath(os.path.join(real_base, filename))
+    if os.path.commonpath([real_base, real_target]) != real_base or real_target == real_base:
+        raise ValueError("Resolved path escapes target directory.")
+    return real_target
+
 
 def update_local_task_status(task_id: str, state: str, progress: int, message: str, result: dict = None):
     """
@@ -11,12 +113,13 @@ def update_local_task_status(task_id: str, state: str, progress: int, message: s
     under backend/data/tasks/{task_id}.json. Enables direct polling
     independent of Redis/Celery worker process presence.
     """
+    safe_task_id = _validate_safe_id(task_id, "task_id")
     tasks_dir = os.path.join(os.path.dirname(os.path.abspath(__file__)), "data", "tasks")
     os.makedirs(tasks_dir, exist_ok=True)
-    status_file = os.path.join(tasks_dir, f"{task_id}.json")
+    status_file = _resolve_child_path(tasks_dir, f"{safe_task_id}.json")
     
     payload = {
-        "task_id": task_id,
+        "task_id": safe_task_id,
         "state": state,
         "progress": progress,
         "message": message
@@ -41,24 +144,28 @@ def run_pipeline(task_id: str, url: str, association_id: str, celery_task=None):
     """
     Core pipeline logic shared between Celery tasks and direct FastAPI BackgroundTasks.
     """
+    safe_task_id = _validate_safe_id(task_id, "task_id")
+    safe_association_id = _validate_safe_id(association_id, "association_id")
+    validated_url = validate_crawl_url_core(url)
+
     current_dir = os.path.dirname(os.path.abspath(__file__))
     
     # 1. Update State: CONNECTED (Spider starting)
-    msg = f"Connecting to university registrar page: {url}"
-    update_local_task_status(task_id, "CONNECTED", 20, msg)
+    msg = "Connecting to university registrar page..."
+    update_local_task_status(safe_task_id, "CONNECTED", 20, msg)
     if celery_task:
         celery_task.update_state(state="CONNECTED", meta={"progress": 20, "message": msg})
         
     # Output file paths
     crawls_dir = os.path.join(current_dir, "data", "crawls")
     os.makedirs(crawls_dir, exist_ok=True)
-    crawl_output = os.path.join(crawls_dir, f"{task_id}.json")
+    crawl_output = _resolve_child_path(crawls_dir, f"{safe_task_id}.json")
     
     # Run Scrapy spider as an isolated subprocess
     spider_script = os.path.join(current_dir, "spiders", "catalog_spider.py")
     scrapy_cmd = [
         "python3", "-m", "scrapy", "runspider", spider_script,
-        "-a", f"start_url={url}",
+        "-a", f"start_url={validated_url}",
         "-o", crawl_output
     ]
     
@@ -71,36 +178,45 @@ def run_pipeline(task_id: str, url: str, association_id: str, celery_task=None):
         # Run Scrapy spider with 60 second timeout
         result = subprocess.run(scrapy_cmd, env=env, capture_output=True, text=True, timeout=60)
         if result.returncode != 0:
-            error_msg = f"Scrapy crawl failed with exit code {result.returncode}: {result.stderr or result.stdout}"
-            update_local_task_status(task_id, "FAILED", 100, error_msg)
+            logger.error(
+                "Scrapy crawl failed for task_id=%s (exit=%s): %s",
+                safe_task_id,
+                result.returncode,
+                result.stderr or result.stdout,
+            )
+            error_msg = "Catalog crawl failed while fetching registrar page."
+            update_local_task_status(safe_task_id, "FAILED", 100, error_msg)
             return {"status": "FAILED", "error": error_msg}
     except subprocess.TimeoutExpired:
-        error_msg = "Scrapy crawl timed out after 60 seconds."
-        update_local_task_status(task_id, "FAILED", 100, error_msg)
+        logger.error("Scrapy crawl timed out for task_id=%s", safe_task_id)
+        error_msg = "Catalog crawl timed out after 60 seconds."
+        update_local_task_status(safe_task_id, "FAILED", 100, error_msg)
         return {"status": "FAILED", "error": error_msg}
-    except Exception as e:
-        error_msg = f"Failed to execute Scrapy spider: {str(e)}"
-        update_local_task_status(task_id, "FAILED", 100, error_msg)
+    except Exception:
+        logger.exception("Failed to execute Scrapy spider for task_id=%s", safe_task_id)
+        error_msg = "Failed to execute catalog crawler."
+        update_local_task_status(safe_task_id, "FAILED", 100, error_msg)
         return {"status": "FAILED", "error": error_msg}
 
     # Verify if crawled content was written
     if not os.path.exists(crawl_output) or os.path.getsize(crawl_output) == 0:
         error_msg = "No HTML content could be scraped from the registrar page."
-        update_local_task_status(task_id, "FAILED", 100, error_msg)
+        update_local_task_status(safe_task_id, "FAILED", 100, error_msg)
         return {"status": "FAILED", "error": error_msg}
 
     # 2. Update State: PARSING (BeautifulSoup DOM-pruning)
     msg = "Parsing scraped HTML and pruning noisy elements (scripts, styles, navigations)..."
-    update_local_task_status(task_id, "PARSING", 50, msg)
+    update_local_task_status(safe_task_id, "PARSING", 50, msg)
     if celery_task:
         celery_task.update_state(state="PARSING", meta={"progress": 50, "message": msg})
 
     try:
         with open(crawl_output, "r") as f:
             scraped_records = json.load(f)
-    except Exception as e:
-        error_msg = f"Failed to read Scrapy output file: {str(e)}"
-        update_local_task_status(task_id, "FAILED", 100, error_msg)
+    except Exception:
+        logger.exception("Failed to read Scrapy output file for task_id=%s", safe_task_id)
+        error_msg = "Failed to read crawled catalog content."
+        update_local_task_status(safe_task_id, "FAILED", 100, error_msg)
         return {"status": "FAILED", "error": error_msg}
 
     # Combine HTML fields across crawled pages
@@ -112,20 +228,21 @@ def run_pipeline(task_id: str, url: str, association_id: str, celery_task=None):
     clean_text = prune_html(raw_html_body)
     if not clean_text:
         error_msg = "DOM pruning resulted in an empty text body. Unable to parse curriculum."
-        update_local_task_status(task_id, "FAILED", 100, error_msg)
+        update_local_task_status(safe_task_id, "FAILED", 100, error_msg)
         return {"status": "FAILED", "error": error_msg}
 
     # 3. Update State: GENERATING (Calling Gemini API)
     msg = "Calling Gemini LLM model (gemini-2.5-flash) to structure required courses and credits..."
-    update_local_task_status(task_id, "GENERATING", 80, msg)
+    update_local_task_status(safe_task_id, "GENERATING", 80, msg)
     if celery_task:
         celery_task.update_state(state="GENERATING", meta={"progress": 80, "message": msg})
 
     try:
         curriculum_schema = parse_curriculum_text(clean_text)
-    except Exception as e:
-        error_msg = f"Gemini API structural extraction failed: {str(e)}"
-        update_local_task_status(task_id, "FAILED", 100, error_msg)
+    except Exception:
+        logger.exception("Gemini API structural extraction failed for task_id=%s", safe_task_id)
+        error_msg = "Curriculum structural extraction failed."
+        update_local_task_status(safe_task_id, "FAILED", 100, error_msg)
         return {"status": "FAILED", "error": error_msg}
 
     # Convert schema to dict
@@ -134,7 +251,7 @@ def run_pipeline(task_id: str, url: str, association_id: str, celery_task=None):
     # 4. Save results to local JSON file
     curriculums_dir = os.path.join(current_dir, "data", "curriculums")
     os.makedirs(curriculums_dir, exist_ok=True)
-    result_file = os.path.join(curriculums_dir, f"{association_id}.json")
+    result_file = _resolve_child_path(curriculums_dir, f"{safe_association_id}.json")
     
     with open(result_file, "w") as f:
         json.dump(parsed_curriculum, f, indent=2, ensure_ascii=False)
@@ -151,24 +268,24 @@ def run_pipeline(task_id: str, url: str, association_id: str, celery_task=None):
                     SET "sourceUrl" = %s
                     WHERE "id" = %s
                     ''',
-                    (url, association_id)
+                    (validated_url, safe_association_id)
                 )
             conn.commit()
-            print(f"📊 Saved sourceUrl = '{url}' for association ID = '{association_id}' to the database.")
+            logger.info("Saved sourceUrl for association ID=%s to the database.", safe_association_id)
         finally:
             conn.close()
     except Exception as db_err:
-        print(f"⚠️ Failed to update sourceUrl in database for association {association_id}: {db_err}")
+        logger.warning("Failed to update sourceUrl in database for association %s: %s", safe_association_id, db_err)
 
     # 5. Update State: COMPLETED
-    success_msg = f"Successfully parsed curriculum and saved to data/curriculums/{association_id}.json"
-    update_local_task_status(task_id, "COMPLETED", 100, success_msg, result=parsed_curriculum)
+    success_msg = "Successfully parsed curriculum."
+    update_local_task_status(safe_task_id, "COMPLETED", 100, success_msg, result=parsed_curriculum)
     if celery_task:
         celery_task.update_state(state="COMPLETED", meta={"progress": 100, "message": success_msg})
 
     return {
         "status": "COMPLETED",
-        "association_id": association_id,
+        "association_id": safe_association_id,
         "result_file": result_file,
         "curriculum": parsed_curriculum
     }

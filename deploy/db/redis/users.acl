@@ -1,0 +1,16 @@
+# =============================================================================
+# CollegeFlow Redis ACL Rules
+# Reference: docs/prd/60-trust-operations/PRD-603-security-hardening-and-anti-scraping.md
+#
+# Rotate the `bff_cache` password before production deployment:
+#   openssl rand -base64 32
+# =============================================================================
+
+# Completely disable unauthenticated / default user
+user default off
+
+# Dedicated BFF cache & distributed rate-limiter user:
+# - Allows standard read/write/keyspace/connection commands
+# - Explicitly denies @dangerous, @admin, and @scripting categories
+# - Explicitly re-allows +eval and +evalsha required by rate-limiter-flexible
+user bff_cache on >CHANGE_ME_ROTATE_REDIS_BFF_CACHE ~* &* +@read +@write +@keyspace +@connection -@dangerous -@admin -@scripting +eval +evalsha

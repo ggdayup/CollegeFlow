@@ -1,0 +1,16 @@
+# CollegeFlow CrowdSec Acquisition Configuration (PRD-603 Phase 2)
+# Reads Nginx access/error logs from the shared volume and exposes the
+# internal AppSec WAF listener on port 7422 within edge_net.
+
+filenames:
+  - /var/log/nginx/access.log
+  - /var/log/nginx/error.log
+labels:
+  type: nginx
+---
+listen_addr: 0.0.0.0:7422
+appsec_config: crowdsecurity/appsec-default
+name: collegeflow-appsec
+source: appsec
+labels:
+  type: appsec

@@ -17,12 +17,29 @@ import { createTransporter, sendVerificationEmail, sendResetPasswordEmail } from
 import { createCheckoutSession, createBillingPortalSession, handleWebhookEvent, setPrisma } from './stripe';
 import { generateComparisonPdf } from './pdfGenerator';
 import { createExploreRouter } from './exploreRoutes';
-import { universities as staticUnis } from '../src/data/universitiesData.ts';
 import { expressProxyMiddleware } from '../src/utils/apiProxy.ts';
 import bcrypt from 'bcryptjs';
+import {
+  altchaChallengeHandler,
+  altchaChallengeRateLimiter,
+  checkIpBlockMiddleware,
+  corsMiddleware,
+  createBetterAuthSecondaryStorage,
+  createHoneypotRouter,
+  globalApiRateLimiter,
+  helmetMiddleware,
+} from './security';
+import { setRlsPrisma } from './prismaRls';
 
 dotenv.config({ path: '.env.local' });
 dotenv.config();
+
+const IS_PROD = process.env.NODE_ENV === 'production';
+const BETTER_AUTH_SECRET = process.env.BETTER_AUTH_SECRET?.trim();
+if (IS_PROD && (!BETTER_AUTH_SECRET || BETTER_AUTH_SECRET === 'dev-secret-change-in-production')) {
+  console.error('[BFF] FATAL: BETTER_AUTH_SECRET must be set to a strong secret in production.');
+  process.exit(1);
+}
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -30,17 +47,49 @@ const __dirname = path.dirname(__filename);
 const app = express();
 const PORT = process.env.BFF_PORT || 38090;
 
-app.use(express.json());
+app.set('trust proxy', Number(process.env.TRUST_PROXY_HOPS || 1));
+app.use(helmetMiddleware);
+app.use(corsMiddleware);
 
 // Create connection pool and Prisma client with PG adapter for Prisma 7
 const pool = new pg.Pool({
   connectionString: process.env.DATABASE_URL,
 });
+const explorePool = process.env.DATABASE_EXPLORE_URL
+  ? new pg.Pool({ connectionString: process.env.DATABASE_EXPLORE_URL })
+  : null;
 const adapter = new PrismaPg(pool);
 const prisma = new PrismaClient({ adapter });
 
-// Share Prisma client with Stripe module
+// Share Prisma client with Stripe & RLS modules
 setPrisma(prisma);
+setRlsPrisma(prisma);
+
+// ─── Stripe: Webhook (mounted BEFORE global express.json() so raw body is preserved for signature verification) ───
+app.post('/api/stripe/webhook', express.raw({ type: 'application/json' }), async (req, res) => {
+  const sig = req.headers['stripe-signature'] as string;
+  try {
+    await handleWebhookEvent(req.body, sig);
+    res.json({ received: true });
+  } catch (err: unknown) {
+    console.error('[BFF] Stripe webhook error:', err);
+    res.status(400).json({ error: 'Webhook signature verification failed' });
+  }
+});
+
+app.use(express.json({ limit: '100kb' }));
+
+// Honeypot trap routes (immediately block caller IP for 24h and return 404)
+app.use(createHoneypotRouter());
+
+// Enforce 24h honeypot IP bans across /api
+app.use('/api', checkIpBlockMiddleware);
+
+// Self-hosted invisible ALTCHA Proof-of-Work challenge endpoint
+app.get('/api/security/altcha-challenge', altchaChallengeRateLimiter, altchaChallengeHandler);
+
+// Global API rate limiter
+app.use('/api', globalApiRateLimiter);
 
 // ============================================
 // Better Auth Configuration
@@ -51,12 +100,26 @@ const { transporter: emailTransporter, isDevMode: emailIsDevMode } = createTrans
 
 export const auth = betterAuth({
   database: pool,
-  secret: process.env.BETTER_AUTH_SECRET || 'dev-secret-change-in-production',
+  secret: BETTER_AUTH_SECRET || 'dev-secret-change-in-production',
   baseURL: process.env.BETTER_AUTH_URL || 'http://localhost:38090',
   trustedOrigins: [
     process.env.FRONTEND_URL || 'http://localhost:38030',
     'http://127.0.0.1:38030',
   ],
+  rateLimit: {
+    enabled: true,
+    window: 60,
+    max: 30,
+    customRules: {
+      '/sign-in/email': { window: 60, max: 5 },
+      '/sign-up/email': { window: 300, max: 5 },
+      '/request-password-reset': { window: 300, max: 3 },
+    },
+  },
+  secondaryStorage: createBetterAuthSecondaryStorage(),
+  advanced: {
+    useSecureCookies: IS_PROD,
+  },
   // Unified: use Prisma's User model directly (no separate better-auth "user" table)
   user: {
     modelName: 'User',
@@ -552,451 +615,6 @@ function requireEntitlement(requiredRole: 'PRO' | 'COUNSELOR') {
 }
 
 // ============================================
-// Existing Routes
-// ============================================
-
-// Create a map of the 16 static premium universities to preserve their rich hand-crafted metadata
-const staticUniMap = new Map(staticUnis.map((u) => [u.id, u]));
-
-function hashCode(str: string): number {
-  let hash = 0;
-  for (let i = 0; i < str.length; i++) {
-    hash = str.charCodeAt(i) + ((hash << 5) - hash);
-  }
-  return hash;
-}
-
-const gradientColors = [
-  { bg: 'from-[#1e3a8a] to-[#0f172a]', primary: '#1d4ed8' }, // Classic Deep Blue
-  { bg: 'from-[#115e59] to-[#0f172a]', primary: '#0f766e' }, // Dark Teal
-  { bg: 'from-[#881337] to-[#0f172a]', primary: '#be123c' }, // Crimson Rose
-  { bg: 'from-[#581c87] to-[#0f172a]', primary: '#6d28d9' }, // Indigo Purple
-  { bg: 'from-[#78350f] to-[#0f172a]', primary: '#b45309' }, // Warm Amber
-  { bg: 'from-[#334155] to-[#0f172a]', primary: '#475569' }, // Modern Slate
-];
-
-// Universities dynamic endpoint
-app.get('/api/universities', async (req, res) => {
-  try {
-    const dbUnis = await prisma.university.findMany({
-      include: {
-        schools: {
-          include: {
-            customMajors: {
-              include: {
-                standardMajor: true,
-              },
-            },
-          },
-        },
-        majorRankings: true,
-      },
-      orderBy: {
-        nameEn: 'asc',
-      },
-    });
-
-    // Fetch structured IPEDS metrics and program fields in bulk
-    const universityIds = dbUnis.map(u => u.id);
-    let ipedsMetrics: unknown[] = [];
-    let ipedsProgramFields: unknown[] = [];
-    if (universityIds.length > 0) {
-      ipedsMetrics = await prisma.$queryRawUnsafe(
-        `SELECT im."id", im."metricKey", im."universityId", im."valueNumeric", im."valueText",
-                im."valueStatus", im."missingReason", im."academicYear",
-                md."labelEn", md."labelZh", md."displayFormat", md."unit", md."higherIsBetter"
-         FROM "InstitutionMetric" im
-         JOIN "MetricDefinition" md ON md."metricKey" = im."metricKey"
-         WHERE im."universityId" = ANY($1) AND im."sourceSystem" = 'IPEDS'`,
-        universityIds,
-      );
-      ipedsProgramFields = await prisma.institutionProgramField.findMany({
-        where: {
-          universityId: { in: universityIds },
-          sourceType: 'IPEDS_PROGRAM_FIELD',
-          degreeLevel: 'BACHELOR',
-        },
-        include: {
-          cip: { select: { code: true, title: true } },
-          standardMajor: { select: { id: true, nameEn: true, nameZh: true } },
-        },
-        orderBy: [{ displayTitle: 'asc' }],
-      });
-    }
-    // Group by universityId
-    const metricsByUni = new Map<string, unknown[]>();
-    for (const m of ipedsMetrics as Record<string, unknown>[]) {
-      if (m.universityId) {
-        if (!metricsByUni.has(m.universityId as string)) metricsByUni.set(m.universityId as string, []);
-        metricsByUni.get(m.universityId as string)!.push(m);
-      }
-    }
-    const programsByUni = new Map<string, unknown[]>();
-    for (const pf of ipedsProgramFields as Record<string, unknown>[]) {
-      if (pf.universityId) {
-        if (!programsByUni.has(pf.universityId as string)) programsByUni.set(pf.universityId as string, []);
-        programsByUni.get(pf.universityId as string)!.push(pf);
-      }
-    }
-
-    const formatMetric = (m: Record<string, unknown>) => ({
-      key: m.metricKey,
-      label: m.labelEn,
-      labelZh: m.labelZh,
-      value: m.valueNumeric !== null ? m.valueNumeric : m.valueText,
-      status: m.valueStatus,
-      missingReason: m.missingReason,
-      academicYear: m.academicYear,
-      displayFormat: m.displayFormat,
-      unit: m.unit,
-      higherIsBetter: m.higherIsBetter,
-    });
-    const formatProgram = (pf: Record<string, unknown>) => ({
-      id: pf.id,
-      displayTitle: pf.displayTitle,
-      degreeLevel: pf.degreeLevel,
-      standardMajorId: pf.standardMajorId,
-      standardMajorName: (pf.standardMajor as Record<string, unknown> | null)?.nameEn || null,
-      standardMajorNameZh: (pf.standardMajor as Record<string, unknown> | null)?.nameZh || null,
-    });
-
-    const data = dbUnis.map((dbUni) => {
-      // 1. If it's one of our 16 static premium universities, preserve all its curated rich styling & schools
-      const staticUni = staticUniMap.get(dbUni.id);
-      if (staticUni) {
-        let countryEn = 'United States';
-        let countryZh = '美国';
-        if (staticUni.id === 'tsinghua' || staticUni.id === 'peking') {
-          countryEn = 'China';
-          countryZh = '中国';
-        } else if (staticUni.id === 'oxford') {
-          countryEn = 'United Kingdom';
-          countryZh = '英国';
-        } else if (staticUni.id === 'nus') {
-          countryEn = 'Singapore';
-          countryZh = '新加坡';
-        }
-
-        // Map schools and associated custom majors from DB
-        const mappedDbSchools = dbUni.schools.map((s) => {
-          const majorsList = s.customMajors.map((cm) => {
-            const rankings = cm.standardMajorId
-              ? dbUni.majorRankings
-                  .filter((r) => r.standardMajorId === cm.standardMajorId)
-                  .map((r) => ({
-                    source: r.source,
-                    rankInteger: r.rankInteger,
-                    year: r.year,
-                    verificationId: r.verificationId
-                  }))
-              : [];
-            return {
-              id: cm.customCode || cm.id,
-              nameEn: cm.customName,
-              nameZh: cm.standardMajor?.nameZh || cm.customName,
-              nameZht: cm.standardMajor?.nameZht || cm.standardMajor?.nameZh || cm.customName,
-              nationalMajorId: cm.standardMajorId,
-              broadFieldId: cm.standardMajor?.broadFieldId || undefined,
-              degreeLevel: cm.degreeLevel,
-              rankings: rankings.length > 0 ? rankings : undefined,
-              sourceUrl: cm.sourceUrl || undefined
-            };
-          });
-
-          return {
-            id: s.id,
-            code: s.nameEn.split(' ').map(w => w[0]).join('').toUpperCase() || 'COLL',
-            nameEn: s.nameEn,
-            nameZh: s.nameZh || s.nameEn,
-            subtitleEn: `Undergraduate division of ${dbUni.nameEn}`,
-            subtitleZh: `属于 ${dbUni.nameZh || dbUni.nameEn} 的本科生院`,
-            descriptionEn: `Offering comprehensive paths and standard major linkages.`,
-            descriptionZh: `提供全面的本科专业学习路径与行业对接。`,
-            majors: majorsList,
-          };
-        });
-
-        // Merge DB schools with static curated school details (descriptions, codes, custom categories)
-        const mergedSchools = mappedDbSchools.map((dbSchool) => {
-          const staticSchool = staticUni.schools.find((ss) => ss.id === dbSchool.id);
-          if (staticSchool) {
-            // If static school has categories, merge DB majors into categories
-            if (staticSchool.categories && staticSchool.categories.length > 0) {
-              // Deep clone categories
-              const clonedCategories = staticSchool.categories.map(cat => ({
-                ...cat,
-                majors: [...cat.majors]
-              }));
-
-              // Group static majors to check duplicates
-              const staticMajorIds = new Set<string>();
-              clonedCategories.forEach(cat => {
-                cat.majors.forEach(m => {
-                  if (m.nationalMajorId) staticMajorIds.add(m.nationalMajorId);
-                  staticMajorIds.add(m.id);
-                });
-              });
-
-              for (const dbMajor of dbSchool.majors) {
-                if (staticMajorIds.has(dbMajor.id) || (dbMajor.nationalMajorId && staticMajorIds.has(dbMajor.nationalMajorId))) {
-                  continue; // Skip duplicates
-                }
-
-                // Determine the best category for dbMajor
-                let targetCategory = clonedCategories[0];
-                const bId = dbMajor.broadFieldId ? dbMajor.broadFieldId.toLowerCase() : '';
-
-                // Match based on standard broad fields
-                if (bId.includes('science') || bId.includes('math') || bId.includes('biology')) {
-                  const match = clonedCategories.find(c => c.nameEn.toLowerCase().includes('science') || c.nameEn.toLowerCase().includes('natural'));
-                  if (match) targetCategory = match;
-                } else if (bId.includes('humanities')) {
-                  const match = clonedCategories.find(c => c.nameEn.toLowerCase().includes('human') || c.nameEn.toLowerCase().includes('arts') || c.nameEn.toLowerCase().includes('creative'));
-                  if (match) targetCategory = match;
-                } else if (bId.includes('social') || bId.includes('economic')) {
-                  const match = clonedCategories.find(c => c.nameEn.toLowerCase().includes('social') || c.nameEn.toLowerCase().includes('econ') || c.nameEn.toLowerCase().includes('pol'));
-                  if (match) targetCategory = match;
-                }
-
-                targetCategory.majors.push({
-                  id: dbMajor.id,
-                  nameEn: dbMajor.nameEn,
-                  nameZh: dbMajor.nameZh,
-                  nationalMajorId: dbMajor.nationalMajorId,
-                  degreeLevel: dbMajor.degreeLevel || 'BACHELOR',
-                  rankings: dbMajor.rankings,
-                  sourceUrl: dbMajor.sourceUrl,
-                });
-              }
-
-              return {
-                id: staticSchool.id,
-                code: staticSchool.code,
-                nameEn: staticSchool.nameEn,
-                nameZh: staticSchool.nameZh || dbSchool.nameZh,
-                subtitleEn: staticSchool.subtitleEn || dbSchool.subtitleEn,
-                subtitleZh: staticSchool.subtitleZh || dbSchool.subtitleZh,
-                tagEn: staticSchool.tagEn,
-                tagZh: staticSchool.tagZh,
-                descriptionEn: staticSchool.descriptionEn || dbSchool.descriptionEn,
-                descriptionZh: staticSchool.descriptionZh || dbSchool.descriptionZh,
-                categories: clonedCategories,
-              };
-            }
-
-            // Simple school: merge majors list directly
-            const staticMajorIds = new Set<string>();
-            const mergedMajors = [...(staticSchool.majors || [])];
-            mergedMajors.forEach(m => {
-              if (m.nationalMajorId) staticMajorIds.add(m.nationalMajorId);
-              staticMajorIds.add(m.id);
-            });
-
-            for (const dbMajor of dbSchool.majors) {
-              if (staticMajorIds.has(dbMajor.id) || (dbMajor.nationalMajorId && staticMajorIds.has(dbMajor.nationalMajorId))) {
-                continue; // Skip duplicates
-              }
-              mergedMajors.push({
-                id: dbMajor.id,
-                nameEn: dbMajor.nameEn,
-                nameZh: dbMajor.nameZh,
-                nationalMajorId: dbMajor.nationalMajorId,
-                degreeLevel: dbMajor.degreeLevel || 'BACHELOR',
-                rankings: dbMajor.rankings,
-                sourceUrl: dbMajor.sourceUrl,
-              });
-            }
-
-            return {
-              id: staticSchool.id,
-              code: staticSchool.code,
-              nameEn: staticSchool.nameEn,
-              nameZh: staticSchool.nameZh || dbSchool.nameZh,
-              subtitleEn: staticSchool.subtitleEn || dbSchool.subtitleEn,
-              subtitleZh: staticSchool.subtitleZh || dbSchool.subtitleZh,
-              tagEn: staticSchool.tagEn,
-              tagZh: staticSchool.tagZh,
-              descriptionEn: staticSchool.descriptionEn || dbSchool.descriptionEn,
-              descriptionZh: staticSchool.descriptionZh || dbSchool.descriptionZh,
-              majors: mergedMajors,
-            };
-          }
-
-          // If school is only in DB, clean broadFieldId and return as is
-          const cleanedMajors = dbSchool.majors.map((m) => {
-            const { broadFieldId: _, ...rest } = m;
-            return rest;
-          });
-          return {
-            ...dbSchool,
-            majors: cleanedMajors,
-          };
-        });
-
-        // Add any schools present statically but missing in DB (if any)
-        staticUni.schools.forEach((ss) => {
-          if (!mergedSchools.some((ms) => ms.id === ss.id)) {
-            mergedSchools.push(ss);
-          }
-        });
-
-        return {
-          ...staticUni,
-          nameZh: dbUni.nameZh || staticUni.nameZh,
-          nameZht: dbUni.nameZht || dbUni.nameZh || staticUni.nameZh,
-          countryEn,
-          countryZh,
-          schools: mergedSchools,
-          // Supplement with any real-time rankings or metrics from DB
-          usNewsRank: dbUni.rankingUsNews || staticUni.usNewsRank,
-          qsRank: dbUni.rankingQs || staticUni.qsRank,
-          averageCost: dbUni.averageCost || undefined,
-          gradRate: dbUni.gradRate || undefined,
-          medianSalary: dbUni.medianSalary || undefined,
-          wikidataId: dbUni.wikidataId || undefined,
-          scorecardUnitId: dbUni.scorecardUnitId || undefined,
-          majorRankings: dbUni.majorRankings.map((r) => ({
-            standardMajorId: r.standardMajorId,
-            rankInteger: r.rankInteger,
-            year: r.year,
-            source: r.source,
-            verificationId: r.verificationId
-          })),
-          ipedsMetrics: (metricsByUni.get(dbUni.id) || []).map(formatMetric),
-          ipedsProgramFields: (programsByUni.get(dbUni.id) || []).map(formatProgram),
-        };
-      }
-
-      // 2. Otherwise, synthesize beautiful fallback styles and properties for DB-only universities
-      const hash = hashCode(dbUni.nameEn);
-      const colorIndex = Math.abs(hash) % gradientColors.length;
-      const colorTheme = gradientColors[colorIndex];
-
-      const isStem = /tech|polytechnic|institute of technology|science|engineering|理工|科技/i.test(dbUni.nameEn);
-      const badgeEn = isStem ? 'STEM & Technology Elite' : 'Public Research Flagship';
-      const badgeZh = isStem ? '理工科技学府' : '公立研究型旗舰';
-
-      const rankingVal = dbUni.rankingQs || dbUni.rankingUsNews || null;
-      const prestigeNumber = rankingVal ? `#${rankingVal}` : 'Unranked';
-      const prestigeLabelEn = dbUni.rankingQs ? 'QS World Rank' : 'US News Rank';
-      const prestigeLabelZh = dbUni.rankingQs ? 'QS 世界排名' : 'US News 排名';
-
-      // Map schools and associated custom majors from DB
-      const mappedSchools = dbUni.schools.map((s) => {
-        const majorsList = s.customMajors.map((cm) => {
-          const rankings = cm.standardMajorId
-            ? dbUni.majorRankings
-                .filter((r) => r.standardMajorId === cm.standardMajorId)
-                .map((r) => ({
-                  source: r.source,
-                  rankInteger: r.rankInteger,
-                  year: r.year,
-                  verificationId: r.verificationId
-                }))
-            : [];
-          return {
-            id: cm.customCode || cm.id,
-            nameEn: cm.customName,
-            nameZh: cm.standardMajor?.nameZh || cm.customName,
-            nameZht: cm.standardMajor?.nameZht || cm.standardMajor?.nameZh || cm.customName,
-            nationalMajorId: cm.standardMajorId,
-            degreeLevel: cm.degreeLevel,
-            rankings: rankings.length > 0 ? rankings : undefined,
-            sourceUrl: cm.sourceUrl || undefined
-          };
-        });
-
-        return {
-          id: s.id,
-          code: s.nameEn.split(' ').map(w => w[0]).join('').toUpperCase() || 'COLL',
-          nameEn: s.nameEn,
-          nameZh: s.nameZh || s.nameEn,
-          subtitleEn: `Undergraduate division of ${dbUni.nameEn}`,
-          subtitleZh: `属于 ${dbUni.nameZh || dbUni.nameEn} 的本科生院`,
-          descriptionEn: `Offering comprehensive paths and standard major linkages.`,
-          descriptionZh: `提供全面的本科专业学习路径与行业对接。`,
-          majors: majorsList,
-        };
-      });
-
-      return {
-        id: dbUni.id,
-        nameEn: dbUni.nameEn,
-        nameZh: dbUni.nameZh || dbUni.nameEn,
-        nameZht: dbUni.nameZht || dbUni.nameZh || dbUni.nameEn,
-        shortNameEn: dbUni.nameEn.replace(/university/i, '').trim(),
-        shortNameZh: (dbUni.nameZh || dbUni.nameEn).replace(/大学/g, '').trim(),
-        shortNameZht: (dbUni.nameZht || dbUni.nameZh || dbUni.nameEn).replace(/大學|大学/g, '').trim(),
-        locationEn: dbUni.countryEn === 'United States' ? 'United States' : dbUni.countryEn,
-        locationZh: dbUni.countryZh || dbUni.countryEn,
-        countryEn: dbUni.countryEn,
-        countryZh: dbUni.countryZh || dbUni.countryEn,
-        badgeEn,
-        badgeZh,
-        prestigeNumber,
-        prestigeLabelEn,
-        prestigeLabelZh,
-        descriptionEn: `${dbUni.nameEn} is a high-profile research institution offering comprehensive undergraduate academic paths.`,
-        descriptionZh: `${dbUni.nameZh || dbUni.nameEn} 是一所享誉全球的高水平学术与科研机构，致力于提供卓越的本科生博雅教育。`,
-        keyFactEn: 'Fosters global collaborative pipelines and state-of-the-art career development hubs.',
-        keyFactZh: '致力于培养具有全球化视野与卓越专业技能的行业领袖。',
-        taglineEn: 'Pioneering educational exploration and academic excellence.',
-        taglineZh: '探索卓越教育，启迪未来前沿。',
-        bgColor: colorTheme.bg,
-        primaryColor: colorTheme.primary,
-        schools: mappedSchools,
-        usNewsRank: dbUni.rankingUsNews || 999,
-        usNewsYear: 2025,
-        qsRank: dbUni.rankingQs || 999,
-        qsYear: 2025,
-        averageCost: dbUni.averageCost || undefined,
-        gradRate: dbUni.gradRate || undefined,
-        medianSalary: dbUni.medianSalary || undefined,
-        wikidataId: dbUni.wikidataId || undefined,
-        scorecardUnitId: dbUni.scorecardUnitId || undefined,
-        majorRankings: dbUni.majorRankings.map((r) => ({
-          standardMajorId: r.standardMajorId,
-          rankInteger: r.rankInteger,
-          year: r.year,
-          source: r.source,
-          verificationId: r.verificationId
-        })),
-        ipedsMetrics: (metricsByUni.get(dbUni.id) || []).map(formatMetric),
-        ipedsProgramFields: (programsByUni.get(dbUni.id) || []).map(formatProgram),
-      };
-    });
-
-    res.json(data);
-  } catch (e: unknown) {
-    console.error('[BFF] Error fetching universities:', e);
-    res.status(500).json({ error: 'Internal Server Error' });
-  }
-});
-
-// GET user profile by email
-app.get('/api/users/:email', async (req, res) => {
-  try {
-    const { email } = req.params;
-    if (!email) {
-      return res.status(400).json({ error: 'Email parameter is required.' });
-    }
-
-    const user = await prisma.user.findUnique({
-      where: { email: email.toLowerCase() },
-    });
-
-    if (!user) {
-      return res.status(404).json({ error: 'User not found.' });
-    }
-
-    res.json(user);
-  } catch (e: unknown) {
-    console.error('[BFF] Error fetching user:', e);
-    res.status(500).json({ error: 'Internal Server Error' });
-  }
-});
-
-// ============================================
 // User Settings Endpoints (Session-based)
 // ============================================
 
@@ -1247,69 +865,28 @@ app.delete('/api/users/me/saved-items/:id', async (req, res) => {
   }
 });
 
-// ============================================
-// Deprecated User Endpoints
-// ============================================
-
-// POST register/update user profile
-// @deprecated - Use /api/auth/sign-up/email for registration with authentication.
-// This endpoint is retained for backward compatibility during the transition period.
-app.post('/api/users', async (req, res) => {
-  try {
-    const {
-      email,
-      name,
-      userType,
-      schoolName,
-      gradYear,
-      counselorSpecialty,
-      teacherSubject,
-      customNote,
-    } = req.body;
-
-    if (!email) {
-      return res.status(400).json({ error: 'Email is required.' });
+// Mount admin-gated API Proxy to FastAPI Python services (strict path prefix allowlist)
+app.use(
+  '/api/proxy',
+  requireAdmin,
+  (req, res, next) => {
+    const proxyPath = req.path || '/';
+    if (!proxyPath.startsWith('/curriculum/')) {
+      return res.status(403).json({ error: 'FORBIDDEN_PROXY_PATH' });
     }
+    next();
+  },
+  expressProxyMiddleware,
+);
 
-    const parsedGradYear = gradYear ? parseInt(gradYear, 10) : null;
-
-    const user = await prisma.user.upsert({
-      where: { email: email.toLowerCase() },
-      update: {
-        name: name || undefined,
-        userType: userType || undefined,
-        schoolName: schoolName || null,
-        gradYear: parsedGradYear || null,
-        counselorSpecialty: counselorSpecialty || null,
-        teacherSubject: teacherSubject || null,
-        customNote: customNote || null,
-      },
-      create: {
-        email: email.toLowerCase(),
-        name: name || 'Anonymous',
-        userType: userType || 'STUDENT',
-        schoolName: schoolName || null,
-        gradYear: parsedGradYear || null,
-        counselorSpecialty: counselorSpecialty || null,
-        teacherSubject: teacherSubject || null,
-        customNote: customNote || null,
-        role: 'FREE',
-        subscriptionStatus: 'none',
-      },
-    });
-
-    res.json(user);
-  } catch (e: unknown) {
-    console.error('[BFF] Error creating/updating user:', e);
-    res.status(500).json({ error: 'Internal Server Error' });
-  }
-});
-
-// Mount secure API Proxy to FastAPI Python services
-app.use('/api/proxy', expressProxyMiddleware);
-
-// Mount public US undergraduate explore endpoints
-app.use('/api/explore', createExploreRouter(prisma, pool));
+// Mount public US undergraduate explore endpoints (isolated read-only pool when DATABASE_EXPLORE_URL is set)
+app.use(
+  '/api/explore',
+  createExploreRouter(prisma, explorePool ?? pool, {
+    writePool: pool,
+    isAuthenticated: async (req) => Boolean(await fetchSession(req)),
+  }),
+);
 
 // ============================================
 // IPEDS Public Endpoints (student-facing, no technical provenance)
@@ -2865,19 +2442,6 @@ app.post('/api/student/workspace/create', requireSession, requireStudent, async 
   }
 });
 
-// ─── Stripe: Webhook ───
-
-app.post('/api/stripe/webhook', express.raw({ type: 'application/json' }), async (req, res) => {
-  const sig = req.headers['stripe-signature'] as string;
-  try {
-    await handleWebhookEvent(req.body, sig);
-    res.json({ received: true });
-  } catch (err: unknown) {
-    console.error('[BFF] Stripe webhook error:', err);
-    res.status(400).json({ error: 'Webhook signature verification failed' });
-  }
-});
-
 // ─── Stripe: Checkout Session ───
 
 app.post('/api/subscription/checkout', requireSession, async (req, res) => {
@@ -2947,9 +2511,15 @@ app.post('/api/report/generate', requireSession, requireEntitlement('PRO'), asyn
       return res.status(400).json({ error: 'SESSION_ID_REQUIRED' });
     }
 
-    const session = await prisma.comparisonSession.findUnique({ where: { id: sessionId } });
+    const session = await prisma.comparisonSession.findUnique({
+      where: { id: sessionId },
+      include: { workspace: { select: { studentId: true, counselorId: true } } },
+    });
     if (!session) {
       return res.status(404).json({ error: 'NOT_FOUND' });
+    }
+    if (session.workspace.studentId !== user.id && session.workspace.counselorId !== user.id) {
+      return res.status(403).json({ error: 'FORBIDDEN' });
     }
 
     const pdfBuffer = await generateComparisonPdf(sessionId, prisma);

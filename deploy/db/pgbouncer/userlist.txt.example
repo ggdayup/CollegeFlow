@@ -1,0 +1,9 @@
+;; Copy this file to deploy/db/pgbouncer/userlist.txt (gitignored / chmod 600)
+;; and populate each role's scram-sha-256 verifier from PostgreSQL:
+;;   SELECT format('"%s" "%s"', rolname, rolpassword)
+;;   FROM pg_authid
+;;   WHERE rolname IN ('bff_app_rw', 'bff_explore_ro', 'etl_pipeline', 'db_migrator');
+"bff_app_rw" "SCRAM-SHA-256$4096:REPLACE_WITH_PG_AUTHID_VERIFIER"
+"bff_explore_ro" "SCRAM-SHA-256$4096:REPLACE_WITH_PG_AUTHID_VERIFIER"
+"etl_pipeline" "SCRAM-SHA-256$4096:REPLACE_WITH_PG_AUTHID_VERIFIER"
+"db_migrator" "SCRAM-SHA-256$4096:REPLACE_WITH_PG_AUTHID_VERIFIER"

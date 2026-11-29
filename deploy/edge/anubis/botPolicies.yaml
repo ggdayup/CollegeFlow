@@ -1,0 +1,77 @@
+# CollegeFlow Anubis Bot Policy Configuration (PRD-603 Phase 2)
+# Reference: https://anubis.techaro.lol/docs/admin/policies
+#
+# Design principles:
+#   1. Allow verified search engine crawlers on public HTML surfaces (SEO preserved).
+#   2. Aggressively block known AI training scrapers and bulk harvesters.
+#   3. Challenge untrusted automated clients and browsers via SHA-256 Proof-of-Work;
+#      real browsers solve PoW once and receive a signed cookie for seamless SPA calls.
+
+bots:
+  # -------------------------------------------------------------------------
+  # 1. Official Anubis Bundled Rulesets
+  # -------------------------------------------------------------------------
+  # Allows verified benign crawlers (including official Googlebot / Bingbot rules).
+  # NOTE on verified Googlebot/Bingbot IP ranges:
+  #   NEVER allowlist search crawlers solely by User-Agent string, as scrapers trivially
+  #   spoof "Googlebot". `(data)/crawlers/_allow-good.yaml` enforces official verification
+  #   rules; if adding custom IP-range allowlists in production, sync CIDR blocks directly
+  #   from official published JSON feeds:
+  #     - Googlebot: https://developers.google.com/search/apis/ipranges/googlebot.json
+  #     - Bingbot:   https://www.bing.com/toolbox/bingbot.json
+  #   Keep `/api/*` non-indexable via `X-Robots-Tag: noindex, nofollow` in Nginx and BFF.
+  - import: (data)/crawlers/_allow-good.yaml
+
+  # Aggressively blocks known AI scrapers (GPTBot, ClaudeBot, CCBot, Bytespider, etc.)
+  - import: (data)/meta/ai-block-aggressive.yaml
+
+  # -------------------------------------------------------------------------
+  # 2. Defense-in-Depth Webhook & Health Exclusions
+  # -------------------------------------------------------------------------
+  # Nginx bypasses Anubis for /api/stripe/webhook directly; this rule guarantees
+  # Stripe webhook delivery even if routed through Anubis in staging.
+  - name: allow-stripe-webhook
+    path_regex: ^/api/stripe/webhook$
+    action: ALLOW
+
+  # -------------------------------------------------------------------------
+  # 3. High-Friction Rules for Scripted HTTP Clients on Catalog APIs
+  # -------------------------------------------------------------------------
+  # Common CLI/scraping libraries hitting public discovery APIs face elevated PoW
+  # (which non-JS HTTP clients cannot solve, returning the challenge page / blocking bulk dump).
+  - name: challenge-scripted-api-clients
+    path_regex: ^/api/explore/.*$
+    user_agent_regex: (?i)(curl|wget|python-requests|python-urllib|aiohttp|httpx|scrapy|go-http-client|java/|libwww-perl)
+    action: CHALLENGE
+    challenge:
+      difficulty: 6
+      report_as: 6
+      algorithm: fast
+
+  # -------------------------------------------------------------------------
+  # 4. Default PoW Challenge for Untrusted Clients & Browsers
+  # -------------------------------------------------------------------------
+  # Standard browsers solve difficulty-4 SHA-256 PoW in ~1-2s once per cookie lifetime
+  # and then browse /api/explore/* with zero visual CAPTCHA friction.
+  - name: generic-browser-challenge
+    user_agent_regex: Mozilla
+    action: CHALLENGE
+    challenge:
+      difficulty: 4
+      report_as: 4
+      algorithm: fast
+
+  # Catch-all for any remaining untrusted client without a recognized User-Agent
+  - name: fallback-untrusted-challenge
+    path_regex: ^/.*$
+    action: CHALLENGE
+    challenge:
+      difficulty: 5
+      report_as: 5
+      algorithm: fast
+
+dnsbl: false
+
+status_codes:
+  CHALLENGE: 200
+  DENY: 403

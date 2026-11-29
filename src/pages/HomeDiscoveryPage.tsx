@@ -33,6 +33,7 @@ import type {
   ExtractedExploreCriteria,
   StudentBackground,
 } from '../types/explore';
+import { getAltchaHeader } from '../utils/altchaClient';
 import { getCip2Label } from '../utils/cipDictionary';
 import {
   buildExploreQueryFromCriteria,
@@ -369,9 +370,15 @@ export default function HomeDiscoveryPage({ language }: HomeDiscoveryPageProps) 
     };
 
     try {
+      const altchaHeaders = await getAltchaHeader(controller.signal);
+      if (controller.signal.aborted) return;
+
       const response = await fetch('/api/explore/chat', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers: {
+          'Content-Type': 'application/json',
+          ...altchaHeaders,
+        },
         body: JSON.stringify(payload),
         signal: controller.signal,
       });

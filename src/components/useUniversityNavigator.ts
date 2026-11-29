@@ -9,6 +9,8 @@ interface UseUniversityNavigatorOptions {
   uniPageSize?: number;
 }
 
+const EMPTY_DB_UNIVERSITIES: University[] = [];
+
 export function useUniversityNavigator({
   initialUniId = 'umich',
   initialSchoolId = 'lsa',
@@ -31,33 +33,9 @@ export function useUniversityNavigator({
   const [uniPage, setUniPage] = useState<number>(1);
   const [uniSortBy, setUniSortBy] = useState<string>('nameEn');
 
-  // DB universities loading state
-  const [dbUniversities, setDbUniversities] = useState<University[]>([]);
-  const [loading, setLoading] = useState<boolean>(true);
-
-  useEffect(() => {
-    let active = true;
-    async function load() {
-      try {
-        const res = await fetch('/api/universities');
-        if (!res.ok) throw new Error(`HTTP error! status: ${res.status}`);
-        const data = await res.json();
-        if (active) {
-          setDbUniversities(data);
-          setLoading(false);
-        }
-      } catch (err) {
-        console.error('Failed to load universities from API, falling back to static seeds:', err);
-        if (active) {
-          setLoading(false);
-        }
-      }
-    }
-    load();
-    return () => {
-      active = false;
-    };
-  }, []);
+  // Curated static university catalog (legacy GET /api/universities retired per PRD-603)
+  const dbUniversities = EMPTY_DB_UNIVERSITIES;
+  const loading = false;
 
   // Synchronize state when custom redirection event triggers
   useEffect(() => {

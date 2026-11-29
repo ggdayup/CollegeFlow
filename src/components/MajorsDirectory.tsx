@@ -1,4 +1,4 @@
-import React, { useState, useMemo, useEffect } from 'react';
+import React, { useState, useMemo } from 'react';
 import { Major, BroadField, DetailedField, DemandLevel } from '../types';
 import { majors, broadFields, detailedFields, highlightMajors } from '../data/majorsData';
 import { universities } from '../data/universitiesData';
@@ -95,38 +95,8 @@ export default function MajorsDirectory({
     });
   };
 
-  // Dynamic university majors database ingestion
-  const [dbUniversities, setDbUniversities] = useState<any[]>([]);
-  const [loadingUnis, setLoadingUnis] = useState<boolean>(true);
-
-  useEffect(() => {
-    let active = true;
-    async function load() {
-      try {
-        const res = await fetch('/api/universities');
-        if (res.ok) {
-          const data = await res.json();
-          if (active) {
-            setDbUniversities(data);
-            setLoadingUnis(false);
-          }
-        } else {
-          if (active) setLoadingUnis(false);
-        }
-      } catch (err) {
-        console.error('Failed to fetch universities in MajorsDirectory:', err);
-        if (active) setLoadingUnis(false);
-      }
-    }
-    load();
-    return () => {
-      active = false;
-    };
-  }, []);
-
-  const finalUnis = useMemo(() => {
-    return dbUniversities.length > 0 ? dbUniversities : universities;
-  }, [dbUniversities]);
+  // Curated static university catalog (legacy GET /api/universities retired per PRD-603)
+  const finalUnis = universities;
 
   const allUniversityMajors = useMemo(() => {
     const list: any[] = [];
@@ -157,7 +127,7 @@ export default function MajorsDirectory({
             uniId: uni.id,
             uniNameEn: uni.nameEn,
             uniNameZh: uni.nameZh || uni.nameEn,
-            uniNameZht: uni.nameZht || toTraditional(uni.nameZh || uni.nameEn),
+            uniNameZht: toTraditional(uni.nameZh || uni.nameEn),
             schoolNameEn: school.nameEn,
             schoolNameZh: school.nameZh || school.nameEn,
             schoolNameZht: toTraditional(school.nameZh || school.nameEn),

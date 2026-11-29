@@ -32,6 +32,7 @@ import {
   localize,
   type ExploreLanguage,
 } from '../utils/exploreDisplay';
+import { getAltchaHeader } from '../utils/altchaClient';
 import { hasActiveBackground } from '../utils/shortlistStore';
 
 type ShareableShortlistItem = SharedShortlistInputItem & {
@@ -193,9 +194,13 @@ export default function ShareShortlistModal({
     };
 
     try {
+      const altchaHeaders = await getAltchaHeader();
       const response = await fetch('/api/explore/shortlists/share', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers: {
+          'Content-Type': 'application/json',
+          ...altchaHeaders,
+        },
         body: JSON.stringify(payload),
       });
 

@@ -1,6 +1,7 @@
 /**
  * @intent: BFF-to-FastAPI proxy middleware with Redis-backed caching and in-memory fallback.
  * @hard-gate: Degrade gracefully to in-memory cache when Redis is unavailable; keep `FASTAPI_SERVICE_URL` configurable (default `http://localhost:38080`).
+ * @hard-gate: Authenticate BFF-to-FastAPI calls via `X-Internal-Secret` from `INTERNAL_FASTAPI_SECRET` with zero hardcoded fallback secrets; return 503 when unset in production.
  */
 
 import Redis from 'ioredis';
@@ -9,7 +10,6 @@ import useSWR, { SWRConfiguration } from 'swr';
 // Redis connection URI.
 const REDIS_URL = process.env.REDIS_URL || 'redis://localhost:36379';
 const FASTAPI_SERVICE_URL = process.env.FASTAPI_SERVICE_URL || 'http://localhost:38080';
-const GATEWAY_SECURE_TOKEN = process.env.GATEWAY_SECURE_TOKEN || 'secure-college-major-gateway-token';
 
 // Simple In-memory cache fallback in case Redis is offline or not installed
 class MemoryCache {
@@ -118,13 +118,31 @@ export async function handleProxyRequest(
   // Construct target Python FastAPI microservice URL
   const targetUrl = `${FASTAPI_SERVICE_URL.replace(/\/$/, '')}/${urlPath.replace(/^\//, '')}`;
 
+  const internalSecret = process.env.INTERNAL_FASTAPI_SECRET?.trim();
+  const isProduction = process.env.NODE_ENV === 'production';
+
+  if (!internalSecret && isProduction) {
+    console.error('⚠️ INTERNAL_FASTAPI_SECRET is not configured in production; refusing to proxy request.');
+    return {
+      status: 503,
+      data: { error: 'Service Unavailable. Internal proxy authentication is not configured.' },
+      fromCache: false,
+    };
+  }
+
   // Build clean, secure forwarding headers
   const secureHeaders: Record<string, string> = {
     'Content-Type': 'application/json',
-    'X-Gateway-Security': GATEWAY_SECURE_TOKEN,
-    // Add additional backend secrets or tenant identifiers here to prevent live direct exposure
-    'Authorization': `Bearer ${process.env.INTERNAL_FASTAPI_SECRET || 'internal_secret_token_abc123'}`,
   };
+
+  if (internalSecret) {
+    secureHeaders['X-Internal-Secret'] = internalSecret;
+  }
+
+  const gatewayToken = process.env.GATEWAY_SECURE_TOKEN?.trim();
+  if (gatewayToken) {
+    secureHeaders['X-Gateway-Security'] = gatewayToken;
+  }
 
   // Pass along acceptable client headers
   if (headers['accept-language']) secureHeaders['accept-language'] = headers['accept-language'];
@@ -156,10 +174,10 @@ export async function handleProxyRequest(
       return { status: response.status, data: responseData, fromCache: false };
     }
   } catch (error: any) {
-    console.error('⚠️ Proxy Request Failed:', error.message);
+    console.error('⚠️ Proxy Request Failed:', error?.message || error);
     return {
       status: 502,
-      data: { error: 'Bad Gateway. Failed to proxy request to FastAPI microservice.', details: error.message },
+      data: { error: 'Bad Gateway. Failed to proxy request to FastAPI microservice.' },
       fromCache: false,
     };
   }

@@ -1,6 +1,8 @@
 /**
- * @intent Explore API routes (/api/explore/*) serving US undergrad IPEDS filters, search, detail, compare, and conversational discovery (PRD-011, PRD-309).
- * @constraint Share buildExploreWhereClause across /universities and /chat so chat preview counts match /explore totals 1:1.
+ * @intent: Explore API routes (/api/explore/*) serving US undergrad IPEDS filters, search, detail, compare, and conversational discovery (PRD-011, PRD-309).
+ * @adr-decision: [ADR-005] Authoritative IPEDS/CDS PostgreSQL catalog backs all explore, detail, compare, and chat preview endpoints.
+ * @hard-gate: Share `buildExploreWhereClause` across `/universities` and `/chat` so chat preview counts match `/explore` 1:1; never fabricate missing admissions/cost/program stats.
+ * @taste-rule: Keep technical provenance in admin surfaces and show plain-language official source attribution in public UI.
  */
 import crypto from 'node:crypto';
 import express from 'express';
@@ -12,31 +14,57 @@ import type {
   ControlType,
   CreateSharedShortlistRequest,
   CreateSharedShortlistResponse,
+  DegreeScope,
   DiscoveryChatRequest,
   DiscoveryPreviewResponse,
   DiscoverySampleSchool,
   ExploreCompareItem,
+  ExploreCoaDistribution,
+  ExploreCoaHistogramBin,
   ExploreDataProvenanceSummary,
   ExploreFilterCoaOption,
   ExploreFiltersResponse,
+  ExploreLiveFacets,
+  ExploreMajorRankingSourceSummary,
+  ExploreMultiSortField,
+  ExploreMultiSortRule,
+  ExplorePrincetonTopicOption,
   ExploreProgramItem,
+  ExploreRankingSourceSummary,
   ExploreUniversityDetail,
   ExploreUniversityItem,
   ExtractedExploreCriteria,
+  InstitutionRankingSource,
+  MajorRankingItem,
+  PrincetonReviewBadge,
+  RankingSnapshot,
   SharedShortlistHydratedItem,
   SharedShortlistInputItem,
   SharedShortlistResponse,
   StudentBackground,
+  SubjectRankingSource,
   TieringSensitivity,
+  UniversityRankingsSummary,
+  UsCensusRegion,
 } from '../src/types/explore.ts';
 import { CIP_2DIGIT_DICTIONARY, getCip2Label } from '../src/utils/cipDictionary.ts';
 import { formatIpedsLabel } from '../src/utils/exploreDisplay.ts';
+import { parseSortByParam, REGION_TO_STATES } from '../src/utils/exploreFacets.ts';
+import { detectRankingDivergences, getPrincetonTopicLabel } from '../src/utils/rankingEngine.ts';
 import { evaluateBudgetFit, evaluateUniversityTier } from '../src/utils/tieringEngine.ts';
 import {
   handleDiscoveryChat,
   sanitizeCriteria,
   type ExploreCatalogProvenanceContext,
 } from './exploreChat.ts';
+import {
+  exploreCatalogRateLimiter,
+  exploreChatRateLimiter,
+  exploreWriteRateLimiter,
+  llmConcurrencyLimit,
+  llmTokenBudgetMiddleware,
+  requireAltcha,
+} from './security.ts';
 
 interface ProfileDbRow {
   universityId: string;
@@ -48,7 +76,16 @@ interface ProfileDbRow {
   state: string | null;
   controlType: string;
   rankingUsNews: number | null;
+  rankingUsNewsCategory: string | null;
   rankingQs: number | null;
+  rankingThe: number | null;
+  rankingWsj: number | null;
+  rankingNiche: number | null;
+  nicheGrade: string | null;
+  nicheGradeOrder: number | null;
+  rankingsSummary: UniversityRankingsSummary | null;
+  princetonReviewBadges: PrincetonReviewBadge[] | null;
+  princetonTopicKeys: string[] | null;
   applicants: number | null;
   admitted: number | null;
   enrolled: number | null;
@@ -190,6 +227,11 @@ const SORT_SQL: Record<string, string> = {
   default:
     'p."rankingUsNews" ASC NULLS LAST, p."undergradEnrollment" DESC NULLS LAST, p."applicants" DESC NULLS LAST, p."nameEn" ASC',
   usnews_asc: 'p."rankingUsNews" ASC NULLS LAST, p."nameEn" ASC',
+  qs_asc: 'p."rankingQs" ASC NULLS LAST, p."nameEn" ASC',
+  the_asc: 'p."rankingThe" ASC NULLS LAST, p."nameEn" ASC',
+  wsj_asc: 'p."rankingWsj" ASC NULLS LAST, p."nameEn" ASC',
+  niche_asc: 'p."rankingNiche" ASC NULLS LAST, p."nameEn" ASC',
+  niche_grade_asc: 'p."nicheGradeOrder" ASC NULLS LAST, p."rankingNiche" ASC NULLS LAST, p."nameEn" ASC',
   accept_asc: 'p."acceptanceRate" ASC NULLS LAST, p."rankingUsNews" ASC NULLS LAST, p."nameEn" ASC',
   accept_desc: 'p."acceptanceRate" DESC NULLS LAST, p."nameEn" ASC',
   coa_asc: 'p."estimatedOutOfStateCoa" ASC NULLS LAST, p."nameEn" ASC',
@@ -197,6 +239,93 @@ const SORT_SQL: Record<string, string> = {
   grad_desc: 'p."gradRate6yr" DESC NULLS LAST, p."rankingUsNews" ASC NULLS LAST, p."nameEn" ASC',
   enrollment_desc: 'p."undergradEnrollment" DESC NULLS LAST, p."nameEn" ASC',
 };
+
+const VALID_MAJOR_RANKING_SOURCES = new Set<SubjectRankingSource>([
+  'USN_UNDERGRAD',
+  'QS_SUBJECT',
+  'CSRANKINGS',
+  'NICHE_MAJOR',
+]);
+
+interface MajorRankingDbRow {
+  universityId: string;
+  source: string;
+  category: string;
+  sourceSubjectName: string;
+  degreeScope: string;
+  cip2: string | null;
+  standardMajorId: string | null;
+  rankInteger: number;
+  rankUpper: number | null;
+  rankDisplay: string | null;
+  tieCount: number;
+  totalRanked: number | null;
+  year: number;
+  snapshotDate: Date | string | null;
+  verificationId: string;
+}
+
+interface LineageDbRow {
+  universityId: string;
+  source: string;
+  category: string;
+  year: number;
+  rankInteger: number;
+  rankUpper: number | null;
+  rankDisplay: string | null;
+  letterGrade: string | null;
+  score: number | null;
+  totalRanked: number | null;
+  tieCount: number;
+  reviewCount: number | null;
+  isGlobal: boolean;
+  verificationId: string | null;
+  metadataJson: Record<string, unknown> | null;
+}
+
+function mapMajorRankingRow(row: MajorRankingDbRow): MajorRankingItem {
+  const snapshotDate =
+    row.snapshotDate instanceof Date
+      ? row.snapshotDate.toISOString().slice(0, 10)
+      : typeof row.snapshotDate === 'string'
+        ? row.snapshotDate
+        : null;
+  return {
+    source: row.source as SubjectRankingSource,
+    category: row.category,
+    sourceSubjectName: row.sourceSubjectName,
+    degreeScope: row.degreeScope as DegreeScope,
+    cip2: row.cip2,
+    standardMajorId: row.standardMajorId,
+    rankInteger: row.rankInteger,
+    rankUpper: row.rankUpper,
+    rankDisplay: row.rankDisplay,
+    tieCount: row.tieCount,
+    totalRanked: row.totalRanked,
+    year: row.year,
+    snapshotDate,
+    verificationId: row.verificationId,
+  };
+}
+
+function mapLineageRow(row: LineageDbRow): RankingSnapshot {
+  return {
+    source: row.source as InstitutionRankingSource,
+    category: row.category,
+    year: row.year,
+    rankInteger: row.rankInteger,
+    rankUpper: row.rankUpper,
+    rankDisplay: row.rankDisplay,
+    letterGrade: row.letterGrade,
+    score: row.score,
+    totalRanked: row.totalRanked,
+    tieCount: row.tieCount,
+    reviewCount: row.reviewCount,
+    isGlobal: row.isGlobal,
+    verificationId: row.verificationId,
+    metadataJson: row.metadataJson,
+  };
+}
 
 function parseOptionalNumber(raw: unknown): number | null {
   if (raw === undefined || raw === null || raw === '') return null;
@@ -387,7 +516,19 @@ function splitAndSortReleaseKeys(sourceReleases: string[]): string[] {
   });
 }
 
-function mapProfileRow(row: ProfileDbRow, bg?: StudentBackground | null): ExploreUniversityItem {
+function mapProfileRow(
+  row: ProfileDbRow,
+  bg?: StudentBackground | null,
+  matchedMajorRanking?: MajorRankingItem | null
+): ExploreUniversityItem {
+  const rankingsSummary =
+    row.rankingsSummary && typeof row.rankingsSummary === 'object'
+      ? (row.rankingsSummary as UniversityRankingsSummary)
+      : null;
+  const princetonReviewBadges = Array.isArray(row.princetonReviewBadges)
+    ? (row.princetonReviewBadges as PrincetonReviewBadge[])
+    : [];
+
   const item: ExploreUniversityItem = {
     universityId: row.universityId,
     unitId: row.unitId,
@@ -398,7 +539,15 @@ function mapProfileRow(row: ProfileDbRow, bg?: StudentBackground | null): Explor
     state: row.state,
     controlType: (row.controlType === 'PUBLIC' ? 'PUBLIC' : 'PRIVATE_NONPROFIT') as ControlType,
     rankingUsNews: row.rankingUsNews,
+    rankingUsNewsCategory: row.rankingUsNewsCategory,
     rankingQs: row.rankingQs,
+    rankingThe: row.rankingThe,
+    rankingWsj: row.rankingWsj,
+    rankingNiche: row.rankingNiche,
+    nicheGrade: row.nicheGrade,
+    rankingsSummary,
+    princetonReviewBadges,
+    ...(matchedMajorRanking !== undefined ? { matchedMajorRanking } : {}),
     admissions: {
       acceptanceRate: row.acceptanceRate,
       applicants: row.applicants,
@@ -481,7 +630,10 @@ function formatCdsValue(path: string, rawText: string | null, rawNumber: string 
 
 const PROFILE_SELECT_COLS = `
   p."universityId", p."unitId", p."countryCode", p."nameEn", p."nameZh",
-  p."city", p."state", p."controlType", p."rankingUsNews", p."rankingQs",
+  p."city", p."state", p."controlType",
+  p."rankingUsNews", p."rankingUsNewsCategory", p."rankingQs", p."rankingThe",
+  p."rankingWsj", p."rankingNiche", p."nicheGrade", p."nicheGradeOrder",
+  p."rankingsSummary", p."princetonReviewBadges", p."princetonTopicKeys",
   p."applicants", p."admitted", p."enrolled", p."acceptanceRate",
   p."satReading25", p."satReading75", p."satMath25", p."satMath75", p."satTotal25", p."satTotal75",
   p."actComposite25", p."actComposite75",
@@ -500,14 +652,139 @@ export interface ExploreWhereFilters {
   country?: string;
   q?: string | null;
   state?: string | string[] | null;
+  region?: string | string[] | null;
   control?: string | string[] | null;
+  usnCategory?: string | string[] | null;
   cip?: string | null;
+  minCoa?: number | null;
   maxCoa?: number | null;
   acceptMin?: number | null;
   acceptMax?: number | null;
+  acceptTier?: string | string[] | null;
   satMin?: number | null;
   satMax?: number | null;
+  actMin?: number | null;
+  actMax?: number | null;
+  size?: string | string[] | null;
+  nicheGrade?: string | string[] | null;
+  gradRateMin?: number | null;
+  retentionMin?: number | null;
+  rankMax?: number | null;
+  rankColumn?: string | null;
   onlyRanked?: boolean | null;
+  princetonTopic?: string | string[] | null;
+}
+
+const VALID_RANK_COLUMNS = new Set([
+  'rankingUsNews',
+  'rankingQs',
+  'rankingThe',
+  'rankingWsj',
+  'rankingNiche',
+]);
+
+function resolveActiveRankColumn(
+  sortKey?: string | null,
+  sortByRules?: readonly ExploreMultiSortRule[]
+): string {
+  if (sortByRules && sortByRules.length > 0) {
+    for (const rule of sortByRules) {
+      switch (rule.field) {
+        case 'usnews':
+          return 'rankingUsNews';
+        case 'qs':
+          return 'rankingQs';
+        case 'the':
+          return 'rankingThe';
+        case 'wsj':
+          return 'rankingWsj';
+        case 'niche':
+        case 'nicheGrade':
+          return 'rankingNiche';
+      }
+    }
+  }
+  switch (sortKey) {
+    case 'qs_asc':
+      return 'rankingQs';
+    case 'the_asc':
+      return 'rankingThe';
+    case 'wsj_asc':
+      return 'rankingWsj';
+    case 'niche_asc':
+    case 'niche_grade_asc':
+      return 'rankingNiche';
+    default:
+      return 'rankingUsNews';
+  }
+}
+
+const MULTI_SORT_SQL_COL: Readonly<Record<Exclude<ExploreMultiSortField, 'majorRank'>, string>> = {
+  usnews: 'p."rankingUsNews"',
+  qs: 'p."rankingQs"',
+  the: 'p."rankingThe"',
+  wsj: 'p."rankingWsj"',
+  niche: 'p."rankingNiche"',
+  nicheGrade: 'p."nicheGradeOrder"',
+  coa: 'p."estimatedOutOfStateCoa"',
+  acceptanceRate: 'p."acceptanceRate"',
+  sat: 'COALESCE(p."satTotal75", p."satTotal25")',
+  act: 'COALESCE(p."actComposite75", p."actComposite25")',
+  gradRate6yr: 'p."gradRate6yr"',
+  retentionRate: 'p."retentionRate"',
+  enrollment: 'p."undergradEnrollment"',
+};
+
+function buildMultiSortOrderBySql(
+  rules: readonly ExploreMultiSortRule[],
+  hasMajorJoin: boolean
+): string | null {
+  const clauses: string[] = [];
+  for (const rule of rules) {
+    const dirSql = rule.dir === 'desc' ? 'DESC' : 'ASC';
+    if (rule.field === 'majorRank') {
+      if (hasMajorJoin) {
+        clauses.push(`mr."rankInteger" ${dirSql} NULLS LAST`);
+      }
+      continue;
+    }
+    const expr = MULTI_SORT_SQL_COL[rule.field];
+    if (!expr) continue;
+    clauses.push(`${expr} ${dirSql} NULLS LAST`);
+    if (rule.field === 'nicheGrade') {
+      clauses.push('p."rankingNiche" ASC NULLS LAST');
+    }
+  }
+  if (clauses.length === 0) return null;
+  clauses.push('p."rankingUsNews" ASC NULLS LAST', 'p."nameEn" ASC');
+  return clauses.join(', ');
+}
+
+function splitStringList(raw: string | string[] | null | undefined): string[] {
+  if (Array.isArray(raw)) {
+    return raw.flatMap((item) => String(item).split(',')).map((s) => s.trim()).filter(Boolean);
+  }
+  if (typeof raw === 'string' && raw.trim()) {
+    return raw.split(',').map((s) => s.trim()).filter(Boolean);
+  }
+  return [];
+}
+
+function createEmptyLiveFacets(): ExploreLiveFacets {
+  return {
+    control: { PUBLIC: 0, PRIVATE_NONPROFIT: 0 },
+    usnCategory: { NATIONAL: 0, LIBERAL_ARTS: 0 },
+    acceptTier: { ultra: 0, selective: 0, moderate: 0, accessible: 0 },
+    size: { tiny: 0, small: 0, medium: 0, large: 0 },
+    region: { NORTHEAST: 0, MIDWEST: 0, SOUTH: 0, WEST: 0 },
+    states: {},
+    nicheGrade: { 'A+': 0, A: 0, 'A-': 0, 'B+': 0 },
+    gradRateMin: { '85': 0, '75': 0, '60': 0 },
+    retentionMin: { '90': 0, '80': 0 },
+    rankMax: { '20': 0, '50': 0, '100': 0 },
+    coaMax: { '30000': 0, '45000': 0, '60000': 0, '75000': 0 },
+    princetonTopics: {},
+  };
 }
 
 export interface ExploreWhereResult {
@@ -549,30 +826,37 @@ export async function buildExploreWhereClause(
     conditions.push(`(${orClauses.join(' OR ')})`);
   }
 
-  const stateList = Array.isArray(filters.state)
-    ? filters.state
-    : typeof filters.state === 'string' && filters.state.trim()
-      ? filters.state.split(',')
-      : [];
-  const states = stateList
-    .map((s) => s.trim().toUpperCase())
+  const states = splitStringList(filters.state)
+    .map((s) => s.toUpperCase())
     .filter((s) => /^[A-Z]{2}$/.test(s));
   if (states.length > 0) {
     const idx = params.push(states);
     conditions.push(`p."state" = ANY($${idx}::text[])`);
   }
 
-  const controlList = Array.isArray(filters.control)
-    ? filters.control
-    : typeof filters.control === 'string' && filters.control.trim()
-      ? filters.control.split(',')
-      : [];
-  const controls = controlList
-    .map((c) => c.trim().toUpperCase())
+  const regions = splitStringList(filters.region)
+    .map((r) => r.toUpperCase())
+    .filter((r): r is UsCensusRegion => r in REGION_TO_STATES);
+  if (regions.length > 0) {
+    const regionStates = Array.from(new Set(regions.flatMap((r) => REGION_TO_STATES[r])));
+    const idx = params.push(regionStates);
+    conditions.push(`p."state" = ANY($${idx}::text[])`);
+  }
+
+  const controls = splitStringList(filters.control)
+    .map((c) => c.toUpperCase())
     .filter((c) => c === 'PUBLIC' || c === 'PRIVATE_NONPROFIT');
   if (controls.length > 0) {
     const idx = params.push(controls);
     conditions.push(`p."controlType" = ANY($${idx}::text[])`);
+  }
+
+  const usnCategories = splitStringList(filters.usnCategory)
+    .map((c) => c.toUpperCase())
+    .filter((c) => c === 'NATIONAL' || c === 'LIBERAL_ARTS');
+  if (usnCategories.length > 0) {
+    const idx = params.push(usnCategories);
+    conditions.push(`p."rankingUsNewsCategory" = ANY($${idx}::text[])`);
   }
 
   if (cipRaw) {
@@ -615,9 +899,32 @@ export async function buildExploreWhereClause(
     }
   }
 
+  if (typeof filters.minCoa === 'number' && Number.isFinite(filters.minCoa) && filters.minCoa > 0) {
+    const idx = params.push(Math.round(filters.minCoa));
+    conditions.push(`p."estimatedOutOfStateCoa" IS NOT NULL AND p."estimatedOutOfStateCoa" >= $${idx}`);
+  }
+
   if (typeof filters.maxCoa === 'number' && Number.isFinite(filters.maxCoa) && filters.maxCoa > 0) {
     const idx = params.push(Math.round(filters.maxCoa));
     conditions.push(`p."estimatedOutOfStateCoa" IS NOT NULL AND p."estimatedOutOfStateCoa" <= $${idx}`);
+  }
+
+  const acceptTiers = splitStringList(filters.acceptTier).map((v) => v.toLowerCase());
+  const acceptTierClauses: string[] = [];
+  if (acceptTiers.includes('ultra')) {
+    acceptTierClauses.push(`(p."acceptanceRate" IS NOT NULL AND p."acceptanceRate" <= 0.15)`);
+  }
+  if (acceptTiers.includes('selective')) {
+    acceptTierClauses.push(`(p."acceptanceRate" IS NOT NULL AND p."acceptanceRate" > 0.15 AND p."acceptanceRate" <= 0.30)`);
+  }
+  if (acceptTiers.includes('moderate')) {
+    acceptTierClauses.push(`(p."acceptanceRate" IS NOT NULL AND p."acceptanceRate" > 0.30 AND p."acceptanceRate" <= 0.50)`);
+  }
+  if (acceptTiers.includes('accessible')) {
+    acceptTierClauses.push(`(p."acceptanceRate" IS NOT NULL AND p."acceptanceRate" > 0.50)`);
+  }
+  if (acceptTierClauses.length > 0) {
+    conditions.push(`(${acceptTierClauses.join(' OR ')})`);
   }
 
   if (typeof filters.acceptMin === 'number' && Number.isFinite(filters.acceptMin)) {
@@ -642,8 +949,71 @@ export async function buildExploreWhereClause(
     conditions.push(`p."satTotal25" IS NOT NULL AND p."satTotal25" <= $${idx}`);
   }
 
+  if (typeof filters.actMin === 'number' && Number.isFinite(filters.actMin)) {
+    const idx = params.push(Math.round(filters.actMin));
+    conditions.push(`p."actComposite75" IS NOT NULL AND p."actComposite75" >= $${idx}`);
+  }
+
+  if (typeof filters.actMax === 'number' && Number.isFinite(filters.actMax)) {
+    const idx = params.push(Math.round(filters.actMax));
+    conditions.push(`p."actComposite25" IS NOT NULL AND p."actComposite25" <= $${idx}`);
+  }
+
+  const sizeBuckets = splitStringList(filters.size).map((v) => v.toLowerCase());
+  const sizeClauses: string[] = [];
+  if (sizeBuckets.includes('tiny')) {
+    sizeClauses.push(`(p."undergradEnrollment" IS NOT NULL AND p."undergradEnrollment" < 2000)`);
+  }
+  if (sizeBuckets.includes('small')) {
+    sizeClauses.push(`(p."undergradEnrollment" IS NOT NULL AND p."undergradEnrollment" >= 2000 AND p."undergradEnrollment" < 5000)`);
+  }
+  if (sizeBuckets.includes('medium')) {
+    sizeClauses.push(`(p."undergradEnrollment" IS NOT NULL AND p."undergradEnrollment" >= 5000 AND p."undergradEnrollment" < 15000)`);
+  }
+  if (sizeBuckets.includes('large')) {
+    sizeClauses.push(`(p."undergradEnrollment" IS NOT NULL AND p."undergradEnrollment" >= 15000)`);
+  }
+  if (sizeClauses.length > 0) {
+    conditions.push(`(${sizeClauses.join(' OR ')})`);
+  }
+
+  const nicheGrades = splitStringList(filters.nicheGrade)
+    .map((g) => g.toUpperCase())
+    .filter((g) => g === 'A+' || g === 'A' || g === 'A-' || g === 'B+');
+  if (nicheGrades.length > 0) {
+    const idx = params.push(nicheGrades);
+    conditions.push(`p."nicheGrade" = ANY($${idx}::text[])`);
+  }
+
+  if (typeof filters.gradRateMin === 'number' && Number.isFinite(filters.gradRateMin) && filters.gradRateMin > 0) {
+    const normalized = filters.gradRateMin > 1 ? filters.gradRateMin / 100 : filters.gradRateMin;
+    const idx = params.push(normalized);
+    conditions.push(`p."gradRate6yr" IS NOT NULL AND p."gradRate6yr" >= $${idx}`);
+  }
+
+  if (typeof filters.retentionMin === 'number' && Number.isFinite(filters.retentionMin) && filters.retentionMin > 0) {
+    const normalized = filters.retentionMin > 1 ? filters.retentionMin / 100 : filters.retentionMin;
+    const idx = params.push(normalized);
+    conditions.push(`p."retentionRate" IS NOT NULL AND p."retentionRate" >= $${idx}`);
+  }
+
+  if (typeof filters.rankMax === 'number' && Number.isFinite(filters.rankMax) && filters.rankMax > 0) {
+    const col =
+      filters.rankColumn && VALID_RANK_COLUMNS.has(filters.rankColumn)
+        ? filters.rankColumn
+        : 'rankingUsNews';
+    const idx = params.push(Math.round(filters.rankMax));
+    conditions.push(`p."${col}" IS NOT NULL AND p."${col}" <= $${idx}`);
+  }
+
   if (filters.onlyRanked === true) {
     conditions.push(`p."rankingUsNews" IS NOT NULL`);
+  }
+
+  const princetonTopics = splitStringList(filters.princetonTopic);
+  if (princetonTopics.length > 0) {
+    const idx = params.push(princetonTopics);
+    conditions.push(`p."princetonTopicKeys" && $${idx}::text[]`);
   }
 
   return {
@@ -706,8 +1076,24 @@ function computeDataProvenance(
   };
 }
 
-export function createExploreRouter(_prisma: PrismaClient, pool: pg.Pool): express.Router {
+export interface ExploreRouterOptions {
+  writePool?: pg.Pool;
+  isAuthenticated?: (req: express.Request) => Promise<boolean>;
+}
+
+export function createExploreRouter(
+  _prisma: PrismaClient,
+  pool: pg.Pool,
+  options: ExploreRouterOptions = {},
+): express.Router {
   const router = express.Router();
+  const writePool = options.writePool ?? pool;
+
+  // Prevent search engines from indexing raw JSON catalog APIs (PRD-603)
+  router.use((_req, res, next) => {
+    res.setHeader('X-Robots-Tag', 'noindex, nofollow');
+    next();
+  });
 
   let filtersCache: { expiresAt: number; data: ExploreFiltersResponse } | null = null;
   let catalogContextCache: { expiresAt: number; data: ExploreCatalogProvenanceContext } | null = null;
@@ -786,8 +1172,17 @@ export function createExploreRouter(_prisma: PrismaClient, pool: pg.Pool): expre
         return res.json(filtersCache.data);
       }
 
-      const [stateRes, controlRes, summaryRes, cipRes, profileReleaseRes, programReleaseRes] =
-        await Promise.all([
+      const [
+        stateRes,
+        controlRes,
+        summaryRes,
+        cipRes,
+        profileReleaseRes,
+        programReleaseRes,
+        rankingSourcesRes,
+        princetonTopicsRes,
+        majorRankingSourcesRes,
+      ] = await Promise.all([
           pool.query<{ state: string; cnt: string }>(
             `SELECT "state", COUNT(*)::text AS cnt
              FROM "UniversityUndergradProfile"
@@ -862,6 +1257,50 @@ export function createExploreRouter(_prisma: PrismaClient, pool: pg.Pool): expre
              FROM "InstitutionProgramField"
              WHERE "sourceSystem" = 'IPEDS' AND "degreeLevel" = 'BACHELOR' AND "releaseKey" IS NOT NULL`
           ),
+          pool.query<{ source: string; cnt: string; latest_year: number | null }>(
+            `SELECT l."source", COUNT(DISTINCT l."universityId")::text AS cnt, MAX(l."year")::int AS latest_year
+             FROM "UniversityRankingLineage" l
+             JOIN "UniversityUndergradProfile" p ON p."universityId" = l."universityId"
+             WHERE p."countryCode" = 'US' AND l."isVerified" = true
+             GROUP BY l."source"
+             ORDER BY l."source" ASC`
+          ),
+          pool.query<{
+            category: string;
+            cnt: string;
+            latest_year: number | null;
+            label_en: string | null;
+            label_zh: string | null;
+          }>(
+            `SELECT
+              l."category",
+              COUNT(DISTINCT l."universityId")::text AS cnt,
+              MAX(l."year")::int AS latest_year,
+              MAX(l."metadataJson"->>'listLabelEn') AS label_en,
+              MAX(l."metadataJson"->>'listLabelZh') AS label_zh
+             FROM "UniversityRankingLineage" l
+             JOIN "UniversityUndergradProfile" p ON p."universityId" = l."universityId"
+             WHERE p."countryCode" = 'US' AND l."source" = 'PRINCETON_REVIEW' AND l."isVerified" = true
+             GROUP BY l."category"
+             ORDER BY COUNT(DISTINCT l."universityId") DESC, l."category" ASC`
+          ),
+          pool.query<{
+            source: string;
+            cnt: string;
+            latest_year: number | null;
+            cip_families: string[] | null;
+          }>(
+            `SELECT
+              mr."source",
+              COUNT(DISTINCT mr."universityId")::text AS cnt,
+              MAX(mr."year")::int AS latest_year,
+              ARRAY_AGG(DISTINCT mr."cip2") FILTER (WHERE mr."cip2" IS NOT NULL) AS cip_families
+             FROM "MajorRanking" mr
+             JOIN "UniversityUndergradProfile" p ON p."universityId" = mr."universityId"
+             WHERE p."countryCode" = 'US'
+             GROUP BY mr."source"
+             ORDER BY mr."source" ASC`
+          ),
         ]);
 
       const controlCounts: Record<ControlType, number> = {
@@ -906,6 +1345,32 @@ export function createExploreRouter(_prisma: PrismaClient, pool: pg.Pool): expre
         programReleaseRes.rows.map((r) => r.releaseKey)
       );
 
+      const rankingSources: ExploreRankingSourceSummary[] = rankingSourcesRes.rows.map((r) => ({
+        source: r.source as InstitutionRankingSource,
+        count: Number(r.cnt),
+        latestYear: r.latest_year,
+      }));
+
+      const princetonTopics: ExplorePrincetonTopicOption[] = princetonTopicsRes.rows.map((r) => {
+        const labelEn = r.label_en || r.category;
+        return {
+          listKey: r.category,
+          listLabelEn: labelEn,
+          listLabelZh: r.label_zh || getPrincetonTopicLabel(r.category, labelEn, 'zh'),
+          count: Number(r.cnt),
+          latestYear: r.latest_year,
+        };
+      });
+
+      const majorRankingSources: ExploreMajorRankingSourceSummary[] = majorRankingSourcesRes.rows.map(
+        (r) => ({
+          source: r.source as SubjectRankingSource,
+          count: Number(r.cnt),
+          latestYear: r.latest_year,
+          cipFamilies: (r.cip_families ?? []).sort(),
+        })
+      );
+
       const payload: ExploreFiltersResponse = {
         states: stateRes.rows.map((r) => ({ code: r.state, count: Number(r.cnt) })),
         cipFamilies: cipRes.rows.map((r) => {
@@ -920,6 +1385,9 @@ export function createExploreRouter(_prisma: PrismaClient, pool: pg.Pool): expre
         }),
         controlCounts,
         coaOptions,
+        rankingSources,
+        princetonTopics,
+        majorRankingSources,
         summary: {
           totalUniversities: Number(sum?.total ?? 0),
           rankedCount: Number(sum?.ranked ?? 0),
@@ -1002,71 +1470,489 @@ export function createExploreRouter(_prisma: PrismaClient, pool: pg.Pool): expre
     };
   }
 
-  router.get('/universities', async (req, res) => {
+  async function computeLiveFacets(
+    whereSql: string,
+    params: unknown[],
+    rankColumn: string
+  ): Promise<ExploreLiveFacets> {
+    const safeRankCol = VALID_RANK_COLUMNS.has(rankColumn) ? rankColumn : 'rankingUsNews';
+    const neStates = REGION_TO_STATES.NORTHEAST;
+    const mwStates = REGION_TO_STATES.MIDWEST;
+    const sStates = REGION_TO_STATES.SOUTH;
+    const wStates = REGION_TO_STATES.WEST;
+
+    const scalarParams = [...params, neStates, mwStates, sStates, wStates];
+    const neIdx = params.length + 1;
+    const mwIdx = params.length + 2;
+    const sIdx = params.length + 3;
+    const wIdx = params.length + 4;
+
+    const [scalarRes, stateRes, prRes] = await Promise.all([
+      pool.query<Record<string, string>>(
+        `SELECT
+          COUNT(*) FILTER (WHERE p."controlType" = 'PUBLIC')::text AS c_public,
+          COUNT(*) FILTER (WHERE p."controlType" = 'PRIVATE_NONPROFIT')::text AS c_private,
+          COUNT(*) FILTER (WHERE p."rankingUsNewsCategory" = 'NATIONAL')::text AS u_national,
+          COUNT(*) FILTER (WHERE p."rankingUsNewsCategory" = 'LIBERAL_ARTS')::text AS u_lac,
+          COUNT(*) FILTER (WHERE p."acceptanceRate" IS NOT NULL AND p."acceptanceRate" <= 0.15)::text AS a_ultra,
+          COUNT(*) FILTER (WHERE p."acceptanceRate" IS NOT NULL AND p."acceptanceRate" > 0.15 AND p."acceptanceRate" <= 0.30)::text AS a_selective,
+          COUNT(*) FILTER (WHERE p."acceptanceRate" IS NOT NULL AND p."acceptanceRate" > 0.30 AND p."acceptanceRate" <= 0.50)::text AS a_moderate,
+          COUNT(*) FILTER (WHERE p."acceptanceRate" IS NOT NULL AND p."acceptanceRate" > 0.50)::text AS a_accessible,
+          COUNT(*) FILTER (WHERE p."undergradEnrollment" IS NOT NULL AND p."undergradEnrollment" < 2000)::text AS s_tiny,
+          COUNT(*) FILTER (WHERE p."undergradEnrollment" IS NOT NULL AND p."undergradEnrollment" >= 2000 AND p."undergradEnrollment" < 5000)::text AS s_small,
+          COUNT(*) FILTER (WHERE p."undergradEnrollment" IS NOT NULL AND p."undergradEnrollment" >= 5000 AND p."undergradEnrollment" < 15000)::text AS s_medium,
+          COUNT(*) FILTER (WHERE p."undergradEnrollment" IS NOT NULL AND p."undergradEnrollment" >= 15000)::text AS s_large,
+          COUNT(*) FILTER (WHERE p."state" = ANY($${neIdx}::text[]))::text AS r_ne,
+          COUNT(*) FILTER (WHERE p."state" = ANY($${mwIdx}::text[]))::text AS r_mw,
+          COUNT(*) FILTER (WHERE p."state" = ANY($${sIdx}::text[]))::text AS r_s,
+          COUNT(*) FILTER (WHERE p."state" = ANY($${wIdx}::text[]))::text AS r_w,
+          COUNT(*) FILTER (WHERE p."nicheGrade" = 'A+')::text AS ng_aplus,
+          COUNT(*) FILTER (WHERE p."nicheGrade" = 'A')::text AS ng_a,
+          COUNT(*) FILTER (WHERE p."nicheGrade" = 'A-')::text AS ng_aminus,
+          COUNT(*) FILTER (WHERE p."nicheGrade" = 'B+')::text AS ng_bplus,
+          COUNT(*) FILTER (WHERE p."gradRate6yr" IS NOT NULL AND p."gradRate6yr" >= 0.85)::text AS g_85,
+          COUNT(*) FILTER (WHERE p."gradRate6yr" IS NOT NULL AND p."gradRate6yr" >= 0.75)::text AS g_75,
+          COUNT(*) FILTER (WHERE p."gradRate6yr" IS NOT NULL AND p."gradRate6yr" >= 0.60)::text AS g_60,
+          COUNT(*) FILTER (WHERE p."retentionRate" IS NOT NULL AND p."retentionRate" >= 0.90)::text AS ret_90,
+          COUNT(*) FILTER (WHERE p."retentionRate" IS NOT NULL AND p."retentionRate" >= 0.80)::text AS ret_80,
+          COUNT(*) FILTER (WHERE p."${safeRankCol}" IS NOT NULL AND p."${safeRankCol}" <= 20)::text AS rk_20,
+          COUNT(*) FILTER (WHERE p."${safeRankCol}" IS NOT NULL AND p."${safeRankCol}" <= 50)::text AS rk_50,
+          COUNT(*) FILTER (WHERE p."${safeRankCol}" IS NOT NULL AND p."${safeRankCol}" <= 100)::text AS rk_100,
+          COUNT(*) FILTER (WHERE p."estimatedOutOfStateCoa" IS NOT NULL AND p."estimatedOutOfStateCoa" <= 30000)::text AS coa_30k,
+          COUNT(*) FILTER (WHERE p."estimatedOutOfStateCoa" IS NOT NULL AND p."estimatedOutOfStateCoa" <= 45000)::text AS coa_45k,
+          COUNT(*) FILTER (WHERE p."estimatedOutOfStateCoa" IS NOT NULL AND p."estimatedOutOfStateCoa" <= 60000)::text AS coa_60k,
+          COUNT(*) FILTER (WHERE p."estimatedOutOfStateCoa" IS NOT NULL AND p."estimatedOutOfStateCoa" <= 75000)::text AS coa_75k
+        FROM "UniversityUndergradProfile" p
+        WHERE ${whereSql}`,
+        scalarParams
+      ),
+      pool.query<{ state: string; cnt: string }>(
+        `SELECT p."state", COUNT(*)::text AS cnt
+         FROM "UniversityUndergradProfile" p
+         WHERE ${whereSql} AND p."state" IS NOT NULL
+         GROUP BY p."state"`,
+        params
+      ),
+      pool.query<{ topic: string; cnt: string }>(
+        `SELECT topic, COUNT(*)::text AS cnt
+         FROM "UniversityUndergradProfile" p,
+              UNNEST(p."princetonTopicKeys") AS topic
+         WHERE ${whereSql}
+         GROUP BY topic`,
+        params
+      ),
+    ]);
+
+    const s = scalarRes.rows[0] ?? {};
+    const states: Record<string, number> = {};
+    for (const row of stateRes.rows) {
+      states[row.state] = Number(row.cnt);
+    }
+    const princetonTopics: Record<string, number> = {};
+    for (const row of prRes.rows) {
+      princetonTopics[row.topic] = Number(row.cnt);
+    }
+
+    return {
+      control: {
+        PUBLIC: Number(s.c_public ?? 0),
+        PRIVATE_NONPROFIT: Number(s.c_private ?? 0),
+      },
+      usnCategory: {
+        NATIONAL: Number(s.u_national ?? 0),
+        LIBERAL_ARTS: Number(s.u_lac ?? 0),
+      },
+      acceptTier: {
+        ultra: Number(s.a_ultra ?? 0),
+        selective: Number(s.a_selective ?? 0),
+        moderate: Number(s.a_moderate ?? 0),
+        accessible: Number(s.a_accessible ?? 0),
+      },
+      size: {
+        tiny: Number(s.s_tiny ?? 0),
+        small: Number(s.s_small ?? 0),
+        medium: Number(s.s_medium ?? 0),
+        large: Number(s.s_large ?? 0),
+      },
+      region: {
+        NORTHEAST: Number(s.r_ne ?? 0),
+        MIDWEST: Number(s.r_mw ?? 0),
+        SOUTH: Number(s.r_s ?? 0),
+        WEST: Number(s.r_w ?? 0),
+      },
+      states,
+      nicheGrade: {
+        'A+': Number(s.ng_aplus ?? 0),
+        A: Number(s.ng_a ?? 0),
+        'A-': Number(s.ng_aminus ?? 0),
+        'B+': Number(s.ng_bplus ?? 0),
+      },
+      gradRateMin: {
+        '85': Number(s.g_85 ?? 0),
+        '75': Number(s.g_75 ?? 0),
+        '60': Number(s.g_60 ?? 0),
+      },
+      retentionMin: {
+        '90': Number(s.ret_90 ?? 0),
+        '80': Number(s.ret_80 ?? 0),
+      },
+      rankMax: {
+        '20': Number(s.rk_20 ?? 0),
+        '50': Number(s.rk_50 ?? 0),
+        '100': Number(s.rk_100 ?? 0),
+      },
+      coaMax: {
+        '30000': Number(s.coa_30k ?? 0),
+        '45000': Number(s.coa_45k ?? 0),
+        '60000': Number(s.coa_60k ?? 0),
+        '75000': Number(s.coa_75k ?? 0),
+      },
+      princetonTopics,
+    };
+  }
+
+  async function computeCoaDistribution(
+    whereSql: string,
+    params: unknown[]
+  ): Promise<ExploreCoaDistribution> {
+    const step = 1000;
+    const binCount = 15;
+    const res = await pool.query<{ coa: number }>(
+      `SELECT p."estimatedOutOfStateCoa"::int AS coa
+       FROM "UniversityUndergradProfile" p
+       WHERE ${whereSql} AND p."estimatedOutOfStateCoa" IS NOT NULL`,
+      params
+    );
+
+    if (res.rows.length === 0) {
+      return {
+        min: null,
+        max: null,
+        actualMin: null,
+        actualMax: null,
+        step,
+        bins: [],
+      };
+    }
+
+    let actualMin = Infinity;
+    let actualMax = -Infinity;
+    for (const r of res.rows) {
+      if (r.coa < actualMin) actualMin = r.coa;
+      if (r.coa > actualMax) actualMax = r.coa;
+    }
+
+    const sliderMin = Math.floor(actualMin / step) * step;
+    const sliderMax = Math.ceil(actualMax / step) * step;
+
+    if (sliderMin >= sliderMax) {
+      return {
+        min: sliderMin,
+        max: sliderMax,
+        actualMin,
+        actualMax,
+        step,
+        bins: [{ min: sliderMin, max: sliderMax, count: res.rows.length }],
+      };
+    }
+
+    const span = sliderMax - sliderMin;
+    const binWidth = span / binCount;
+    const bins: ExploreCoaHistogramBin[] = Array.from({ length: binCount }, (_, idx) => ({
+      min: Math.round(sliderMin + idx * binWidth),
+      max: idx === binCount - 1 ? sliderMax : Math.round(sliderMin + (idx + 1) * binWidth),
+      count: 0,
+    }));
+
+    for (const r of res.rows) {
+      const idx = Math.min(binCount - 1, Math.max(0, Math.floor((r.coa - sliderMin) / binWidth)));
+      bins[idx].count += 1;
+    }
+
+    return {
+      min: sliderMin,
+      max: sliderMax,
+      actualMin,
+      actualMax,
+      step,
+      bins,
+    };
+  }
+
+  router.get('/universities', exploreCatalogRateLimiter, async (req, res) => {
     try {
       const country = typeof req.query.country === 'string' && req.query.country.trim()
         ? req.query.country.trim().toUpperCase()
         : 'US';
       const q = typeof req.query.q === 'string' ? req.query.q.trim() : '';
       const stateRaw = typeof req.query.state === 'string' ? req.query.state.trim() : '';
+      const regionRaw = typeof req.query.region === 'string' ? req.query.region.trim() : '';
       const controlRaw = typeof req.query.control === 'string' ? req.query.control.trim() : '';
+      const usnCategoryRaw = typeof req.query.usnCategory === 'string' ? req.query.usnCategory.trim() : '';
       const cipRaw = typeof req.query.cip === 'string' ? req.query.cip.trim() : '';
+      const minCoa = parseOptionalNumber(req.query.minCoa);
       const maxCoa = parseOptionalNumber(req.query.maxCoa);
       const acceptMin = parseOptionalNumber(req.query.acceptMin);
       const acceptMax = parseOptionalNumber(req.query.acceptMax);
+      const acceptTierRaw = typeof req.query.acceptTier === 'string' ? req.query.acceptTier.trim() : '';
       const satMin = parseOptionalNumber(req.query.satMin);
       const satMax = parseOptionalNumber(req.query.satMax);
+      const actMin = parseOptionalNumber(req.query.actMin);
+      const actMax = parseOptionalNumber(req.query.actMax);
+      const sizeRaw = typeof req.query.size === 'string' ? req.query.size.trim() : '';
+      const nicheGradeRaw = typeof req.query.nicheGrade === 'string' ? req.query.nicheGrade.trim() : '';
+      const gradRateMin = parseOptionalNumber(req.query.gradRateMin);
+      const retentionMin = parseOptionalNumber(req.query.retentionMin);
+      const rankMax = parseOptionalNumber(req.query.rankMax);
       const onlyRanked = req.query.onlyRanked === 'true' || req.query.onlyRanked === '1';
-      const sortKey = typeof req.query.sort === 'string' && SORT_SQL[req.query.sort] ? req.query.sort : 'default';
+      const princetonTopicRaw =
+        typeof req.query.princetonTopic === 'string' ? req.query.princetonTopic.trim() : '';
+      const princetonTopicList = splitStringList(princetonTopicRaw);
+      const majorRankingSourceRaw =
+        typeof req.query.majorRankingSource === 'string'
+          ? req.query.majorRankingSource.trim().toUpperCase()
+          : '';
+      const majorRankingSource = VALID_MAJOR_RANKING_SOURCES.has(
+        majorRankingSourceRaw as SubjectRankingSource
+      )
+        ? (majorRankingSourceRaw as SubjectRankingSource)
+        : null;
+      const majorCategory =
+        typeof req.query.majorCategory === 'string' && req.query.majorCategory.trim()
+          ? req.query.majorCategory.trim().toUpperCase()
+          : 'OVERALL';
+      const rawSort = typeof req.query.sort === 'string' ? req.query.sort.trim() : 'default';
+      const sortByRaw = typeof req.query.sortBy === 'string' ? req.query.sortBy.trim() : '';
+      const sortByRules = parseSortByParam(sortByRaw);
+      const sortKey =
+        rawSort === 'major_rank_asc'
+          ? 'major_rank_asc'
+          : SORT_SQL[rawSort]
+            ? rawSort
+            : 'default';
+      const activeRankColumn = resolveActiveRankColumn(sortKey, sortByRules);
       const page = Math.max(1, Math.floor(parseOptionalNumber(req.query.page) ?? 1));
-      const pageSize = Math.min(60, Math.max(1, Math.floor(parseOptionalNumber(req.query.pageSize) ?? 24)));
+      const pageSize = Math.min(25, Math.max(1, Math.floor(parseOptionalNumber(req.query.pageSize) ?? 24)));
+      if (page > 10) {
+        const authed = options.isAuthenticated ? await options.isAuthenticated(req) : false;
+        if (!authed) {
+          return res.status(403).json({
+            error: 'ANONYMOUS_PAGINATION_LIMIT',
+            message: 'Anonymous browsing is limited to the first 10 pages. Please sign in or refine your filters.',
+            maxAnonymousPage: 10,
+          });
+        }
+      }
       const bg = parseBackgroundFromQuery(req.query);
 
-      const where = await buildExploreWhereClause(
-        {
-          country,
-          q,
-          state: stateRaw,
-          control: controlRaw,
-          cip: cipRaw,
-          maxCoa,
-          acceptMin,
-          acceptMax,
-          satMin,
-          satMax,
-          onlyRanked,
-        },
-        getCip2UnitMap
-      );
+      const filterInput: ExploreWhereFilters = {
+        country,
+        q,
+        state: stateRaw,
+        region: regionRaw,
+        control: controlRaw,
+        usnCategory: usnCategoryRaw,
+        cip: cipRaw,
+        minCoa,
+        maxCoa,
+        acceptMin,
+        acceptMax,
+        acceptTier: acceptTierRaw,
+        satMin,
+        satMax,
+        actMin,
+        actMax,
+        size: sizeRaw,
+        nicheGrade: nicheGradeRaw,
+        gradRateMin,
+        retentionMin,
+        rankMax,
+        rankColumn: activeRankColumn,
+        onlyRanked,
+        princetonTopic: princetonTopicList.length > 0 ? princetonTopicList : null,
+      };
+
+      const where = await buildExploreWhereClause(filterInput, getCip2UnitMap);
 
       if (where.emptyShortCircuit) {
-        return res.json({ items: [], pagination: { page, pageSize, total: 0, totalPages: 1 } });
+        return res.json({
+          items: [],
+          pagination: { page, pageSize, total: 0, totalPages: 1 },
+          facets: createEmptyLiveFacets(),
+        });
       }
+
+      const coaBaseWhere =
+        minCoa !== null || maxCoa !== null
+          ? await buildExploreWhereClause(
+              { ...filterInput, minCoa: null, maxCoa: null },
+              getCip2UnitMap
+            )
+          : where;
 
       const { whereSql, params } = where;
       const offset = (page - 1) * pageSize;
 
-      const countRes = await pool.query<{ total: string }>(
-        `SELECT COUNT(*)::text AS total FROM "UniversityUndergradProfile" p WHERE ${whereSql}`,
-        params
-      );
+      const [countRes, facets, coaDistribution] = await Promise.all([
+        pool.query<{ total: string }>(
+          `SELECT COUNT(*)::text AS total FROM "UniversityUndergradProfile" p WHERE ${whereSql}`,
+          params
+        ),
+        computeLiveFacets(whereSql, params, activeRankColumn),
+        coaBaseWhere.emptyShortCircuit
+          ? Promise.resolve({
+              min: null,
+              max: null,
+              actualMin: null,
+              actualMax: null,
+              step: 1000,
+              bins: [],
+            })
+          : computeCoaDistribution(coaBaseWhere.whereSql, coaBaseWhere.params),
+      ]);
+      facets.coaDistribution = coaDistribution;
       const total = Number(countRes.rows[0]?.total ?? 0);
       const totalPages = Math.max(1, Math.ceil(total / pageSize));
 
-      const limitIdx = params.length + 1;
-      const offsetIdx = params.length + 2;
-      const rowsRes = await pool.query<ProfileDbRow>(
-        `SELECT ${PROFILE_SELECT_COLS}
+      const cip2ForMajorJoin = /^\d{2}$/.test(cipRaw) ? cipRaw : null;
+      const sortByRequestsMajor = sortByRules.some((r) => r.field === 'majorRank');
+      const shouldJoinMajor = Boolean(
+        majorRankingSource || ((sortKey === 'major_rank_asc' || sortByRequestsMajor) && cip2ForMajorJoin)
+      );
+
+      const queryParams: unknown[] = [...params];
+      let majorJoinSql = '';
+      let majorSelectSql = '';
+
+      if (shouldJoinMajor) {
+        const mrConditions: string[] = [];
+        if (majorRankingSource) {
+          const srcIdx = queryParams.push(majorRankingSource);
+          mrConditions.push(`mr_sub."source" = $${srcIdx}`);
+        }
+        if (cip2ForMajorJoin) {
+          const cipIdx = queryParams.push(cip2ForMajorJoin);
+          mrConditions.push(`mr_sub."cip2" = $${cipIdx}`);
+        }
+        const catIdx = queryParams.push(majorCategory);
+        mrConditions.push(`mr_sub."category" = $${catIdx}`);
+
+        majorJoinSql = `
+          LEFT JOIN (
+            SELECT DISTINCT ON (mr_sub."universityId")
+              mr_sub."universityId",
+              mr_sub."source",
+              mr_sub."category",
+              mr_sub."sourceSubjectName",
+              mr_sub."degreeScope",
+              mr_sub."cip2",
+              mr_sub."standardMajorId",
+              mr_sub."rankInteger",
+              mr_sub."rankUpper",
+              mr_sub."rankDisplay",
+              mr_sub."tieCount",
+              mr_sub."totalRanked",
+              mr_sub."year",
+              mr_sub."snapshotDate",
+              mr_sub."verificationId"
+            FROM "MajorRanking" mr_sub
+            WHERE ${mrConditions.join(' AND ')}
+            ORDER BY mr_sub."universityId", mr_sub."year" DESC, mr_sub."rankInteger" ASC
+          ) mr ON mr."universityId" = p."universityId"
+        `;
+        majorSelectSql = `,
+          mr."source" AS "mr_source",
+          mr."category" AS "mr_category",
+          mr."sourceSubjectName" AS "mr_sourceSubjectName",
+          mr."degreeScope" AS "mr_degreeScope",
+          mr."cip2" AS "mr_cip2",
+          mr."standardMajorId" AS "mr_standardMajorId",
+          mr."rankInteger" AS "mr_rankInteger",
+          mr."rankUpper" AS "mr_rankUpper",
+          mr."rankDisplay" AS "mr_rankDisplay",
+          mr."tieCount" AS "mr_tieCount",
+          mr."totalRanked" AS "mr_totalRanked",
+          mr."year" AS "mr_year",
+          mr."snapshotDate" AS "mr_snapshotDate",
+          mr."verificationId" AS "mr_verificationId"
+        `;
+      }
+
+      let orderBySql: string;
+      const multiSortSql =
+        sortByRules.length > 0 ? buildMultiSortOrderBySql(sortByRules, shouldJoinMajor) : null;
+      if (multiSortSql) {
+        orderBySql = multiSortSql;
+      } else if (sortKey === 'major_rank_asc' && shouldJoinMajor) {
+        orderBySql = 'mr."rankInteger" ASC NULLS LAST, p."rankingUsNews" ASC NULLS LAST, p."nameEn" ASC';
+      } else if (princetonTopicList.length > 0 && sortKey === 'default') {
+        const topicOrderIdx = queryParams.push(princetonTopicList);
+        orderBySql = `(
+          SELECT MIN((elem->>'rank')::int)
+          FROM jsonb_array_elements(COALESCE(p."princetonReviewBadges", '[]'::jsonb)) elem
+          WHERE elem->>'listKey' = ANY($${topicOrderIdx}::text[])
+        ) ASC NULLS LAST, p."rankingUsNews" ASC NULLS LAST, p."nameEn" ASC`;
+      } else {
+        orderBySql = SORT_SQL[sortKey] ?? SORT_SQL.default;
+      }
+
+      const limitIdx = queryParams.push(pageSize);
+      const offsetIdx = queryParams.push(offset);
+
+      type ProfileWithOptionalMajorRow = ProfileDbRow & {
+        mr_source?: string | null;
+        mr_category?: string | null;
+        mr_sourceSubjectName?: string | null;
+        mr_degreeScope?: string | null;
+        mr_cip2?: string | null;
+        mr_standardMajorId?: string | null;
+        mr_rankInteger?: number | null;
+        mr_rankUpper?: number | null;
+        mr_rankDisplay?: string | null;
+        mr_tieCount?: number | null;
+        mr_totalRanked?: number | null;
+        mr_year?: number | null;
+        mr_snapshotDate?: Date | string | null;
+        mr_verificationId?: string | null;
+      };
+
+      const rowsRes = await pool.query<ProfileWithOptionalMajorRow>(
+        `SELECT ${PROFILE_SELECT_COLS}${majorSelectSql}
          FROM "UniversityUndergradProfile" p
+         ${majorJoinSql}
          WHERE ${whereSql}
-         ORDER BY ${SORT_SQL[sortKey]}
+         ORDER BY ${orderBySql}
          LIMIT $${limitIdx} OFFSET $${offsetIdx}`,
-        [...params, pageSize, offset]
+        queryParams
       );
 
       res.json({
-        items: rowsRes.rows.map((r) => mapProfileRow(r, bg)),
+        items: rowsRes.rows.map((r) => {
+          const matchedMajorRanking: MajorRankingItem | null | undefined = shouldJoinMajor
+            ? r.mr_source && r.mr_rankInteger != null && r.mr_year != null && r.mr_verificationId
+              ? mapMajorRankingRow({
+                  universityId: r.universityId,
+                  source: r.mr_source,
+                  category: r.mr_category ?? 'OVERALL',
+                  sourceSubjectName: r.mr_sourceSubjectName ?? '',
+                  degreeScope: r.mr_degreeScope ?? 'UNDERGRAD',
+                  cip2: r.mr_cip2 ?? null,
+                  standardMajorId: r.mr_standardMajorId ?? null,
+                  rankInteger: r.mr_rankInteger,
+                  rankUpper: r.mr_rankUpper ?? null,
+                  rankDisplay: r.mr_rankDisplay ?? null,
+                  tieCount: r.mr_tieCount ?? 0,
+                  totalRanked: r.mr_totalRanked ?? null,
+                  year: r.mr_year,
+                  snapshotDate: r.mr_snapshotDate ?? null,
+                  verificationId: r.mr_verificationId,
+                })
+              : null
+            : undefined;
+          return mapProfileRow(r, bg, matchedMajorRanking);
+        }),
         pagination: { page, pageSize, total, totalPages },
+        facets,
       });
     } catch (err) {
       console.error('[Explore] Failed to query universities:', err);
@@ -1074,7 +1960,7 @@ export function createExploreRouter(_prisma: PrismaClient, pool: pg.Pool): expre
     }
   });
 
-  router.get('/universities/:universityId', async (req, res) => {
+  router.get('/universities/:universityId', exploreCatalogRateLimiter, async (req, res) => {
     try {
       const { universityId } = req.params;
       const bg = parseBackgroundFromQuery(req.query);
@@ -1189,6 +2075,31 @@ export function createExploreRouter(_prisma: PrismaClient, pool: pg.Pool): expre
         }
       }
 
+      const [lineageRes, majorRankingRes] = await Promise.all([
+        pool.query<LineageDbRow>(
+          `SELECT
+            "universityId", "source", "category", "year", "rankInteger", "rankUpper",
+            "rankDisplay", "letterGrade", "score", "totalRanked", "tieCount",
+            "reviewCount", "isGlobal", "verificationId", "metadataJson"
+           FROM "UniversityRankingLineage"
+           WHERE "universityId" = $1 AND "isVerified" = true
+           ORDER BY "source" ASC, "year" DESC, "rankInteger" ASC`,
+          [universityId]
+        ),
+        pool.query<MajorRankingDbRow>(
+          `SELECT
+            "universityId", "source", "category", "sourceSubjectName", "degreeScope",
+            "cip2", "standardMajorId", "rankInteger", "rankUpper", "rankDisplay",
+            "tieCount", "totalRanked", "year", "snapshotDate", "verificationId"
+           FROM "MajorRanking"
+           WHERE "universityId" = $1
+           ORDER BY "source" ASC, "year" DESC,
+             CASE WHEN "category" = 'OVERALL' THEN 0 ELSE 1 END,
+             "rankInteger" ASC`,
+          [universityId]
+        ),
+      ]);
+
       const mapped = mapProfileRow(profileRow, bg);
       const detail: ExploreUniversityDetail = {
         ...mapped,
@@ -1199,6 +2110,8 @@ export function createExploreRouter(_prisma: PrismaClient, pool: pg.Pool): expre
         },
         programs,
         cdsHighlights,
+        rankingLineages: lineageRes.rows.map(mapLineageRow),
+        majorRankings: majorRankingRes.rows.map(mapMajorRankingRow),
       };
       res.json(detail);
     } catch (err) {
@@ -1210,20 +2123,65 @@ export function createExploreRouter(_prisma: PrismaClient, pool: pg.Pool): expre
   async function hydrateCompareItems(
     uniqueIds: string[],
     bg: StudentBackground | null,
-    maxProgramsPerUni = 8
+    maxProgramsPerUni = 8,
+    intendedCip?: string | null
   ): Promise<ExploreCompareItem[]> {
     if (uniqueIds.length === 0) return [];
     const safeMaxPrograms = Math.max(1, Math.min(20, Math.floor(maxProgramsPerUni)));
+    const normalizedCip =
+      typeof intendedCip === 'string' && /^\d{2}$/.test(intendedCip.trim())
+        ? intendedCip.trim()
+        : bg?.intendedCip && /^\d{2}$/.test(bg.intendedCip.trim())
+          ? bg.intendedCip.trim()
+          : null;
 
-    const profilesRes = await pool.query<ProfileDbRow>(
-      `SELECT ${PROFILE_SELECT_COLS}
-       FROM "UniversityUndergradProfile" p
-       WHERE p."universityId" = ANY($1::text[])`,
-      [uniqueIds]
-    );
+    const [profilesRes, lineagesRes, majorRankingsRes] = await Promise.all([
+      pool.query<ProfileDbRow>(
+        `SELECT ${PROFILE_SELECT_COLS}
+         FROM "UniversityUndergradProfile" p
+         WHERE p."universityId" = ANY($1::text[])`,
+        [uniqueIds]
+      ),
+      pool.query<LineageDbRow>(
+        `SELECT
+          "universityId", "source", "category", "year", "rankInteger", "rankUpper",
+          "rankDisplay", "letterGrade", "score", "totalRanked", "tieCount",
+          "reviewCount", "isGlobal", "verificationId", "metadataJson"
+         FROM "UniversityRankingLineage"
+         WHERE "universityId" = ANY($1::text[]) AND "isVerified" = true
+         ORDER BY "year" DESC, "rankInteger" ASC`,
+        [uniqueIds]
+      ),
+      pool.query<MajorRankingDbRow>(
+        `SELECT
+          "universityId", "source", "category", "sourceSubjectName", "degreeScope",
+          "cip2", "standardMajorId", "rankInteger", "rankUpper", "rankDisplay",
+          "tieCount", "totalRanked", "year", "snapshotDate", "verificationId"
+         FROM "MajorRanking"
+         WHERE "universityId" = ANY($1::text[])
+         ORDER BY "year" DESC,
+           CASE WHEN "category" = 'OVERALL' THEN 0 ELSE 1 END,
+           "rankInteger" ASC`,
+        [uniqueIds]
+      ),
+    ]);
 
     const profileById = new Map(profilesRes.rows.map((r) => [r.universityId, r]));
     const unitIds = profilesRes.rows.map((r) => r.unitId).filter((u): u is string => Boolean(u));
+
+    const lineagesByUni = new Map<string, RankingSnapshot[]>();
+    for (const r of lineagesRes.rows) {
+      const list = lineagesByUni.get(r.universityId) ?? [];
+      list.push(mapLineageRow(r));
+      lineagesByUni.set(r.universityId, list);
+    }
+
+    const majorRankingsByUni = new Map<string, MajorRankingItem[]>();
+    for (const r of majorRankingsRes.rows) {
+      const list = majorRankingsByUni.get(r.universityId) ?? [];
+      list.push(mapMajorRankingRow(r));
+      majorRankingsByUni.set(r.universityId, list);
+    }
 
     const programsByUnit = new Map<string, ExploreProgramItem[]>();
     if (unitIds.length > 0) {
@@ -1285,17 +2243,73 @@ export function createExploreRouter(_prisma: PrismaClient, pool: pg.Pool): expre
     for (const id of uniqueIds) {
       const row = profileById.get(id);
       if (!row) continue;
+      const mapped = mapProfileRow(row, bg);
+      const rawMajorRankings = majorRankingsByUni.get(id) ?? [];
+      const sortedMajorRankings = normalizedCip
+        ? [...rawMajorRankings].sort((a, b) => {
+            const aMatch = a.cip2 === normalizedCip ? 0 : 1;
+            const bMatch = b.cip2 === normalizedCip ? 0 : 1;
+            if (aMatch !== bMatch) return aMatch - bMatch;
+            return a.rankInteger - b.rankInteger;
+          })
+        : rawMajorRankings;
+
+      const overallSnapshots =
+        lineagesByUni.get(id) ??
+        (mapped.rankingsSummary
+          ? (Object.values(mapped.rankingsSummary).filter(Boolean) as RankingSnapshot[])
+          : []);
+
+      const divergences = detectRankingDivergences({
+        overallSnapshots,
+        majorRankings: sortedMajorRankings,
+        targetCip: normalizedCip,
+      });
+
       items.push({
-        ...mapProfileRow(row, bg),
+        ...mapped,
         topPrograms: row.unitId ? programsByUnit.get(row.unitId) ?? [] : [],
+        majorRankings: sortedMajorRankings,
+        divergences,
       });
     }
     return items;
   }
 
-  router.post('/compare', async (req, res) => {
+  router.get('/compare', exploreCatalogRateLimiter, async (req, res) => {
     try {
-      const body = req.body as { universityIds?: unknown; background?: StudentBackground };
+      const idsRaw = typeof req.query.ids === 'string' ? req.query.ids : '';
+      const uniqueIds = Array.from(
+        new Set(
+          idsRaw
+            .split(',')
+            .map((id) => id.trim())
+            .filter((id) => id.length > 0)
+        )
+      ).slice(0, 12);
+
+      if (uniqueIds.length === 0) {
+        return res.status(400).json({ error: 'VALIDATION_ERROR', message: 'At least one universityId is required in ids' });
+      }
+
+      const bg = parseBackgroundFromQuery(req.query);
+      const intendedCip =
+        typeof req.query.intendedCip === 'string' ? req.query.intendedCip.trim() : null;
+      const items = await hydrateCompareItems(uniqueIds, bg, 8, intendedCip);
+      res.json({ items });
+    } catch (err) {
+      console.error('[Explore] Failed to compare universities (GET):', err);
+      res.status(500).json({ error: 'INTERNAL_SERVER_ERROR' });
+    }
+  });
+
+  router.post('/compare', exploreCatalogRateLimiter, async (req, res) => {
+    try {
+      const body = req.body as {
+        universityIds?: unknown;
+        background?: StudentBackground;
+        intendedCip?: unknown;
+      };
       if (!Array.isArray(body?.universityIds)) {
         return res.status(400).json({ error: 'VALIDATION_ERROR', message: 'universityIds must be an array' });
       }
@@ -1319,11 +2333,22 @@ export function createExploreRouter(_prisma: PrismaClient, pool: pg.Pool): expre
               sat: parseOptionalNumber(body.background.sat),
               act: parseOptionalNumber(body.background.act),
               annualBudgetUsd: parseOptionalNumber(body.background.annualBudgetUsd),
+              intendedCip:
+                typeof body.background.intendedCip === 'string'
+                  ? body.background.intendedCip.trim()
+                  : null,
               sensitivity: parseSensitivity(body.background.sensitivity),
             }
           : null;
 
-      const items = await hydrateCompareItems(uniqueIds, bg, 8);
+      const intendedCip =
+        typeof body.intendedCip === 'string'
+          ? body.intendedCip.trim()
+          : typeof body.background?.intendedCip === 'string'
+            ? body.background.intendedCip.trim()
+            : null;
+
+      const items = await hydrateCompareItems(uniqueIds, bg, 8, intendedCip);
       res.json({ items });
     } catch (err) {
       console.error('[Explore] Failed to compare universities:', err);
@@ -1331,7 +2356,7 @@ export function createExploreRouter(_prisma: PrismaClient, pool: pg.Pool): expre
     }
   });
 
-  router.post('/shortlists/share', async (req, res) => {
+  router.post('/shortlists/share', exploreWriteRateLimiter, requireAltcha, async (req, res) => {
     try {
       const body = req.body as Partial<CreateSharedShortlistRequest> | null;
       if (!body || !Array.isArray(body.items)) {
@@ -1364,7 +2389,7 @@ export function createExploreRouter(_prisma: PrismaClient, pool: pg.Pool): expre
       const id = crypto.randomUUID();
       const token = crypto.randomBytes(8).toString('base64url');
 
-      const insertRes = await pool.query<{ createdAt: Date | string }>(
+      const insertRes = await writePool.query<{ createdAt: Date | string }>(
         `INSERT INTO "SharedShortlistSnapshot" ("id", "token", "title", "familySummary", "backgroundJson", "itemsJson")
          VALUES ($1, $2, $3, $4, $5::jsonb, $6::jsonb)
          RETURNING "createdAt"`,
@@ -1403,7 +2428,7 @@ export function createExploreRouter(_prisma: PrismaClient, pool: pg.Pool): expre
         return res.status(400).json({ error: 'VALIDATION_ERROR', message: 'Invalid share token' });
       }
 
-      const snapRes = await pool.query<{
+      const snapRes = await writePool.query<{
         token: string;
         title: string;
         familySummary: string | null;
@@ -1464,7 +2489,13 @@ export function createExploreRouter(_prisma: PrismaClient, pool: pg.Pool): expre
     }
   });
 
-  router.post('/chat', async (req, res) => {
+  router.post(
+    '/chat',
+    express.json({ limit: '16kb' }),
+    exploreChatRateLimiter,
+    requireAltcha,
+    llmTokenBudgetMiddleware,
+    async (req, res) => {
     try {
       const body = req.body as Partial<DiscoveryChatRequest> | null;
       if (!body || !Array.isArray(body.messages)) {
@@ -1505,10 +2536,12 @@ export function createExploreRouter(_prisma: PrismaClient, pool: pg.Pool): expre
           : null;
 
       const catalogContext = await getCatalogProvenanceContext();
-      const response = await handleDiscoveryChat(
-        { messages, currentCriteria, previousMatchCount, language },
-        previewCriteriaMatches,
-        catalogContext
+      const response = await llmConcurrencyLimit(() =>
+        handleDiscoveryChat(
+          { messages, currentCriteria, previousMatchCount, language },
+          previewCriteriaMatches,
+          catalogContext
+        )
       );
       res.json(response);
     } catch (err) {
@@ -1517,7 +2550,7 @@ export function createExploreRouter(_prisma: PrismaClient, pool: pg.Pool): expre
     }
   });
 
-  router.post('/chat/preview', async (req, res) => {
+  router.post('/chat/preview', exploreCatalogRateLimiter, async (req, res) => {
     try {
       const rawBody = req.body as Record<string, unknown> | null;
       const rawCriteria =

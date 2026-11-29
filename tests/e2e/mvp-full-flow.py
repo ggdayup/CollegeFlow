@@ -214,9 +214,10 @@ def run_e2e():
 
             # ─── TEST 11: Create Comparison ───
             log("TEST 11: Create University Comparison")
-            unis = api("GET", "/api/universities")
-            assert isinstance(unis, list) and len(unis) > 0, f"No universities: {unis}"
-            uni_ids = [{"universityId": u["id"]} for u in unis[:2]]
+            unis_resp = api("GET", "/api/explore/universities?page=1&pageSize=20")
+            unis = unis_resp.get("items", []) if isinstance(unis_resp, dict) else []
+            assert isinstance(unis, list) and len(unis) >= 2, f"No universities: {unis_resp}"
+            uni_ids = [{"universityId": u["universityId"]} for u in unis[:2]]
             print(f"  Universities: {unis[0]['nameEn']}, {unis[1]['nameEn']}")
 
             resp = api("POST", "/api/comparison", cookies=student_cookie_str, body={
@@ -367,9 +368,10 @@ def run_e2e():
 
             # ─── TEST 20: University Detail API ───
             log("TEST 20: University Detail API")
-            unis = api("GET", "/api/universities")
+            unis_resp = api("GET", "/api/explore/universities?page=1&pageSize=20")
+            unis = unis_resp.get("items", []) if isinstance(unis_resp, dict) else []
             if isinstance(unis, list) and len(unis) > 0:
-                uni_id = unis[0]["id"]
+                uni_id = unis[0]["universityId"]
                 resp = api("GET", f"/api/ipeds/university/{uni_id}")
                 assert "error" not in resp, f"University detail failed: {resp}"
                 assert "nameEn" in resp or "metrics" in resp, f"Unexpected response: {resp}"
@@ -381,7 +383,7 @@ def run_e2e():
             # ─── TEST 21: University Detail Page Renders ───
             log("TEST 21: University Detail Page (Frontend)")
             if isinstance(unis, list) and len(unis) > 0:
-                uni_id = unis[0]["id"]
+                uni_id = unis[0]["universityId"]
                 student_page.goto(f"{APP}/university/{uni_id}", wait_until="domcontentloaded", timeout=15000)
                 student_page.wait_for_timeout(2000)
                 html = student_page.content()

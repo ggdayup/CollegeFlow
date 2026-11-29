@@ -1,6 +1,6 @@
 /**
- * @intent Public read-only family shortlist discussion and print-handout page at /share/:token (PRD-403).
- * @constraint Require zero login, enforce zero outbound external URLs, and display only verifiable IPEDS/CDS metrics.
+ * @intent: Public read-only family shortlist discussion and print-handout page at /share/:token (PRD-403).
+ * @hard-gate: Require zero login, enforce zero outbound external URLs, and display only verifiable IPEDS/CDS metrics.
  */
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useParams } from 'react-router-dom';

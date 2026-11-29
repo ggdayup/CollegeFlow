@@ -1,3 +1,8 @@
+"""
+@intent: FastAPI catalog crawler microservice exposing crawl trigger and task status endpoints for university curriculum extraction.
+@rejected: Never run Scrapy/Twisted inside FastAPI or Celery worker threads; isolate crawls via subprocess `scrapy runspider`.
+@hard-gate: Local `BackgroundTasks` + JSON status files are first-class; Celery/Redis must remain optional.
+"""
 import os
 import uuid
 import json

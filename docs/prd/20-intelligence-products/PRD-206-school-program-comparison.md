@@ -1,6 +1,6 @@
 # PRD-206: School / Program Comparison
 
-Status: Draft
+Status: Active (Core comparison shipped at `/compare`)
 
 ## Depends On
 

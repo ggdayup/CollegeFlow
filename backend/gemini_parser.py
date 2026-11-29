@@ -1,3 +1,7 @@
+"""
+@intent: Gemini structured curriculum extractor with deterministic heuristic fallback for university catalog text.
+@hard-gate: On LLM `RESOURCE_EXHAUSTED` or rate-limit errors, automatically fall back to deterministic regex/heuristic parsing for credits, required courses, and prerequisites.
+"""
 import os
 from typing import List, Optional
 from pydantic import BaseModel, Field

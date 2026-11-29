@@ -1,6 +1,6 @@
 # PRD-307: Landing Page (Public Homepage)
 
-**Status**: Approved (Aligned via /grill-me interactive session)
+**Status**: Superseded for `/` by [PRD-309](PRD-309-conversational-discovery-entry.md) (Retained as reference for marketing showcase and unauthenticated overview sections)
 
 ## Downstream Consumers
 

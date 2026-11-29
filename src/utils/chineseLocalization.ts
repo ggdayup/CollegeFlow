@@ -1,6 +1,6 @@
 /**
- * @intent Zero-dependency bidirectional Simplified/Traditional Chinese localization helpers for UI labels, university names, and authoritative data provenance text.
- * @constraint Keep mappings pure and lossless for common academic, admissions, and government-source terms.
+ * @intent: Zero-dependency bidirectional Simplified/Traditional Chinese localization helpers for UI labels, university names, and authoritative data provenance text.
+ * @hard-gate: Keep mappings pure and lossless for common academic, admissions, and government-source terms.
  */
 
 // Common character mappings for academic terms and university names

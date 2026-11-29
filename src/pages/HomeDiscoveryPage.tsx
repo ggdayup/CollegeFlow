@@ -1,6 +1,7 @@
 /**
- * @intent Conversational zero-barrier landing entry (/) with starter topics, structured criteria extraction, and live DB handoff to /explore (PRD-309).
- * @constraint Never render dense data tables on / or external outbound university links; all match counts come strictly from PostgreSQL IPEDS.
+ * @intent: Conversational zero-barrier landing entry (/) with starter topics, structured criteria extraction, and live DB handoff to /explore (PRD-309).
+ * @hard-gate: All match counts come strictly from PostgreSQL IPEDS.
+ * @rejected: Never render dense data tables on / or external outbound university links.
  */
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';

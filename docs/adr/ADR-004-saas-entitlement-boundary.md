@@ -38,7 +38,7 @@ graph TD
 ### Architectural Specifications
 
 1.  **User Schema Fields**: The database `User` model holds clear, provider-agnostic monetization markers:
-    *   `role`: `'GUEST' | 'FREE' | 'PRO' | 'ADMIN'`
+    *   `role`: `'GUEST' | 'FREE' | 'PRO' | 'COUNSELOR' | 'ADMIN'`
     *   `subscriptionStatus`: `'active' | 'trialing' | 'canceled' | 'none'`
     *   `subscriptionEndsAt`: `DateTime?`
 2.  **Entitlement Gates (Unified Client-Side Gating Hooks)**: Create a unified react hook `useEntitlements()` that maps plans to specific permission flags:

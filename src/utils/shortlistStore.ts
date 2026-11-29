@@ -1,6 +1,6 @@
 /**
- * @intent Local storage state and workspace sync for student background, shortlist items, and shared snapshot import (PRD-011, PRD-403).
- * @constraint Sanitize all persisted values at the storage boundary and broadcast updates across open tabs/components.
+ * @intent: Local storage state and workspace sync for student background, shortlist items, and shared snapshot import (PRD-011, PRD-403).
+ * @hard-gate: Sanitize all persisted values at the storage boundary and broadcast updates across open tabs/components.
  */
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import type {

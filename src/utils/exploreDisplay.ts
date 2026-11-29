@@ -1,6 +1,6 @@
 /**
- * @intent Shared bilingual formatting helpers for explore metrics, tier/budget labels, and plain-language authoritative data source presentation (PRD-002, PRD-309).
- * @constraint Keep formatting pure and consistent across HomeDiscoveryPage, ExploreSchoolsPage, ComparisonPage, UniversityDetailPage, SharedShortlistPage, and tieringEngine.
+ * @intent: Shared bilingual formatting helpers for explore metrics, tier/budget labels, and plain-language authoritative data source presentation (PRD-002, PRD-309).
+ * @hard-gate: Keep formatting pure and consistent across HomeDiscoveryPage, ExploreSchoolsPage, ComparisonPage, UniversityDetailPage, SharedShortlistPage, and tieringEngine.
  */
 import type { AdmissionTier, BudgetFit, ControlType } from '../types/explore.ts';
 import { toTraditional } from './chineseLocalization.ts';

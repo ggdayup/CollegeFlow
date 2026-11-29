@@ -1,6 +1,6 @@
 # PRD-303: Program Comparison
 
-Status: Draft
+Status: Active (Core comparison shipped at `/compare`)
 
 ## Depends On
 

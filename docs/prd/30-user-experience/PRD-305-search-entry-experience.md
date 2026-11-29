@@ -1,6 +1,6 @@
 # PRD-305: Search Entry Experience
 
-**Status**: Approved (Aligned via /grill-me interactive session)
+**Status**: Supporting (Root `/` entry is owned by [PRD-309](PRD-309-conversational-discovery-entry.md); this PRD governs query parsing, gap states, and search component semantics across `/` and `/explore`)
 
 ## Downstream Consumers
 

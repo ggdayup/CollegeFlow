@@ -1,6 +1,6 @@
 /**
- * @intent Local persistence and URL handoff helpers for conversational university discovery (PRD-309).
- * @constraint Keep criteria serialization aligned 1:1 with /explore URL query params and /api/explore/universities filters.
+ * @intent: Local persistence and URL handoff helpers for conversational university discovery (PRD-309).
+ * @hard-gate: Keep criteria serialization aligned 1:1 with /explore URL query params and /api/explore/universities filters.
  */
 import type {
   ControlType,

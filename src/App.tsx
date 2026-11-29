@@ -1,8 +1,8 @@
 /**
  * @license
  * SPDX-License-Identifier: Apache-2.0
- * @intent Root SPA router and ExploreShell navigation separating conversational home (/), data workbench (/explore), detail, and compare routes (PRD-309).
- * @constraint Keep zero-barrier exploration unlocked on /, /explore, /university/:id, and /compare without login redirects.
+ * @intent: Root SPA router and ExploreShell navigation separating conversational home (/), data workbench (/explore), detail, and compare routes (PRD-309).
+ * @hard-gate: Keep zero-barrier exploration unlocked on /, /explore, /university/:id, and /compare without login redirects.
  */
 
 import { useState, useMemo, useEffect } from 'react';

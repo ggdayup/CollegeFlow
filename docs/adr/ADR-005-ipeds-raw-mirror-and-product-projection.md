@@ -215,8 +215,6 @@ memory/ipeds/import-runs/
 
 Reports must include source file hashes, release metadata, imported table counts, validation results, curated projection counts, eligibility distribution, sample institutions checked, and diff summaries for reruns or final releases.
 
-Plane issues should store only summary results and report paths, not long import logs.
-
 ---
 
 ## Validation Gates

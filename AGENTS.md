@@ -7,24 +7,21 @@
 - `graphify-out/` — Local knowledge graph (`GRAPH_REPORT.md` and `graph.json`) for fast architectural orientation and dependency queries.
 - 必须及时提取对话中的用户新需求，整理并以 PRD 文档的形式记录到 `docs/prd/` 目录中，确保项目的需求追踪机制完整。
 
-## Graphify Knowledge Graph
+## Graphify & Stigmergy Orientation
 
-- Before broad code exploration or cross-module changes, inspect `graphify-out/GRAPH_REPORT.md` and `graphify-out/graph.json` (or run `graphify query`, `graphify explain`, or `graphify path`) to map god nodes, communities, and dependencies first.
-- `graphify-out/` is local and gitignored. A git post-commit hook automatically rebuilds the code graph after commits; run `/graphify . --update` manually when docs, PRDs, or other non-code knowledge change significantly.
+- Before broad code exploration or cross-module changes:
+  1. Run `python3 ~/.gemini/scripts/stigmergy_sense.py --radar` to sense in-code `@hard-gate`, `@rejected`, and `@adr-decision` invariants across core modules.
+  2. Inspect `graphify-out/GRAPH_REPORT.md` / `graphify-out/graph.json` (or run `graphify query`, `graphify explain`, `graphify path`) for live module, model, and route topology instead of relying on static hand-written inventories.
+- `graphify-out/` is local and gitignored. A git post-commit hook automatically rebuilds the code graph after commits; run `/graphify . --update` manually when docs or PRDs change significantly.
 
 ## Architecture Map
 
-Read these documents first before making any structural changes:
-
 | Doc | Purpose |
 |-----|---------|
-| [01-system-overview](docs/architecture/01-system-overview.md) | C4 architecture, 5 containers, communication paths |
-| [02-module-architecture](docs/architecture/02-module-architecture.md) | Code organization, server.ts sections, frontend modules |
-| [03-data-architecture](docs/architecture/03-data-architecture.md) | 4 data domains, role vs userType resolution |
-| [04-auth-security-architecture](docs/architecture/04-auth-security-architecture.md) | Auth flow, unified user model, entitlement enforcement |
-| [05-api-contracts](docs/architecture/05-api-contracts.md) | All API routes grouped by domain |
-| [06-deployment](docs/architecture/06-deployment.md) | Dev setup, env vars, production checklist |
-| [07-developer-guide](docs/architecture/07-developer-guide.md) | Onboarding, how-tos, common pitfalls |
+| [01-system-overview](docs/architecture/01-system-overview.md) | C4 container topology, ports, data domains, auth & entitlement boundaries |
+| [02-production-checklist](docs/architecture/02-production-checklist.md) | Production deployment architecture and pre-launch checklist |
+| [ADRs](docs/adr/README.md) | Macro architecture decision records (`ADR-001`–`ADR-006`) |
+| [README](README.md) & [.env.example](.env.example) | Single source of truth for local setup and environment variables |
 
 ## System Containers
 
@@ -40,8 +37,8 @@ Browser (:38030) ←Vite→ Express BFF (:38090) ←Prisma PG Adapter→ Postgre
 | React SPA | 38030 | Vite + React 19 + Tailwind | UI rendering, client routing |
 | Express BFF | 38090 | Express + Better Auth + Prisma 7 | Auth, API, entitlements, PDF, Stripe |
 | FastAPI Pipeline | 38080 | FastAPI + Scrapy + Celery | Data ingestion, crawling, IPEDS ETL |
-| PostgreSQL | 35432 | pgvector/pg16 | All persistent data (25+ models) |
-| Redis | 36379 | redis:alpine | Better Auth sessions, comparison cache |
+| PostgreSQL | 35432 | pgvector/pg16 | All persistent data (`prisma/schema.prisma`) |
+| Redis | 36379 | redis:alpine | Proxy and comparison cache (in-memory fallback) |
 
 ### Key Architecture Decisions
 
@@ -63,36 +60,16 @@ Browser (:38030) ←Vite→ Express BFF (:38090) ←Prisma PG Adapter→ Postgre
 ## Project Directory Map
 
 ```
-docs/architecture/    ← System architecture docs (7 files + index)
-docs/prd/             ← Product requirements (30+ PRDs, 7 categories)
-docs/adr/             ← Architecture Decision Records (6 ADRs)
+docs/architecture/    ← System overview & production checklist
+docs/prd/             ← Product requirements (anchored on PRD-011)
+docs/adr/             ← Architecture Decision Records (ADR-001 ~ ADR-006)
 docs/customer-research/ ← User research and personas
-docs/design/          ← Technical design specifications
 
-server/               ← Express BFF (~2300 lines monolith)
-  server.ts           ← All routes, auth, middleware in single file
-  email.ts            ← Email transporter and templates
-  stripe.ts           ← Stripe checkout, webhook, subscription
-  pdfGenerator.tsx    ← PDF report generation (@react-pdf/renderer)
-
-src/                  ← React frontend
-  pages/              ← 14 route-level components (Login, Register, Join, CounselorDashboard, StudentProfile, Comparison, etc.)
-  components/         ← 15 shared UI components
-  utils/              ← 6 utilities (useSession, useEntitlements, apiProxy, etc.)
-  data/               ← Static seed data (universities, majors)
-
-backend/              ← Python data pipeline
-  main.py             ← FastAPI entry point
-  celery_app.py       ← Celery worker configuration
-  tasks.py            ← Async crawl tasks
-  catalog_discovery.py, gemini_parser.py, matcher.py, parser.py
-  spiders/catalog_spider.py  ← Scrapy crawler
-
-prisma/               ← Database layer
-  schema.prisma       ← 25+ models across 4 domains
-  migrations/         ← Migration history
-  seed.ts             ← Static data seeding
-
+server/               ← Express BFF (server.ts, exploreRoutes.ts, exploreChat.ts, stripe.ts, email.ts, pdfGenerator.tsx)
+src/                  ← React frontend (pages/, components/, utils/, types/, data/)
+backend/              ← Python data pipeline (FastAPI + Scrapy + uv)
+prisma/               ← Database layer (schema.prisma, migrations/, seed.ts)
+scripts/ipeds/        ← IPEDS ETL & undergrad projection builders
 data/cds/             ← Common Data Set ingestion pipeline
 ```
 
@@ -147,8 +124,8 @@ data/cds/             ← Common Data Set ingestion pipeline
 - The FastAPI backend runs crawl/parse jobs with local `BackgroundTasks` first-class; Celery/Redis is optional. Status polling reads JSON task files when present.
 - Scrapy/Twisted should run in isolated subprocesses (`scrapy runspider ...`) rather than inside FastAPI/Celery worker threads.
 - Better Auth tables (`account`, `session`, `verification`) are managed directly by Better Auth via raw PG pool. Their FK references `User(id)`. Do not manage these through Prisma.
-- When adding a new API route, add it before the static file serving section in `server/server.ts` and update `docs/architecture/05-api-contracts.md`.
-- When adding a new Prisma model, push schema, regenerate client, type-check, and update `docs/architecture/03-data-architecture.md`.
+- When adding a new API route, register it before the static file serving section in `server/server.ts` (or in `server/exploreRoutes.ts` for `/api/explore/*`) and keep Stigmergy headers (`@hard-gate:` / `@adr-decision:`) current.
+- When adding a new Prisma model, push schema, regenerate client, and type-check (`npm run lint`); update `docs/architecture/01-system-overview.md` only if a new data domain is introduced.
 
 ## Coding Conventions
 

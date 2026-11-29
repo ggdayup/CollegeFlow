@@ -1,12 +1,6 @@
 /**
- * Next.js & Express Secure API Routes Gateway & Local Redis Caching Layer
- * 
- * Provides:
- * 1. Redis Caching Layer (using ioredis) with graceful In-Memory Fallback.
- * 2. Next.js Pages router API Gateway Handler (apiProxyHandler).
- * 3. Next.js App router GET/POST handlers.
- * 4. Express-compatible Middleware/Handler.
- * 5. Client-side SWR caching strategies via custom hooks and custom fetchers.
+ * @intent: BFF-to-FastAPI proxy middleware with Redis-backed caching and in-memory fallback.
+ * @hard-gate: Degrade gracefully to in-memory cache when Redis is unavailable; keep `FASTAPI_SERVICE_URL` configurable (default `http://localhost:38080`).
  */
 
 import Redis from 'ioredis';

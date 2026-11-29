@@ -1,65 +1,49 @@
-# College Major Intelligence Platform
+# CollegeFlow
 
-A bilingual college-major and university exploration app for comparing academic fields, university program coverage, outcomes, ROI, and source-backed institutional data. The product combines curated frontend seed data with PostgreSQL-backed records, role-aware authentication, and an IPEDS ingestion pipeline.
+A bilingual college-major and university exploration platform for comparing US undergraduate institutions, academic fields, costs, outcomes, and source-backed institutional data. Built with React 19 + Express BFF + Prisma 7 / PostgreSQL + an IPEDS/FastAPI Python data pipeline.
 
 ## What This App Does
 
-- Explores 152 standardized bachelor majors across broad and detailed academic fields.
-- Shows salary, employment, graduate-degree, ROI, prerequisite, and subject-demand views.
-- Blends static curated university profiles with dynamic PostgreSQL university, school, ranking, metric, and program records.
-- Uses IPEDS as the primary U.S. institution/program data source while keeping technical provenance in admin/backend surfaces.
-- Provides authenticated user flows, settings, saved items, and admin-only audit/management surfaces.
+- **Zero-barrier US undergrad discovery** (`/` conversational entry and `/explore` data workbench) backed by official NCES IPEDS data and bilingual CIP 2020 program titles.
+- **Transparent Reach / Target / Safety tiering & shortlist sharing** (`/compare` and `/share/:token`) with optional student background inputs and printable family handouts.
+- **Standardized major intelligence** across 152 bachelor majors (salary, employment, ROI, prerequisites, and subject demands).
+- **Authenticated workspaces & admin audit surfaces** with Better Auth, role-based entitlements, and Stripe subscriptions.
 
 ## Stack
 
-- Frontend: React 19, Vite 6, TypeScript, Tailwind CSS v4, Motion, Recharts.
-- BFF: Express in [server/server.ts](server/server.ts), proxied by Vite under `/api`.
-- Database: PostgreSQL via Prisma 7, `pg`, and `@prisma/adapter-pg`.
-- Auth: Better Auth plus app-level `User` profile/role records.
-- Optional services: Redis for proxy/cache paths, FastAPI/Scrapy backend for catalog crawling.
-- IPEDS ETL: Python scripts under [scripts/ipeds](scripts/ipeds).
+- **Frontend**: React 19, Vite 6, TypeScript, Tailwind CSS v4, Motion, Recharts.
+- **BFF**: Express in [server/](server) (`server.ts`, `exploreRoutes.ts`, `exploreChat.ts`, `stripe.ts`, `email.ts`, `pdfGenerator.tsx`), proxied by Vite under `/api`.
+- **Database**: PostgreSQL 16 (`pgvector`) via Prisma 7, `pg`, and `@prisma/adapter-pg`.
+- **Auth**: Better Auth writing directly to Prisma's `User` table (with `account`/`session`/`verification` managed via raw `pg.Pool`).
+- **Optional Services**: Redis for proxy/comparison caching (falls back to in-memory cache); FastAPI + Scrapy (`uv`) for catalog crawling and IPEDS ETL.
 
-## Important Ports
+## Default Local Ports
 
-| Service | Port | Command |
+| Service | Default Port | Command |
 | --- | ---: | --- |
 | Vite frontend | `38030` | `npm run dev` |
-| Express BFF | `38090` | `BFF_PORT=38090 npm run dev:bff` |
-| PostgreSQL Docker host | `35432` | `docker compose up -d` |
-| Redis Docker host | `36379` | `docker compose up -d` |
+| Express BFF | `38090` | `npm run dev:bff` |
+| FastAPI pipeline (optional) | `38080` | `uv run --project backend uvicorn backend.main:app --reload --port 38080` |
+| PostgreSQL (Docker) | `35432` | `docker compose up -d` |
+| Redis (Docker) | `36379` | `docker compose up -d` |
 
-Do not change these ports to dodge conflicts. Stop the conflicting process and restart the intended service.
+Ports can be overridden via environment variables or project config (`vite.config.ts`, `.env`, `docker-compose.yml`) when local port conflicts arise.
 
 ## Prerequisites
 
-- Node.js 22 or compatible modern Node runtime.
-- Docker Desktop or another Docker-compatible runtime.
-- Python 3.10+ for backend and IPEDS scripts.
-- The IPEDS Access database if running the full ETL:
-
-```text
-/Users/ggdayup/Downloads/college/IPEDS_2024-25_Provisional/IPEDS202425.accdb
-```
+- Node.js 22+
+- Docker Desktop (or compatible runtime for PostgreSQL + Redis)
+- Python `>=3.11,<3.13` and [Astral `uv`](https://docs.astral.sh/uv/) (for `backend/` and `scripts/ipeds/`)
 
 ## Environment
 
-Start from the sample file:
+Copy the complete template in [.env.example](.env.example):
 
 ```sh
 cp .env.example .env
 ```
 
-Common local values:
-
-```env
-DATABASE_URL="postgresql://postgres:postgres@127.0.0.1:35432/college_major"
-BETTER_AUTH_SECRET="replace-with-openssl-rand-base64-32"
-BETTER_AUTH_URL="http://localhost:38090"
-FRONTEND_URL="http://localhost:38030"
-GEMINI_API_KEY="optional-for-parser-features"
-```
-
-Generate a local auth secret:
+Generate a local auth secret for `BETTER_AUTH_SECRET`:
 
 ```sh
 openssl rand -base64 32
@@ -69,67 +53,31 @@ Never commit real secrets or raw private data.
 
 ## Local Setup
 
-Install dependencies:
-
 ```sh
+# 1. Install JS dependencies
 npm install
-```
 
-Start database services:
-
-```sh
+# 2. Start PostgreSQL + Redis
 docker compose up -d
-```
 
-Apply migrations:
-
-```sh
+# 3. Apply migrations & seed baseline data
 npx prisma migrate deploy
-```
-
-Seed baseline data when needed:
-
-```sh
 npx prisma db seed
-```
 
-Start the BFF:
+# 4. Start Express BFF (terminal 1)
+npm run dev:bff
 
-```sh
-BFF_PORT=38090 npm run dev:bff
-```
-
-Start the frontend in another terminal:
-
-```sh
+# 5. Start Vite frontend (terminal 2)
 npm run dev
 ```
 
-Open:
-
-```text
-http://localhost:38030
-```
-
-Registration and login require both the frontend and BFF to be running. If `/register` shows a generic registration failure, first confirm that `BFF_PORT=38090 npm run dev:bff` is still running.
+Open `http://localhost:38030`.
 
 ## Verification
 
-Run TypeScript checks:
-
 ```sh
 npm run lint
-```
-
-Build the frontend:
-
-```sh
 npm run build
-```
-
-Check Prisma schema and migrations:
-
-```sh
 npx prisma validate
 npx prisma migrate status
 ```
@@ -137,144 +85,36 @@ npx prisma migrate status
 Smoke-check the BFF:
 
 ```sh
-curl -sS -D - http://127.0.0.1:38090/api/universities -o /tmp/universities.json
+curl -sS -D - http://127.0.0.1:38090/api/explore/filters -o /tmp/explore-filters.json
 curl -sS -D - http://127.0.0.1:38090/api/auth/me -o /tmp/auth-me.json
 ```
 
-An anonymous `/api/auth/me` request should return `401`; that still confirms the BFF is alive.
+An anonymous `/api/auth/me` request returns `401`, confirming the BFF is running.
 
-## Backend Catalog Service
+## Backend Catalog Service & IPEDS ETL (`uv`)
 
-The optional FastAPI service supports catalog crawling and curriculum parsing.
-
-Create and populate the Python environment:
+Initialize the Python environment once:
 
 ```sh
-python3 -m venv backend/venv
-backend/venv/bin/pip install -r backend/requirements.txt
+cd backend && uv sync
 ```
 
-Run the service from the repo root:
+Run the optional FastAPI service from the repo root:
 
 ```sh
-backend/venv/bin/uvicorn backend.main:app --reload
+uv run --project backend uvicorn backend.main:app --reload --port 38080
 ```
 
-Scrapy crawls should run through subprocess wrappers rather than directly inside worker threads.
-
-## IPEDS Data Pipeline
-
-IPEDS is the primary source for U.S. institution/program data. The Access database stays outside the repository and is treated as the immutable raw source artifact.
-
-Primary source:
-
-```text
-/Users/ggdayup/Downloads/college/IPEDS_2024-25_Provisional/IPEDS202425.accdb
-```
-
-Metadata source:
-
-```text
-/Users/ggdayup/Downloads/college/IPEDS_2024-25_Provisional/IPEDS202425Tablesdoc.xlsx
-```
-
-Pipeline documentation:
+For the IPEDS ingestion pipeline (using `$IPEDS_SOURCE_DIR`, never committed to git), see:
 
 - [scripts/ipeds/README.md](scripts/ipeds/README.md)
 - [docs/adr/ADR-005-ipeds-raw-mirror-and-product-projection.md](docs/adr/ADR-005-ipeds-raw-mirror-and-product-projection.md)
-- [ipeds-implementation-plan.md](ipeds-implementation-plan.md)
 
-Typical sequence:
+## Documentation & Navigation
 
-```sh
-backend/venv/bin/python scripts/ipeds/import_metadata_from_xlsx.py
-backend/venv/bin/python scripts/ipeds/extract_access_to_csv.py --mode docker
-backend/venv/bin/python scripts/ipeds/import_raw_to_postgres.py
-backend/venv/bin/python scripts/ipeds/import_metric_definitions.py
-backend/venv/bin/python scripts/ipeds/sync_curated_projection.py
-backend/venv/bin/python scripts/ipeds/score_eligibility.py
-```
-
-Do not commit the Access database, extracted CSV files, or raw dumps.
-
-## Key Directories
-
-| Path | Purpose |
-| --- | --- |
-| [src/App.tsx](src/App.tsx) | Top-level app state, routes, auth/session orchestration, dashboard gating. |
-| [src/components](src/components) | Main UI surfaces: landing, major directory, university navigator, charts, admin audit, settings. |
-| [src/data](src/data) | Static seed definitions used by frontend and Prisma seeding. |
-| [src/ingest](src/ingest) | Ranking/source ingestion helpers. |
-| [src/utils](src/utils) | API proxy/cache, localization, matching, entitlement, session utilities. |
-| [server](server) | Express BFF and email helpers. |
-| [prisma](prisma) | Prisma schema, migrations, seed pipeline. |
-| [backend](backend) | FastAPI catalog crawler/parser service. |
-| [scripts/ipeds](scripts/ipeds) | IPEDS metadata/raw/curated import scripts. |
-| [docs/adr](docs/adr) | Architecture decision records. |
-| [memory](memory) | Project notes and local import reports. |
-
-## Data Integrity Rules
-
-- Do not fabricate universities, programs, rankings, admissions data, salary statistics, identifiers, or outcomes.
-- Keep academic/statistical records traceable to authoritative source systems.
-- Public UI should not expose low-level technical source details unless the product design explicitly calls for it.
-- Admin/backend surfaces should retain source lineage and audit identifiers.
-- Use IPEDS/Scorecard identifiers for U.S. institutions where available.
-
-See [AGENTS.md](AGENTS.md) for the full project operating rules.
-
-## Useful Commands
-
-```sh
-npm install
-npm run dev
-BFF_PORT=38090 npm run dev:bff
-npm run lint
-npm run build
-npx prisma migrate deploy
-npx prisma migrate status
-npx prisma db seed
-docker compose up -d
-docker compose down
-```
-
-## Troubleshooting
-
-### Registration Fails
-
-Make sure the BFF is running:
-
-```sh
-BFF_PORT=38090 npm run dev:bff
-```
-
-Then verify:
-
-```sh
-curl -sS -D - http://127.0.0.1:38090/api/auth/me -o /tmp/auth-me.json
-```
-
-`401 Unauthorized` is expected when anonymous; connection failure means the BFF is down.
-
-### Prisma Cannot Connect
-
-Confirm Docker services are up and `DATABASE_URL` points at host port `35432`:
-
-```sh
-docker compose up -d
-npx prisma migrate status
-```
-
-### Vite Loads But API Calls Fail
-
-Vite only serves the frontend. Start the BFF on `38090` so `/api` proxy requests have a target.
-
-### IPEDS Extraction Fails
-
-Run dependency checks:
-
-```sh
-backend/venv/bin/python scripts/ipeds/extract_access_to_csv.py --check-only
-```
-
-If local `mdbtools` is unavailable, use the Docker extractor mode described in [scripts/ipeds/README.md](scripts/ipeds/README.md).
+- [AGENTS.md](AGENTS.md) — Project operating rules, data authenticity boundaries, and coding conventions.
+- [docs/architecture/README.md](docs/architecture/README.md) — System overview and production deployment checklist.
+- [docs/adr/README.md](docs/adr/README.md) — Architecture Decision Records (`ADR-001` through `ADR-006`).
+- [docs/prd/README.md](docs/prd/README.md) — Product requirements (anchored on `PRD-011`).
+- [memory/project-notes.md](memory/project-notes.md) — Condensed historical decisions and restart notes.
+- In-code invariants: run `python3 ~/.gemini/scripts/stigmergy_sense.py --radar` to inspect `@hard-gate:`, `@rejected:`, and `@adr-decision:` headers across core modules.

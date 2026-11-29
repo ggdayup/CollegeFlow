@@ -1,6 +1,7 @@
 /**
- * Stripe service for subscription management.
- * Handles checkout sessions, billing portal, and webhook processing.
+ * @intent: Stripe checkout, billing portal, and webhook subscription synchronization.
+ * @adr-decision: [ADR-004] Billing integration sits strictly behind the backend entitlement tier model (`FREE`/`PRO`/`COUNSELOR`/`ADMIN`).
+ * @hard-gate: Require `setPrisma()` initialization before handling webhooks; fail loudly in logs if `STRIPE_SECRET_KEY` is missing or placeholder.
  */
 import Stripe from 'stripe';
 import type { PrismaClient } from '@prisma/client';

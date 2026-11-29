@@ -1,8 +1,6 @@
 # PRD-112: Common Data Set
 
 Status: Review
-Plane Issue: [c648aa17-2174-47d2-a88b-99c73515baaa](https://app.plane.so/sheenvita/projects/15c381fa-d6ad-4f10-8c47-2b04a3a342b5/issues/c648aa17-2174-47d2-a88b-99c73515baaa)
-Latest Decision Issue: [d2e77a62-858e-448e-b461-ca00f3d9178b](https://app.plane.so/sheenvita/projects/15c381fa-d6ad-4f10-8c47-2b04a3a342b5/issues/d2e77a62-858e-448e-b461-ca00f3d9178b)
 
 ## Downstream Consumers
 

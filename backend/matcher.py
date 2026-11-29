@@ -1,4 +1,8 @@
 #!/usr/bin/env python3
+"""
+@intent: Hybrid lexical-semantic (BM25 + pgvector) major matcher mapping university programs to standard CIP/major taxonomy.
+@hard-gate: Hybrid lexical-semantic match scores `< 0.85` must remain `standardMajorId = NULL` and `isValidated = FALSE`; strip Prisma `?schema=public` before `psycopg2` connect; create `vector` extension before registering pgvector adapters.
+"""
 import os
 import re
 import sys

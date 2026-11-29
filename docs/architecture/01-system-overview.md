@@ -1,10 +1,10 @@
 # 01 — System Overview
 
-> C4 architecture map for CollegeFlow. Read this first to understand what the system is.
+> Durable C4 container map and core boundaries for CollegeFlow. For exact module lists, routes, and Prisma fields, query `graphify-out/` or read the source directly. For file-level invariants, run `python3 ~/.gemini/scripts/stigmergy_sense.py --radar`.
 
 ## C4 Level 1 — System Context
 
-CollegeFlow is a **college decision intelligence platform** that helps students, parents, and counselors compare US universities using verified data (IPEDS, CDS, College Scorecard) and generate actionable comparison reports.
+CollegeFlow is a college decision intelligence platform helping students, parents, and counselors compare US universities using verified institutional data (IPEDS, CDS, College Scorecard) and generate shareable comparison shortlists and reports.
 
 ```mermaid
 flowchart LR
@@ -16,6 +16,7 @@ flowchart LR
         CF["CollegeFlow Platform"]
     end
 
+    CF --> LLM["OpenAI-Compatible / Gemini LLM\n(Conversational Discovery & Parsing)"]
     CF --> Stripe["Stripe\n(Payments & Subscriptions)"]
     CF --> Email["SMTP Provider\n(Email Verification)"]
     CF --> IPEDS["NCES / IPEDS\n(Government Data)"]
@@ -31,12 +32,12 @@ flowchart TB
 
     subgraph "Node.js Runtime"
         Vite["Vite Dev Server\n:38030\n(Frontend HMR)"]
-        BFF["Express BFF\n:38090\n(Auth · API · PDF)"]
+        BFF["Express BFF\n:38090\n(Auth · API · Explore · PDF)"]
     end
 
-    subgraph "Python Runtime"
+    subgraph "Python Runtime (uv)"
         FastAPI["FastAPI\n:38080\n(Data Ingestion)"]
-        Celery["Celery Worker\n(Async Crawling)"]
+        Celery["Celery Worker\n(Optional Async Crawling)"]
     end
 
     subgraph "Infrastructure"
@@ -57,41 +58,29 @@ flowchart TB
 
 ### Container Responsibilities
 
-| Container | Port | Technology | Owns | Does NOT Own |
-|-----------|------|------------|------|--------------|
-| **React SPA** | 38030 | Vite + React 19 + Tailwind | UI rendering, client routing, entitlement UI | Business logic, data storage, auth secrets |
-| **Express BFF** | 38090 | Express + Better Auth + Prisma | Auth sessions, API routes, entitlement enforcement, PDF generation, Stripe webhooks | Data ingestion, web scraping, ML model training |
-| **FastAPI Pipeline** | 38080 | FastAPI + Scrapy + Celery | Data ingestion, web crawling, curriculum parsing, IPEDS ETL | User management, API serving, auth |
-| **PostgreSQL** | 35432 | PostgreSQL 16 + pgvector | All persistent data: users, universities, metrics, comparisons | Session caching, transient data |
-| **Redis** | 36379 | Redis | Better Auth sessions, comparison cache | Persistent data, relational queries |
+| Container | Default Port | Technology | Owns | Does NOT Own |
+|-----------|--------------|------------|------|--------------|
+| **React SPA** | `38030` | Vite + React 19 + Tailwind | UI rendering, client routing, shortlist UX, teaser overlays | Persistent storage, auth secrets, server-side gating |
+| **Express BFF** | `38090` | Express + Better Auth + Prisma 7 | Auth sessions, `/api/explore/*`, entitlement enforcement, PDF generation, Stripe webhooks | Data ingestion, web scraping, Python ETL |
+| **FastAPI Pipeline** | `38080` | FastAPI + Scrapy + `uv` | Data ingestion, catalog crawling, curriculum parsing, IPEDS ETL | User management, public web serving, auth |
+| **PostgreSQL** | `35432` | PostgreSQL 16 + pgvector | Persistent data across `public`, `ipeds_meta`, `ipeds_raw`, `ipeds_curated` schemas | Transient cache |
+| **Redis** | `36379` | Redis | Proxy/comparison cache (degrades to in-memory cache when unavailable) | Authoritative relational records |
 
-### Communication Paths
+## Durable Data & Auth Boundaries
 
-| From | To | Protocol | Purpose |
-|------|-----|----------|---------|
-| Browser | Vite | HTTP | Static assets, HMR (dev only) |
-| Browser | BFF | HTTP + Cookies | Auth, API calls, PDF downloads |
-| Vite | BFF | HTTP Proxy | `/api/*` → `localhost:38090` (dev only) |
-| BFF | FastAPI | HTTP Proxy | `/api/proxy/*` → `localhost:38080` |
-| BFF | PostgreSQL | TCP (Prisma PG adapter) | All data operations |
-| FastAPI | PostgreSQL | TCP (psycopg2) | Data ingestion, raw table writes |
-| Celery | PostgreSQL | TCP | Task results, crawl data |
-| BFF | Redis | TCP | Session storage, caching |
+- **4 Data Domains** (exact models live in `prisma/schema.prisma`):
+  - **Identity**: `User`, `SavedItem`, `SubscriptionHistory`, `StripeSubscription`
+  - **Workspace & Sharing**: `StudentWorkspace`, `DecisionProfile`, `ProfileWeight`, `ComparisonSession`, `ComparisonOption`, `CounselorNote`, `ReportGeneration`, `SharedShortlistSnapshot`
+  - **Data Asset**: `University`, `School`, `Major`, `BroadField`, `DetailedField`, `UniversityMajorAssociation`, `CipCode`, `MajorCipMapping`, `MajorRanking`, `UniversityRankingLineage`, `UniversityExternalIdentifier`
+  - **IPEDS & Undergrad Projection**: `MetricDefinition`, `InstitutionMetric`, `InstitutionProgramField`, `InstitutionCandidate`, `InstitutionPublishDecision`, `UniversityUndergradProfile`
+- **Unified User & Auth Tables**: Better Auth writes directly to Prisma's `User` table (`user.modelName = "User"`). Better Auth manages `account`, `session`, and `verification` via raw `pg.Pool` (not Prisma), with FKs referencing `User(id)`.
+- **`role` vs `userType`**: `userType` is persona (`STUDENT | COUNSELOR | PARENT`); `role` is entitlement tier (`GUEST < FREE < PRO < COUNSELOR < ADMIN`).
+- **Open vs Gated Routes**: `/api/explore/*` and `/share/:token` are public zero-barrier endpoints (PRD-011, PRD-309, PRD-403). Paid routes enforce `requireSession` + `requireEntitlement('PRO' | 'COUNSELOR')` in `server/server.ts`.
 
-### Key Files
+## Related ADRs
 
-| File | Purpose |
-|------|---------|
-| `vite.config.ts` | Vite config, API proxy to BFF |
-| `server/server.ts` | Express BFF: all routes, auth, middleware (~2300 lines) |
-| `prisma/schema.prisma` | Complete data model (25+ models) |
-| `docker-compose.yml` | Infrastructure: PostgreSQL + Redis |
-| `backend/main.py` | FastAPI entry point |
-| `backend/celery_app.py` | Celery worker config |
-| `.env` | Environment variables (see [06-deployment.md](06-deployment.md)) |
-
-### Related ADRs
-
-- [ADR-001](../adr/ADR-001-postgresql-source-of-truth.md) — PostgreSQL as Business Source of Truth
-- [ADR-003](../adr/ADR-003-vite-middleware-vs-reusable-bff.md) — BFF/Express Architecture
-- [ADR-005](../adr/ADR-005-ipeds-raw-mirror-and-product-projection.md) — IPEDS Raw Mirror And Product Projection
+- [ADR-001](../adr/ADR-001-postgresql-source-of-truth.md)
+- [ADR-003](../adr/ADR-003-vite-middleware-vs-reusable-bff.md)
+- [ADR-004](../adr/ADR-004-saas-entitlement-boundary.md)
+- [ADR-005](../adr/ADR-005-ipeds-raw-mirror-and-product-projection.md)
+- [ADR-006](../adr/ADR-006-role-based-user-management-and-collaborative-sharing.md)

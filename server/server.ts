@@ -1,3 +1,9 @@
+/**
+ * @intent: Express BFF hosting Better Auth unified sessions, entitlement middleware, workspace/comparison/report APIs, and `/api/explore` router.
+ * @adr-decision: [ADR-001] [ADR-003] [ADR-004] [ADR-006] Unified Prisma `User` table; Better Auth manages `account`/`session`/`verification` via raw `pg.Pool`; Prisma 7 uses `@prisma/adapter-pg`.
+ * @rejected: Never instantiate `new PrismaClient()` without `@prisma/adapter-pg`; never move Better Auth tables into Prisma; never reintroduce `syncAppUserFromAuthUser()`.
+ * @hard-gate: Mount `requireSession` + `requireEntitlement('PRO' | 'COUNSELOR')` (`GUEST < FREE < PRO < COUNSELOR < ADMIN`) on paid routes; register all API routes before static file serving.
+ */
 import express from 'express';
 import path from 'path';
 import fs from 'fs/promises';
@@ -22,7 +28,7 @@ const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 
 const app = express();
-const PORT = process.env.BFF_PORT || 38080;
+const PORT = process.env.BFF_PORT || 38090;
 
 app.use(express.json());
 

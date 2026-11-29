@@ -1,61 +1,35 @@
 # PRD Index
 
-This directory is the product requirement source for the College Major Intelligence Platform.
+This directory is the product requirement source of truth for **CollegeFlow**.
 
-PRDs describe product intent, user value, decision rules, data asset contracts, and acceptance boundaries. Technical design, database schema, API contracts, and implementation plans belong outside `docs/prd/`.
+PRDs define product intent, user value, decision rules, data asset contracts, and acceptance boundaries. Technical design, database schemas, API contracts, and implementation plans do not belong in `docs/prd/` (use `prisma/schema.prisma`, `graphify-out/`, `docs/adr/`, and in-code Stigmergy headers instead).
 
-## Information Architecture
+## Active Scope (Phase 1 — Nov 2026 Restart)
 
-PRDs are organized by product knowledge layer:
+Start here for current product decisions:
 
-1. `00-charter/`: commercial thesis, product charter, user segments, and non-negotiable trust principles.
-2. `10-data-assets/`: source-specific admissions data assets and shared data governance rules.
-3. `20-intelligence-products/`: decision products that combine data assets into user-facing judgments.
-4. `30-user-experience/`: student, parent, and counselor-facing product experiences.
-5. `40-collaboration/`: shared workspaces, counselor CRM, reports, and delivery workflows.
-6. `50-commercial/`: entitlement, subscription, sponsored access, and SaaS packaging.
-7. `60-trust-operations/`: admin review, data quality operations, privacy, compliance, and auditability.
-8. `90-archive/`: superseded PRDs retained for traceability.
+- **[PRD-011: Restart Goal & Scope (Highest Priority Baseline)](00-charter/PRD-011-restart-goal-and-scope.md)**
+- **[MVP Scope (Re-baselined to PRD-011)](MVP-SCOPE.md)**
+- **[PRD-002: Data Trust and Citation Principles](00-charter/PRD-002-data-trust-and-citation-principles.md)**
+- **[PRD-309: Conversational Discovery Entry (`/`)](30-user-experience/PRD-309-conversational-discovery-entry.md)**
+- **[PRD-403: Family Shortlist Share View (`/share/:token`)](40-collaboration/PRD-403-family-shortlist-share.md)**
+- **[PRD-206: School / Program Comparison](20-intelligence-products/PRD-206-school-program-comparison.md)** & **[PRD-303: Program Comparison](30-user-experience/PRD-303-program-comparison.md)**
+- **[PRD Glossary](PRD-GLOSSARY.md)**
 
-## Dependency Direction
+## Directory Layers & Dependency Direction
 
-PRDs should depend in one direction:
+Dependencies flow strictly downward from charter and data contracts to downstream UX and commercial surfaces:
 
 ```text
-Commercial Thesis
-  -> Charter
-  -> Data Assets
-    -> Intelligence Products
-      -> User Experience
-        -> Collaboration
-          -> Commercial
-            -> Trust Operations
+00-charter -> 10-data-assets -> 20-intelligence-products -> 30-user-experience -> 40-collaboration -> 50-commercial -> 60-trust-operations
 ```
 
-Data asset PRDs define source authority, product value, verification, freshness, versioning, and limitations. User experience PRDs consume those data contracts; they do not redefine source truth or data quality rules.
-
-## Current Starting Points
-
-- **[Restart Goal & Scope (Nov 2026 — Active)](00-charter/PRD-011-restart-goal-and-scope.md)**
-- **[Conversational Discovery Entry (Active)](30-user-experience/PRD-309-conversational-discovery-entry.md)**
-- **[Family Shortlist Share View (Active)](40-collaboration/PRD-403-family-shortlist-share.md)**
-- [Commercial Thesis](00-charter/PRD-000-commercial-thesis.md)
-- [Product Charter](00-charter/PRD-010-product-charter.md)
-- [Data Trust and Citation Principles](00-charter/PRD-002-data-trust-and-citation-principles.md)
-- [Data Asset Strategy](10-data-assets/10-overview/PRD-100-data-asset-strategy.md)
-- [Data Source Governance](10-data-assets/10-overview/PRD-101-data-source-governance.md)
-- [Data Lineage, Verification, and Freshness](10-data-assets/10-overview/PRD-102-data-lineage-verification-and-freshness.md)
-- [P0 Data Asset Loop](10-data-assets/10-overview/PRD-103-p0-data-asset-loop.md)
-- [Decision Profile](20-intelligence-products/PRD-200-decision-profile.md)
-- [Decision Readiness](20-intelligence-products/PRD-205-decision-readiness.md)
-- [School / Program Comparison](20-intelligence-products/PRD-206-school-program-comparison.md)
-- [Search Entry Experience](30-user-experience/PRD-305-search-entry-experience.md)
-- [Student Personal Dashboard](30-user-experience/PRD-306-student-personal-dashboard.md)
-- [Entitlement Model](50-commercial/PRD-500-entitlement-model.md)
-- [Channel Partner and Revenue Share](50-commercial/PRD-504-channel-partner-and-revenue-share.md)
-- [Invited User Conversion Path](50-commercial/PRD-505-invited-user-conversion-path.md)
-- [Initial and Full Workspace Boundary](50-commercial/PRD-506-initial-and-full-workspace-boundary.md)
-
-## Archived Source
-
-The previous unified PRD was retained at [90-archive/deprecated/PRD-unified-user-auth-collaboration-monetization.md](90-archive/deprecated/PRD-unified-user-auth-collaboration-monetization.md). It should be treated as historical source material, not the current structure of record.
+| Layer | Directory | Current Status in Restart Phase |
+| :--- | :--- | :--- |
+| Charter & Principles | `00-charter/` (`PRD-000`–`PRD-011`) | **Active** (`PRD-011` and `PRD-002` govern Phase 1) |
+| Data Assets | `10-data-assets/` (`10-overview/`, `11-institution-data/`, `12-ranking-data/`, `13-academic-program-data/`, `14-outcomes-data/`) | **Active** (upstream source authority & provenance contracts) |
+| Intelligence Products | `20-intelligence-products/` (`PRD-200`–`PRD-206`) | **Partial** (`PRD-206` active; `PRD-200`–`PRD-205` progressive/optional) |
+| User Experience | `30-user-experience/` (`PRD-300`–`PRD-309`) | **Partial** (`PRD-309` owns `/`; `PRD-300` onboarding is optional, not a gate) |
+| Collaboration | `40-collaboration/` (`PRD-400`–`PRD-403`) | **Partial** (`PRD-403` active; `PRD-400` counselor CRM frozen for Phase 1) |
+| Commercial | `50-commercial/` (`PRD-500`–`PRD-506`) | **Frozen** in Restart Phase per `PRD-011` |
+| Trust Operations | `60-trust-operations/` (`PRD-600`–`PRD-602`) | **Supporting** (admin data audit & privacy guardrails) |

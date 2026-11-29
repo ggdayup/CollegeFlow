@@ -1,12 +1,12 @@
 # ADR-006: Role-Based User Workspaces, Paywall Gating, and Collaborative Sharing
 
-*   **Status:** Proposed (需要商榷)
+*   **Status:** Accepted
 *   **Scope:** SaaS Architecture & Security Boundary
 *   **Author:** Antigravity (AI Architect)
 *   **Date:** 2026-05-24
 
 > [!NOTE]
-> 本篇架构决策记录目前处于 **需要商榷** 状态，其具体的商业化权益分配边界、角色定制逻辑及数据脱敏细节，需在开发前与业务团队进行进一步审议和微调。
+> **Implementation Note**: The unified `User` model (`role` + `userType`) and counselor-student collaboration shipped using `StudentWorkspace`, `DecisionProfile`, `ComparisonSession`, and `CounselorNote` in `prisma/schema.prisma`, with Better Auth managing `account`/`session`/`verification` directly via raw `pg.Pool` rather than the early draft `BoardCollaboration`/`AdminAuditLog` table names below.
 
 ---
 

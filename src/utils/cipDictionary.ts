@@ -1,6 +1,6 @@
 /**
- * @intent Bilingual NCES CIP 2020 2-digit family and 6-digit undergraduate major dictionaries with display formatting.
- * @constraint Keep pure TypeScript with zero browser/DOM imports so both React pages and server routes share one source of truth.
+ * @intent: Bilingual NCES CIP 2020 2-digit family and 6-digit undergraduate major dictionaries with display formatting.
+ * @hard-gate: Keep pure TypeScript with zero browser/DOM imports so both React pages and server routes share one source of truth.
  */
 export interface CipFamilyLabel {
   code: string;

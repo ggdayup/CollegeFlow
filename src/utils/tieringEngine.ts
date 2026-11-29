@@ -1,6 +1,6 @@
 /**
- * @intent Transparent Reach/Target/Safety and budget-fit evaluator backed by official U.S. Dept. of Education admissions and cost data (PRD-002, PRD-011).
- * @constraint Keep scoring pure and never fabricate missing SAT/ACT percentiles, acceptance rates, or room & board costs.
+ * @intent: Transparent Reach/Target/Safety and budget-fit evaluator backed by official U.S. Dept. of Education admissions and cost data (PRD-002, PRD-011).
+ * @hard-gate: Keep scoring pure and never fabricate missing SAT/ACT percentiles, acceptance rates, or room & board costs.
  */
 import type {
   AdmissionTier,

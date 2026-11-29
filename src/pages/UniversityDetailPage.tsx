@@ -21,18 +21,22 @@ import {
   TrendingUp,
 } from 'lucide-react';
 import BackgroundBar from '../components/BackgroundBar';
+import DataSourceBadge from '../components/DataSourceBadge';
 import type { AdmissionTier, ExploreUniversityDetail } from '../types/explore';
 import { formatProgramDisplayName } from '../utils/cipDictionary';
 import {
   BUDGET_META,
   formatAcceptanceRate,
+  formatCdsSourceLabel,
   formatControlLabel,
   formatCount,
-  formatIpedsLabel,
+  formatOfficialDataSource,
   formatPercent,
   formatRange,
   formatUniversityPrimaryName,
   formatUsd,
+  getCdsAuthorityTooltip,
+  getOfficialDataAuthorityDetails,
   getTierLabel,
   localize,
   localizeZhText,
@@ -171,8 +175,8 @@ export default function UniversityDetailPage({ language = 'zh' }: UniversityDeta
         </p>
         <p className="mt-2 text-sm text-slate-500">
           {t(
-            '该院校可能不在美国四年制本科 IPEDS 收录范围内，或后端服务暂时不可用。',
-            'This institution may not be in the 4-year U.S. undergraduate IPEDS dataset.'
+            '该院校可能不在美国教育部官方高校库（IPEDS）四年制本科收录范围内，或后端服务暂时不可用。',
+            'This institution may not be in the 4-year U.S. undergraduate U.S. Dept. of Education official dataset (IPEDS).'
           )}
         </p>
         <Link
@@ -193,10 +197,19 @@ export default function UniversityDetailPage({ language = 'zh' }: UniversityDeta
   const hasBudget = background.annualBudgetUsd != null;
 
   const primaryName = formatUniversityPrimaryName(detail, language);
-  const profileIpedsLabel = formatIpedsLabel(detail.provenance.academicYear);
-  const programIpedsLabel = formatIpedsLabel(
-    detail.provenance.programAcademicYear ?? detail.provenance.academicYear
+  const profileFullSourceLabel = formatOfficialDataSource(
+    language,
+    detail.provenance.academicYear,
+    'full'
   );
+  const resolvedProgramAcademicYear =
+    detail.provenance.programAcademicYear ?? detail.provenance.academicYear;
+  const programCompactSourceLabel = formatOfficialDataSource(
+    language,
+    resolvedProgramAcademicYear,
+    'compact'
+  );
+  const cdsYear = detail.cdsHighlights[0]?.academicYear ?? '2024–25';
   const locationText = [detail.city, detail.state].filter(Boolean).join(', ');
   const compareIds = Array.from(
     new Set([detail.universityId, ...shortlist.map((s) => s.universityId)])
@@ -254,15 +267,19 @@ export default function UniversityDetailPage({ language = 'zh' }: UniversityDeta
               <span className="rounded-lg bg-slate-100 px-2.5 py-0.5 text-xs font-semibold text-slate-700">
                 {formatControlLabel(detail.controlType, language)}
               </span>
-              <span className="inline-flex items-center gap-1 rounded-lg border border-slate-200 bg-slate-50 px-2.5 py-0.5 font-mono text-xs text-slate-600">
-                <Database className="h-3.5 w-3.5 text-slate-400" />
-                {profileIpedsLabel}
-                {detail.unitId ? ` · UNITID ${detail.unitId}` : ''}
-              </span>
+              <DataSourceBadge
+                variant="pill"
+                align="left"
+                language={language}
+                academicYear={detail.provenance.academicYear}
+              />
               {detail.provenance.hasCdsData && (
-                <span className="inline-flex items-center gap-1 rounded-lg border border-indigo-200 bg-indigo-50 px-2.5 py-0.5 text-xs font-semibold text-indigo-700">
+                <span
+                  title={getCdsAuthorityTooltip(language, cdsYear)}
+                  className="inline-flex items-center gap-1 rounded-lg border border-indigo-200 bg-indigo-50 px-2.5 py-0.5 text-xs font-semibold text-indigo-700"
+                >
                   <ShieldCheck className="h-3.5 w-3.5" />
-                  CDS 2024–25
+                  {formatCdsSourceLabel(language, cdsYear, true)}
                 </span>
               )}
             </div>
@@ -477,8 +494,8 @@ export default function UniversityDetailPage({ language = 'zh' }: UniversityDeta
           </dl>
           <p className="mt-3 text-[11px] leading-relaxed text-slate-400">
             {t(
-              '预估总费用仅在 IPEDS 同时报送学费与食宿时计算；未报送食宿的院校诚实留空，不做猜测估算。',
-              'Estimated COA is calculated only when IPEDS reports both tuition and room & board.'
+              '预估总费用仅在美国教育部官方高校库（IPEDS）同时报送学费与食宿时计算；未报送食宿的院校诚实留空，不做猜测估算。',
+              'Estimated COA is calculated only when the U.S. Dept. of Education official dataset (IPEDS) reports both tuition and room & board.'
             )}
           </p>
         </section>
@@ -519,10 +536,13 @@ export default function UniversityDetailPage({ language = 'zh' }: UniversityDeta
           <div className="mb-4 flex flex-wrap items-center justify-between gap-2">
             <h2 className="flex items-center gap-2 text-base font-bold text-slate-900">
               <ShieldCheck className="h-5 w-5 text-indigo-600" />
-              {t('Common Data Set (CDS) 补充指标', 'Common Data Set (CDS) Highlights')}
+              {t('高校官方招生年报（CDS）补充指标', 'Official College Report (CDS) Highlights')}
             </h2>
-            <span className="rounded-lg bg-indigo-50 px-2.5 py-1 font-mono text-xs font-semibold text-indigo-700">
-              {detail.cdsHighlights[0]?.academicYear ? `CDS ${detail.cdsHighlights[0].academicYear}` : 'CDS'}
+            <span
+              title={getCdsAuthorityTooltip(language, detail.cdsHighlights[0]?.academicYear ?? null)}
+              className="rounded-lg bg-indigo-50 px-2.5 py-1 text-xs font-semibold text-indigo-700"
+            >
+              {formatCdsSourceLabel(language, detail.cdsHighlights[0]?.academicYear ?? null, true)}
             </span>
           </div>
           <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3">
@@ -551,16 +571,19 @@ export default function UniversityDetailPage({ language = 'zh' }: UniversityDeta
                 {t('本科专业设置与年度授予人数', 'Bachelor Programs & Annual Completions')}
               </h2>
               {detail.provenance.programAcademicYear && (
-                <span className="inline-flex items-center gap-1 rounded-lg border border-blue-200 bg-blue-50 px-2 py-0.5 font-mono text-[11px] font-semibold text-blue-700">
+                <span
+                  title={getOfficialDataAuthorityDetails(language, detail.provenance.programAcademicYear).tooltip}
+                  className="inline-flex items-center gap-1 rounded-lg border border-blue-200 bg-blue-50 px-2 py-0.5 text-[11px] font-semibold text-blue-700"
+                >
                   <Database className="h-3 w-3" />
-                  {formatIpedsLabel(detail.provenance.programAcademicYear)}
+                  {formatOfficialDataSource(language, detail.provenance.programAcademicYear, 'compact')}
                 </span>
               )}
             </div>
             <p className="mt-0.5 text-xs text-slate-500">
               {t(
-                `共收录 ${detail.programs.length} 个 ${programIpedsLabel} 本科 CIP 专业，按最近一年毕业人数降序排列`,
-                `${detail.programs.length} ${programIpedsLabel} bachelor CIP programs sorted by annual completions`
+                `共收录 ${detail.programs.length} 个美国教育部标准本科专业（CIP 专业分类），按最近一年毕业人数降序排列`,
+                `${detail.programs.length} U.S. Dept. of Education standard bachelor programs (CIP taxonomy), sorted by annual completions`
               )}
             </p>
           </div>
@@ -605,8 +628,8 @@ export default function UniversityDetailPage({ language = 'zh' }: UniversityDeta
           <p className="py-8 text-center text-sm text-slate-500">
             {detail.programs.length === 0
               ? t(
-                  `该校在 ${programIpedsLabel} 暂未报送本科专业明细。`,
-                  `No bachelor program records reported in ${programIpedsLabel}.`
+                  `该校在${programCompactSourceLabel}中暂未报送本科专业明细。`,
+                  `No bachelor program records reported in ${programCompactSourceLabel}.`
                 )
               : t('没有匹配的本科专业。', 'No programs match your filter.')}
           </p>
@@ -684,7 +707,7 @@ export default function UniversityDetailPage({ language = 'zh' }: UniversityDeta
           <div className="flex items-center gap-2 font-semibold text-slate-700">
             <Database className="h-4 w-4 text-slate-400" />
             <span>
-              {t('站内权威数据溯源记录', 'In-Platform Data Provenance')} · {profileIpedsLabel}
+              {t('站内权威数据溯源记录', 'In-Platform Data Provenance')} · {profileFullSourceLabel}
             </span>
           </div>
           <span className="font-mono text-[11px] text-slate-500">

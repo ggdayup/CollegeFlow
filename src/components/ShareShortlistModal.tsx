@@ -24,9 +24,11 @@ import type {
   StudentBackground,
 } from '../types/explore';
 import {
-  deriveItemsIpedsLabel,
-  formatIpedsLabel,
+  deriveItemsAcademicYear,
+  extractAcademicYearFromProvenance,
+  formatOfficialDataSource,
   formatUsd,
+  getOfficialDataAuthorityDetails,
   localize,
   type ExploreLanguage,
 } from '../utils/exploreDisplay';
@@ -43,6 +45,7 @@ interface ShareShortlistModalProps {
   language: ExploreLanguage;
   items: ShareableShortlistItem[];
   background: StudentBackground;
+  academicYear?: string | null;
   provenanceLabel?: string;
 }
 
@@ -86,6 +89,7 @@ export default function ShareShortlistModal({
   language,
   items,
   background,
+  academicYear,
   provenanceLabel,
 }: ShareShortlistModalProps) {
   const navigate = useNavigate();
@@ -98,31 +102,31 @@ export default function ShareShortlistModal({
   const [includeBackground, setIncludeBackground] = useState(canShareBackground);
   const [phase, setPhase] = useState<ModalPhase>({ status: 'draft', error: null });
   const [copied, setCopied] = useState(false);
-  const [catalogIpedsLabel, setCatalogIpedsLabel] = useState<string | null>(null);
+  const [catalogAcademicYear, setCatalogAcademicYear] = useState<string | null>(null);
   const copyTimerRef = useRef<number | null>(null);
 
-  const itemsIpedsLabel = useMemo(() => deriveItemsIpedsLabel(items), [items]);
-  const resolvedProvenanceLabel =
-    itemsIpedsLabel !== 'IPEDS'
-      ? itemsIpedsLabel
-      : provenanceLabel && provenanceLabel !== 'IPEDS'
-        ? provenanceLabel
-        : catalogIpedsLabel ?? 'IPEDS';
+  const itemsAcademicYear = useMemo(() => deriveItemsAcademicYear(items), [items]);
+  const propAcademicYear =
+    extractAcademicYearFromProvenance(academicYear) ??
+    extractAcademicYearFromProvenance(provenanceLabel);
+  const resolvedAcademicYear = itemsAcademicYear ?? propAcademicYear ?? catalogAcademicYear;
+  const resolvedSourceLabel = formatOfficialDataSource(language, resolvedAcademicYear, 'standard');
+  const resolvedAuthority = getOfficialDataAuthorityDetails(language, resolvedAcademicYear);
 
   useEffect(() => {
-    if (!open || itemsIpedsLabel !== 'IPEDS' || (provenanceLabel && provenanceLabel !== 'IPEDS')) {
+    if (!open || itemsAcademicYear || propAcademicYear) {
       return;
     }
     let active = true;
     fetchExploreFiltersOnce().then((data) => {
       if (active && data?.summary.dataProvenance?.academicYearLabel) {
-        setCatalogIpedsLabel(formatIpedsLabel(data.summary.dataProvenance.academicYearLabel));
+        setCatalogAcademicYear(data.summary.dataProvenance.academicYearLabel);
       }
     });
     return () => {
       active = false;
     };
-  }, [open, itemsIpedsLabel, provenanceLabel]);
+  }, [open, itemsAcademicYear, propAcademicYear]);
 
   useEffect(() => {
     if (!open) return;
@@ -287,12 +291,15 @@ export default function ShareShortlistModal({
         </div>
 
         <div className="space-y-4 px-5 py-4">
-          <div className="inline-flex flex-wrap items-center gap-1.5 rounded-full border border-slate-200 bg-slate-50 px-3 py-1 text-xs font-medium text-slate-700">
+          <div
+            title={resolvedAuthority.tooltip}
+            className="inline-flex flex-wrap items-center gap-1.5 rounded-full border border-slate-200 bg-slate-50 px-3 py-1 text-xs font-medium text-slate-700"
+          >
             <Database className="h-3.5 w-3.5 text-blue-600" />
             <span>
               {t(
-                `共 ${items.length} 所院校 · 权威数据由 ${resolvedProvenanceLabel} 实时核验`,
-                `${items.length} institutions · Verified live via ${resolvedProvenanceLabel}`
+                `共 ${items.length} 所院校 · 权威数据由${resolvedSourceLabel}实时核验`,
+                `${items.length} institutions · Verified live via ${resolvedSourceLabel}`
               )}
             </span>
           </div>

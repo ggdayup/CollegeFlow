@@ -1,4 +1,6 @@
 /**
+ * @intent Legacy seed search results view with plain-language authoritative source messaging (PRD-002).
+ * @constraint Never display unexplained technical source acronyms to end users; keep zero fabricated stats.
  * @license
  * SPDX-License-Identifier: Apache-2.0
  */
@@ -336,7 +338,10 @@ function renderGapState({ query, language, onBack, onTriggerAuth }: {
           <p className="text-sm text-slate-500 leading-relaxed">
             {tr('我们暂未收录「', 'We haven\'t yet recorded data for "')}
             <span className="font-bold text-slate-700">{query}</span>
-            {tr('」的相关数据。CollegeFlow 坚持数据真实性原则，所有数据均来自 IPEDS、CDS 等权威来源。', '" at CollegeFlow. We maintain strict data authenticity — all data comes from authoritative sources like IPEDS and CDS.')}
+            {tr(
+              '」的相关数据。CollegeFlow 坚持数据真实性原则，所有数据均来自美国教育部官方高校库（IPEDS）、高校官方招生年报（CDS）等权威来源。',
+              '" at CollegeFlow. We maintain strict data authenticity — all data comes from authoritative sources like the U.S. Dept. of Education official database (IPEDS) and official college reports (CDS).'
+            )}
           </p>
         </div>
 

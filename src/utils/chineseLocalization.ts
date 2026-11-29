@@ -1,7 +1,6 @@
 /**
- * Zero-dependency Bidirectional Chinese Localization Engine.
- * Provides high-performance conversions between Simplified Chinese (简体中文) 
- * and Traditional Chinese (繁体中文) for all university and major names.
+ * @intent Zero-dependency bidirectional Simplified/Traditional Chinese localization helpers for UI labels, university names, and authoritative data provenance text.
+ * @constraint Keep mappings pure and lossless for common academic, admissions, and government-source terms.
  */
 
 // Common character mappings for academic terms and university names
@@ -192,6 +191,52 @@ const s2tMap: Record<string, string> = {
   '柏': '柏',
   '利': '利',
   '生': '生',
+  '库': '庫',
+  '据': '據',
+  '报': '報',
+  '录': '錄',
+  '标': '標',
+  '费': '費',
+  '盖': '蓋',
+  '构': '構',
+  '权': '權',
+  '说': '說',
+  '补': '補',
+  '准': '準',
+  '办': '辦',
+  '单': '單',
+  '开': '開',
+  '间': '間',
+  '时': '時',
+  '对': '對',
+  '虚': '虛',
+  '类': '類',
+  '选': '選',
+  '询': '詢',
+  '仅': '僅',
+  '该': '該',
+  '档': '檔',
+  '暂': '暫',
+  '为': '為',
+  '无': '無',
+  '总': '總',
+  '参': '參',
+  '围': '圍',
+  '范': '範',
+  '详': '詳',
+  '来': '來',
+  '与': '與',
+  '给': '給',
+  '将': '將',
+  '结': '結',
+  '项': '項',
+  '节': '節',
+  '记': '記',
+  '读': '讀',
+  '讨': '討',
+  '论': '論',
+  '观': '觀',
+  '闭': '閉',
 };
 
 // Build Traditional -> Simplified mapping dynamically

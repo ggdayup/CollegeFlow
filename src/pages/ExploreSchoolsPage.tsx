@@ -22,6 +22,7 @@ import {
   X,
 } from 'lucide-react';
 import BackgroundBar, { fetchExploreFiltersOnce } from '../components/BackgroundBar';
+import DataSourceBadge from '../components/DataSourceBadge';
 import { getCip2Label } from '../utils/cipDictionary';
 import type {
   ControlType,
@@ -32,13 +33,16 @@ import type {
 import {
   BUDGET_META,
   formatAcceptanceRate,
+  formatCdsSourceLabel,
   formatControlLabel,
   formatCount,
-  formatIpedsLabel,
+  formatOfficialDataSource,
   formatPercent,
   formatRange,
   formatUniversityPrimaryName,
   formatUsd,
+  getCdsAuthorityTooltip,
+  getOfficialDataAuthorityDetails,
   getTierLabel,
   localize,
   localizeZhText,
@@ -202,7 +206,8 @@ export default function ExploreSchoolsPage({ language }: ExploreSchoolsPageProps
   };
 
   const totalCatalogCount = filters?.summary.totalUniversities ?? null;
-  const ipedsLabel = formatIpedsLabel(filters?.summary.dataProvenance?.academicYearLabel);
+  const catalogAcademicYear = filters?.summary.dataProvenance?.academicYearLabel ?? null;
+  const compactSourceLabel = formatOfficialDataSource(language, catalogAcademicYear, 'compact');
   const pagination = result?.pagination;
 
   const hasScores = background.sat != null || background.act != null;
@@ -301,8 +306,11 @@ export default function ExploreSchoolsPage({ language }: ExploreSchoolsPageProps
                   )
                 : t('美国本科', 'US Undergrad')}
             </span>
-            <span className="rounded-md bg-white/20 px-1.5 py-0.5 font-mono text-[10px] font-semibold tracking-wide">
-              {ipedsLabel}
+            <span className="rounded-md bg-white/20 px-1.5 py-0.5 text-[10px] font-semibold tracking-wide">
+              {t(
+                catalogAcademicYear ? `教育部数据 ${catalogAcademicYear}` : '教育部官方数据',
+                catalogAcademicYear ? `Dept. of Ed. ${catalogAcademicYear}` : 'Dept. of Ed.'
+              )}
             </span>
           </div>
 
@@ -322,12 +330,19 @@ export default function ExploreSchoolsPage({ language }: ExploreSchoolsPageProps
           </div>
         </div>
 
-        <p className="text-xs text-slate-500">
-          {t(
-            `数据来源：美国教育部 ${ipedsLabel}（全部四年制公立与非营利私立本科院校）`,
-            `Source: U.S. Dept. of Education ${ipedsLabel} (4-yr public & private nonprofit institutions)`
-          )}
-        </p>
+        <div className="flex flex-wrap items-center gap-1 text-xs text-slate-500">
+          <span>{t('数据来源：', 'Source:')}</span>
+          <DataSourceBadge
+            variant="inline"
+            align="right"
+            language={language}
+            academicYear={catalogAcademicYear}
+            suffixText={t(
+              '全美四年制公立与非营利私立高校依法年度申报',
+              'Mandatory annual filings by U.S. 4-yr public & private nonprofit colleges'
+            )}
+          />
+        </div>
       </div>
 
       <BackgroundBar
@@ -600,7 +615,7 @@ export default function ExploreSchoolsPage({ language }: ExploreSchoolsPageProps
         <div className="flex items-center justify-center py-20">
           <div className="flex items-center gap-3 text-sm text-slate-500">
             <Loader2 className="h-5 w-5 animate-spin text-blue-600" />
-            <span>{t(`正在查询 ${ipedsLabel} 美国本科数据...`, `Loading ${ipedsLabel} catalog...`)}</span>
+            <span>{t(`正在查询${compactSourceLabel}...`, `Loading ${compactSourceLabel}...`)}</span>
           </div>
         </div>
       ) : result && result.items.length === 0 ? (
@@ -730,7 +745,8 @@ function UniversityExploreCard({
   const testValue = satStr ?? actStr;
   const missingLabel = t('暂无官方数据', 'Not reported');
 
-  const cardIpedsLabel = formatIpedsLabel(uni.provenance.academicYear);
+  const cardSourceLabel = formatOfficialDataSource(language, uni.provenance.academicYear, 'compact');
+  const cardAuthority = getOfficialDataAuthorityDetails(language, uni.provenance.academicYear);
   const locationText = [uni.city, uni.state].filter(Boolean).join(', ');
   const advisory =
     language === 'en'
@@ -783,9 +799,12 @@ function UniversityExploreCard({
             {formatControlLabel(uni.controlType, language)}
           </span>
           {uni.provenance.hasCdsData && (
-            <span className="inline-flex items-center gap-1 rounded-md border border-indigo-200 bg-indigo-50 px-1.5 py-0.5 font-semibold text-indigo-700">
+            <span
+              title={getCdsAuthorityTooltip(language, '2024–25')}
+              className="inline-flex items-center gap-1 rounded-md border border-indigo-200 bg-indigo-50 px-1.5 py-0.5 font-semibold text-indigo-700"
+            >
               <ShieldCheck className="h-3 w-3" />
-              CDS 2024–25
+              {formatCdsSourceLabel(language, '2024–25', true)}
             </span>
           )}
         </div>
@@ -841,8 +860,8 @@ function UniversityExploreCard({
                 {tierAssessment.dataGap === 'NO_TEST_PERCENTILES' && (
                   <p className="mt-1 text-amber-700">
                     {t(
-                      `该校 ${cardIpedsLabel} 未提供标化分位，分档仅参考官方录取率。`,
-                      `${cardIpedsLabel} did not report test percentiles; tier relies on acceptance rate only.`
+                      `该校在${cardSourceLabel}中未提供标化分位，分档仅参考官方录取率。`,
+                      `Test percentiles were not reported in ${cardSourceLabel}; tier relies on acceptance rate only.`
                     )}
                   </p>
                 )}
@@ -897,13 +916,12 @@ function UniversityExploreCard({
           <button
             type="button"
             onClick={() => setShowProvenance((prev) => !prev)}
-            className="inline-flex items-center gap-1 font-mono transition-colors hover:text-slate-600 cursor-pointer"
+            aria-expanded={showProvenance}
+            title={cardAuthority.tooltip}
+            className="inline-flex items-center gap-1 transition-colors hover:text-slate-600 cursor-pointer"
           >
-            <Database className="h-3 w-3" />
-            <span>
-              {cardIpedsLabel}
-              {uni.unitId ? ` · UNITID ${uni.unitId}` : ''}
-            </span>
+            <Database className="h-3 w-3 shrink-0" />
+            <span>{cardSourceLabel}</span>
           </button>
           {uni.academics.bachelorMajorCount > 0 && (
             <span className="tabular-nums">
@@ -913,10 +931,15 @@ function UniversityExploreCard({
         </div>
 
         {showProvenance && (
-          <div className="mb-3 rounded-xl border border-slate-200 bg-slate-50 p-2.5 font-mono text-[10px] leading-relaxed text-slate-600">
-            <div>Release: {uni.provenance.releaseKey}</div>
+          <div className="mb-3 rounded-xl border border-slate-200 bg-slate-50 p-2.5 text-[10px] leading-relaxed text-slate-600">
+            <div className="font-semibold text-slate-700">
+              {t('Source: 美国教育部 NCES (IPEDS)', 'Source: U.S. Dept. of Ed. NCES (IPEDS)')}
+            </div>
+            <div className="mt-0.5 font-mono">
+              {uni.unitId ? `UNITID: ${uni.unitId} · ` : ''}Release: {uni.provenance.releaseKey}
+            </div>
             {Object.entries(uni.provenance.verificationIds).slice(0, 4).map(([k, v]) => (
-              <div key={k} className="truncate">
+              <div key={k} className="truncate font-mono">
                 {k}: {v}
               </div>
             ))}

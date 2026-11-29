@@ -19,6 +19,7 @@ import {
   X,
 } from 'lucide-react';
 import { fetchExploreFiltersOnce } from '../components/BackgroundBar';
+import DataSourceBadge from '../components/DataSourceBadge';
 import type {
   DiscoveryChatMessage,
   DiscoveryChatRequest,
@@ -43,9 +44,10 @@ import {
 import {
   formatAcceptanceRate,
   formatControlLabel,
-  formatIpedsLabel,
+  formatOfficialDataSource,
   formatUniversityPrimaryName,
   formatUsd,
+  getOfficialDataAuthorityDetails,
   localize,
   localizeZhText,
   type ExploreLanguage,
@@ -283,7 +285,10 @@ export default function HomeDiscoveryPage({ language }: HomeDiscoveryPageProps) 
     };
   }, []);
 
-  const ipedsLabel = formatIpedsLabel(filters?.summary.dataProvenance?.academicYearLabel);
+  const catalogAcademicYear = filters?.summary.dataProvenance?.academicYearLabel ?? null;
+  const compactSourceLabel = formatOfficialDataSource(language, catalogAcademicYear, 'compact');
+  const standardSourceLabel = formatOfficialDataSource(language, catalogAcademicYear, 'standard');
+  const authorityDetails = getOfficialDataAuthorityDetails(language, catalogAcademicYear);
   const totalCatalogText =
     filters?.summary.totalUniversities != null
       ? filters.summary.totalUniversities.toLocaleString('en-US')
@@ -532,20 +537,20 @@ export default function HomeDiscoveryPage({ language }: HomeDiscoveryPageProps) 
     return (
       <div className="mx-auto flex min-h-[calc(100vh-4.5rem)] max-w-3xl flex-col justify-center px-4 py-10 sm:px-6">
         <div className="text-center">
-          <div className="inline-flex items-center gap-2 rounded-full border border-slate-200/90 bg-white px-3.5 py-1.5 text-xs font-semibold text-slate-600 shadow-xs">
-            <Database className="h-3.5 w-3.5 text-blue-600" />
-            <span>
-              {totalCatalogText != null
+          <DataSourceBadge
+            variant="hero"
+            align="center"
+            language={language}
+            academicYear={catalogAcademicYear}
+            suffixText={
+              totalCatalogText != null
                 ? t(
-                    `${ipedsLabel} · ${totalCatalogText} 所美国四年制本科官方库`,
-                    `${ipedsLabel} · ${totalCatalogText} Verified US 4-Yr Colleges`
+                    `${totalCatalogText} 所美国四年制本科`,
+                    `${totalCatalogText} Verified US 4-Yr Colleges`
                   )
-                : t(
-                    `${ipedsLabel} · 美国四年制本科官方库`,
-                    `${ipedsLabel} · Verified US 4-Yr Colleges`
-                  )}
-            </span>
-          </div>
+                : t('美国四年制本科', 'Verified US 4-Yr Colleges')
+            }
+          />
 
           <h1 className="mt-5 text-3xl font-extrabold tracking-tight text-slate-900 sm:text-4xl">
             {t('先聊聊想法，再看真实学校', 'Start with a conversation, then explore verified schools')}
@@ -646,14 +651,21 @@ export default function HomeDiscoveryPage({ language }: HomeDiscoveryPageProps) 
   return (
     <div className="mx-auto flex min-h-[calc(100vh-4rem)] max-w-3xl flex-col px-4 sm:px-6">
       <div className="sticky top-16 z-20 flex flex-wrap items-center justify-between gap-2 border-b border-slate-200/80 bg-slate-50/90 py-3 backdrop-blur-md">
-        <div className="flex items-center gap-2">
+        <div className="flex flex-wrap items-center gap-1.5 sm:gap-2">
           <span className="inline-flex h-2 w-2 rounded-full bg-blue-600" />
           <span className="text-xs font-bold text-slate-800 sm:text-sm">
             {t('对话找方向', 'Discovery Conversation')}
           </span>
-          <span className="hidden text-xs text-slate-400 sm:inline">
-            · {t(`${ipedsLabel} 实时核对`, `Live ${ipedsLabel} verification`)}
-          </span>
+          <span className="hidden text-xs text-slate-300 sm:inline">·</span>
+          <div className="hidden sm:inline-flex">
+            <DataSourceBadge
+              variant="inline"
+              align="left"
+              language={language}
+              academicYear={catalogAcademicYear}
+              suffixText={t('实时核对', 'Live Verified')}
+            />
+          </div>
         </div>
 
         <div className="flex items-center gap-2">
@@ -854,7 +866,10 @@ export default function HomeDiscoveryPage({ language }: HomeDiscoveryPageProps) 
               </div>
 
               <div className="flex flex-wrap items-center gap-1.5">
-                <div className="inline-flex items-center gap-1.5 rounded-full border border-slate-200 bg-slate-50 px-2.5 py-1 text-[11px] font-semibold text-slate-600 tabular-nums">
+                <div
+                  title={authorityDetails.tooltip}
+                  className="inline-flex items-center gap-1.5 rounded-full border border-slate-200 bg-slate-50 px-2.5 py-1 text-[11px] font-semibold text-slate-600 tabular-nums"
+                >
                   {isPreviewLoading ? (
                     <>
                       <Loader2 className="h-3 w-3 animate-spin text-blue-600" />
@@ -865,13 +880,13 @@ export default function HomeDiscoveryPage({ language }: HomeDiscoveryPageProps) 
                       <Database className="h-3 w-3 text-blue-600" />
                       <span>
                         {t(
-                          `数据库实测命中 ${matchCount.toLocaleString('en-US')} 所 · ${ipedsLabel}`,
-                          `${matchCount.toLocaleString('en-US')} verified matches · ${ipedsLabel}`
+                          `数据库实测命中 ${matchCount.toLocaleString('en-US')} 所 · ${compactSourceLabel}`,
+                          `${matchCount.toLocaleString('en-US')} verified matches · ${compactSourceLabel}`
                         )}
                       </span>
                     </>
                   ) : (
-                    <span>{ipedsLabel}</span>
+                    <span>{compactSourceLabel}</span>
                   )}
                 </div>
 
@@ -935,12 +950,12 @@ export default function HomeDiscoveryPage({ language }: HomeDiscoveryPageProps) 
                   <p className="mt-2.5 rounded-xl border border-amber-200/80 bg-amber-50/70 px-3 py-1.5 text-[11px] leading-relaxed text-amber-800">
                     {totalCatalogText != null
                       ? t(
-                          `提示：目前美国本科（${totalCatalogText} 所 ${ipedsLabel} 官方库）已上线；你提到的 ${criteria.nonUsRegionsMentioned.join(' / ')} 以及英/港/新/澳/加等地区权威数据正在 Phase 2 接入中。`,
-                          `Note: US undergrad (${totalCatalogText} verified ${ipedsLabel} colleges) is live now; UK, HK, SG, AU, CA (${criteria.nonUsRegionsMentioned.join(', ')}) are planned for Phase 2.`
+                          `提示：目前美国本科（${totalCatalogText} 所，${standardSourceLabel}）已上线；你提到的 ${criteria.nonUsRegionsMentioned.join(' / ')} 以及英/港/新/澳/加等地区权威数据正在 Phase 2 接入中。`,
+                          `Note: US undergrad (${totalCatalogText} verified colleges, ${standardSourceLabel}) is live now; UK, HK, SG, AU, CA (${criteria.nonUsRegionsMentioned.join(', ')}) are planned for Phase 2.`
                         )
                       : t(
-                          `提示：目前美国本科（${ipedsLabel} 官方库）已上线；你提到的 ${criteria.nonUsRegionsMentioned.join(' / ')} 以及英/港/新/澳/加等地区权威数据正在 Phase 2 接入中。`,
-                          `Note: US undergrad (verified ${ipedsLabel} colleges) is live now; UK, HK, SG, AU, CA (${criteria.nonUsRegionsMentioned.join(', ')}) are planned for Phase 2.`
+                          `提示：目前美国本科（${standardSourceLabel}）已上线；你提到的 ${criteria.nonUsRegionsMentioned.join(' / ')} 以及英/港/新/澳/加等地区权威数据正在 Phase 2 接入中。`,
+                          `Note: US undergrad (${standardSourceLabel}) is live now; UK, HK, SG, AU, CA (${criteria.nonUsRegionsMentioned.join(', ')}) are planned for Phase 2.`
                         )}
                   </p>
                 )}
@@ -948,7 +963,7 @@ export default function HomeDiscoveryPage({ language }: HomeDiscoveryPageProps) 
                 {sampleSchools.length > 0 && (
                   <div className="mt-3">
                     <div className="mb-1.5 text-[11px] font-medium text-slate-400">
-                      {t(`当前条件代表院校（${ipedsLabel}）`, `Top matching schools (${ipedsLabel})`)}
+                      {t(`当前条件代表院校（${compactSourceLabel}）`, `Top matching schools (${compactSourceLabel})`)}
                     </div>
                     <div className="grid grid-cols-1 gap-2 sm:grid-cols-3">
                       {sampleSchools.slice(0, 3).map((school) => {

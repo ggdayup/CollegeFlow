@@ -1,9 +1,9 @@
 /**
- * @intent Shared bilingual formatting helpers for explore metrics, tier/budget labels, and dynamic IPEDS release labels.
- * @constraint Keep formatting pure and consistent across HomeDiscoveryPage, ExploreSchoolsPage, ComparisonPage, UniversityDetailPage, and SharedShortlistPage.
+ * @intent Shared bilingual formatting helpers for explore metrics, tier/budget labels, and plain-language authoritative data source presentation (PRD-002, PRD-309).
+ * @constraint Keep formatting pure and consistent across HomeDiscoveryPage, ExploreSchoolsPage, ComparisonPage, UniversityDetailPage, SharedShortlistPage, and tieringEngine.
  */
-import type { AdmissionTier, BudgetFit, ControlType } from '../types/explore';
-import { toTraditional } from './chineseLocalization';
+import type { AdmissionTier, BudgetFit, ControlType } from '../types/explore.ts';
+import { toTraditional } from './chineseLocalization.ts';
 
 export type ExploreLanguage = 'zh' | 'zht' | 'en';
 
@@ -134,14 +134,26 @@ export function getTierLabel(tier: AdmissionTier, language: ExploreLanguage, com
   return localizeZhText(language, zh);
 }
 
-export function formatIpedsLabel(academicYear?: string | null): string {
-  const cleaned = academicYear?.trim();
-  return cleaned ? `IPEDS ${cleaned}` : 'IPEDS';
+export type OfficialDataSourceVariant = 'compact' | 'standard' | 'full';
+
+export interface OfficialDataAuthorityDetails {
+  title: string;
+  agency: string;
+  dataset: string;
+  description: string;
+  tooltip: string;
 }
 
-export function deriveItemsIpedsLabel(
+export function extractAcademicYearFromProvenance(label?: string | null): string | null {
+  const cleaned = label?.trim();
+  if (!cleaned) return null;
+  const withoutIpeds = cleaned.replace(/^IPEDS\b[:\s-]*/i, '').trim();
+  return withoutIpeds || null;
+}
+
+export function deriveItemsAcademicYear(
   items: ReadonlyArray<{ provenance?: { academicYear?: string | null } }>
-): string {
+): string | null {
   const years = new Set<string>();
   for (const item of items) {
     const raw = item.provenance?.academicYear;
@@ -151,6 +163,110 @@ export function deriveItemsIpedsLabel(
       if (trimmed) years.add(trimmed);
     }
   }
-  if (years.size === 0) return 'IPEDS';
-  return `IPEDS ${Array.from(years).sort((a, b) => a.localeCompare(b)).join(' / ')}`;
+  if (years.size === 0) return null;
+  return Array.from(years)
+    .sort((a, b) => a.localeCompare(b))
+    .join(' / ');
+}
+
+export function formatOfficialDataSource(
+  language: ExploreLanguage,
+  academicYear?: string | null,
+  variant: OfficialDataSourceVariant = 'standard'
+): string {
+  const year = extractAcademicYearFromProvenance(academicYear);
+  if (variant === 'compact') {
+    return localize(
+      language,
+      year ? `美国教育部官方数据 ${year}` : '美国教育部官方数据',
+      year ? `U.S. Dept. of Ed. Official Data ${year}` : 'U.S. Dept. of Ed. Official Data'
+    );
+  }
+  if (variant === 'full') {
+    return localize(
+      language,
+      year ? `美国教育部官方高校库（IPEDS ${year}）` : '美国教育部官方高校库（IPEDS）',
+      year
+        ? `U.S. Dept. of Education Official Database (IPEDS ${year})`
+        : 'U.S. Dept. of Education Official Database (IPEDS)'
+    );
+  }
+  return localize(
+    language,
+    year ? `美国教育部官方高校库 ${year}` : '美国教育部官方高校库',
+    year ? `U.S. Dept. of Education Official Data ${year}` : 'U.S. Dept. of Education Official Data'
+  );
+}
+
+export function getOfficialDataAuthorityDetails(
+  language: ExploreLanguage,
+  academicYear?: string | null
+): OfficialDataAuthorityDetails {
+  const year = extractAcademicYearFromProvenance(academicYear);
+  return {
+    title: localize(language, '美国教育部官方高校库', 'U.S. Dept. of Education Official Data'),
+    agency: localize(
+      language,
+      '美国教育部 · 国家教育统计中心（NCES）',
+      'U.S. Dept. of Education · National Center for Education Statistics (NCES)'
+    ),
+    dataset: localize(
+      language,
+      year ? `联邦高校年度统计库（IPEDS ${year}）` : '联邦高校年度统计库（IPEDS）',
+      year ? `Federal Higher-Ed Database (IPEDS ${year})` : 'Federal Higher-Ed Database (IPEDS)'
+    ),
+    description: localize(
+      language,
+      '全美四年制高校依法每年向美国联邦政府申报的官方公开统计，覆盖录取率、标化分数区间、学费食宿、毕业率与专业人数，非机构估算。',
+      'Mandatory annual federal filings submitted by U.S. 4-year colleges covering admissions, SAT/ACT ranges, tuition & housing costs, graduation rates, and degrees awarded.'
+    ),
+    tooltip: localize(
+      language,
+      `数据来源：美国教育部国家教育统计中心（NCES）联邦高校年度统计库 IPEDS${year ? ` (${year})` : ''}，全美高校依法年度申报的官方公开数据。`,
+      `Source: U.S. Dept. of Education (NCES) federal IPEDS${year ? ` ${year}` : ''} database — mandatory annual official filings by U.S. colleges.`
+    ),
+  };
+}
+
+export function formatCdsSourceLabel(
+  language: ExploreLanguage,
+  academicYear?: string | null,
+  compact = true
+): string {
+  const year = academicYear?.trim() || null;
+  if (compact) {
+    return localize(
+      language,
+      year ? `高校官方年报 ${year}` : '高校官方年报',
+      year ? `Official College Report ${year}` : 'Official College Report'
+    );
+  }
+  return localize(
+    language,
+    year ? `高校官方招生年报（CDS ${year}）` : '高校官方招生年报（CDS）',
+    year ? `Official College Report (CDS ${year})` : 'Official College Report (CDS)'
+  );
+}
+
+export function getCdsAuthorityTooltip(
+  language: ExploreLanguage,
+  academicYear?: string | null
+): string {
+  const year = academicYear?.trim() || null;
+  return localize(
+    language,
+    `高校官方招生年报（Common Data Set / CDS${year ? ` ${year}` : ''}）：由各美国大学招生办按统一标准公开发布的年度招生报告，包含早申录取、候补名单等权威补充指标。`,
+    `Common Data Set (CDS${year ? ` ${year}` : ''}): standardized annual official report published directly by university admissions offices covering early decision, waitlist, and admissions details.`
+  );
+}
+
+export function formatIpedsLabel(academicYear?: string | null): string {
+  const cleaned = academicYear?.trim();
+  return cleaned ? `IPEDS ${cleaned}` : 'IPEDS';
+}
+
+export function deriveItemsIpedsLabel(
+  items: ReadonlyArray<{ provenance?: { academicYear?: string | null } }>
+): string {
+  return formatIpedsLabel(deriveItemsAcademicYear(items));
 }

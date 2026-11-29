@@ -27,6 +27,7 @@ import {
   Table2,
   X,
 } from 'lucide-react';
+import DataSourceBadge from '../components/DataSourceBadge';
 import type {
   AdmissionTier,
   BudgetFit,
@@ -37,15 +38,18 @@ import type {
 } from '../types/explore';
 import {
   BUDGET_META,
-  deriveItemsIpedsLabel,
+  deriveItemsAcademicYear,
   formatAcceptanceRate,
+  formatCdsSourceLabel,
   formatControlLabel,
-  formatIpedsLabel,
+  formatOfficialDataSource,
   formatPercent,
   formatRange,
   formatUniversityPrimaryName,
   formatUsd,
   formatUsdCompact,
+  getCdsAuthorityTooltip,
+  getOfficialDataAuthorityDetails,
   getTierLabel,
   localize,
   localizeZhText,
@@ -265,8 +269,8 @@ export default function SharedShortlistPage({ language = 'zh' }: SharedShortlist
     };
   }, []);
 
-  const ipedsLabel = useMemo(
-    () => (state.status === 'ready' ? deriveItemsIpedsLabel(state.data.items) : 'IPEDS'),
+  const itemsAcademicYear = useMemo(
+    () => (state.status === 'ready' ? deriveItemsAcademicYear(state.data.items) : null),
     [state]
   );
 
@@ -500,14 +504,18 @@ export default function SharedShortlistPage({ language = 'zh' }: SharedShortlist
     <div className="mx-auto max-w-6xl space-y-6 px-4 py-6 sm:px-6 lg:px-8 print:max-w-none print:space-y-4 print:px-2 print:py-2">
       <header className="rounded-2xl border border-slate-200 bg-white p-5 shadow-xs sm:p-6 print:rounded-xl print:p-4 print:shadow-none">
         <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-slate-500">
-          <div className="inline-flex items-center gap-1.5 rounded-full border border-blue-200 bg-blue-50 px-3 py-1 font-semibold text-blue-700">
-            <ShieldCheck className="h-3.5 w-3.5" />
-            <span>
-              {t(
-                `家庭讨论只读清单 · ${ipedsLabel} 官方数据核验`,
-                `Read-Only Family Discussion Shortlist · Verified ${ipedsLabel}`
-              )}
-            </span>
+          <div className="flex flex-wrap items-center gap-2">
+            <div className="inline-flex items-center gap-1.5 rounded-full border border-blue-200 bg-blue-50 px-3 py-1 font-semibold text-blue-700">
+              <ShieldCheck className="h-3.5 w-3.5" />
+              <span>{t('家庭讨论只读清单', 'Read-Only Family Discussion Shortlist')}</span>
+            </div>
+            <DataSourceBadge
+              variant="pill"
+              align="left"
+              language={language}
+              academicYear={itemsAcademicYear}
+              suffixText={t('核验', 'Verified')}
+            />
           </div>
 
           <div className="flex flex-wrap items-center gap-3 tabular-nums">
@@ -936,9 +944,12 @@ export default function SharedShortlistPage({ language = 'zh' }: SharedShortlist
                                 </span>
                               )}
                               {item.provenance.hasCdsData && (
-                                <span className="inline-flex items-center gap-1 rounded bg-indigo-50 px-1.5 py-0.5 text-[11px] font-semibold text-indigo-700">
+                                <span
+                                  title={getCdsAuthorityTooltip(language)}
+                                  className="inline-flex items-center gap-1 rounded bg-indigo-50 px-1.5 py-0.5 text-[11px] font-semibold text-indigo-700"
+                                >
                                   <ShieldCheck className="h-3 w-3" />
-                                  CDS
+                                  {formatCdsSourceLabel(language, null, true)}
                                 </span>
                               )}
                             </div>
@@ -1026,11 +1037,13 @@ export default function SharedShortlistPage({ language = 'zh' }: SharedShortlist
                         )}
                       </div>
 
-                      <div className="mt-3.5 flex items-center justify-between border-t border-slate-100 pt-2.5 font-mono text-[11px] text-slate-400">
-                        <span className="inline-flex items-center gap-1">
-                          <Database className="h-3 w-3" />
-                          {formatIpedsLabel(item.provenance.academicYear)}
-                          {item.unitId ? ` · UNITID ${item.unitId}` : ''}
+                      <div className="mt-3.5 flex items-center justify-between border-t border-slate-100 pt-2.5 text-[11px] text-slate-400">
+                        <span
+                          title={`${getOfficialDataAuthorityDetails(language, item.provenance.academicYear).tooltip}${item.unitId ? ` · UNITID ${item.unitId}` : ''}`}
+                          className="inline-flex items-center gap-1"
+                        >
+                          <Database className="h-3 w-3 shrink-0" />
+                          <span>{formatOfficialDataSource(language, item.provenance.academicYear, 'compact')}</span>
                         </span>
                       </div>
                     </article>
@@ -1067,8 +1080,8 @@ export default function SharedShortlistPage({ language = 'zh' }: SharedShortlist
                   {t('显示全部', 'Show All')}
                 </button>
               )}
-              <span className="font-mono text-xs text-slate-500 tabular-nums">
-                {ipedsLabel}
+              <span className="text-xs font-medium text-slate-500">
+                {formatOfficialDataSource(language, itemsAcademicYear, 'full')}
               </span>
             </div>
           </div>

@@ -47,11 +47,18 @@ Every user-visible data claim exists in one of these states:
 
 Where a data claim affects user decisions, the product must expose:
 
-1. **Source name**: "College Scorecard", "US News 2026", "CDS 2025"
-2. **Year/version**: "2025", "2024-2025 academic year"
+1. **Source name**: Plain-language authoritative institution name first, paired with official dataset identity on inspection
+2. **Year/version**: Dynamic academic year from database provenance (e.g., "2024-25 / 2025-26")
 3. **Scope**: "Institution-level", "Program-level (Computer Science)", "National median"
 4. **State**: Verified, Conflicting, Stale, Missing, or Mapped
-5. **Link to details**: Expandable view showing full source citation, methodology notes, and limitations
+5. **Link to details**: In-platform expandable popover or provenance section showing full agency name, official dataset name, methodology notes, and audit IDs (never outbound external redirects)
+
+### Plain-Language Authority Translation Rule (Added 2026-11-29)
+
+Ordinary students and parents do not know federal statistical acronyms such as `IPEDS`, `NCES`, or `CDS`. User-facing UI copy and conversational replies must follow two simultaneous rules:
+
+- **Translate jargon into plain language first**: Display the authoritative agency and plain-language meaning prominently (e.g., `美国教育部官方高校库` / `美国教育部官方数据` in Chinese, `U.S. Dept. of Education Official Data` in English; `高校官方招生年报` / `Official College Report` for CDS).
+- **Preserve verifiable authority on inspection**: Keep the official dataset name (`IPEDS`, `Common Data Set`), publishing agency (`美国教育部 · 国家教育统计中心 NCES`), dynamic academic year, and audit identifiers (`UNITID`, `Release`, verification IDs) accessible in interactive authority popovers, tooltips, and provenance panels so families trust the authority and counselors can audit records.
 
 ## Data Hierarchy
 

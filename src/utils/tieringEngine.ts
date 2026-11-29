@@ -1,3 +1,7 @@
+/**
+ * @intent Transparent Reach/Target/Safety and budget-fit evaluator backed by official U.S. Dept. of Education admissions and cost data (PRD-002, PRD-011).
+ * @constraint Keep scoring pure and never fabricate missing SAT/ACT percentiles, acceptance rates, or room & board costs.
+ */
 import type {
   AdmissionTier,
   BudgetAssessment,
@@ -6,19 +10,31 @@ import type {
   TierAssessment,
   TieringSensitivity,
 } from '../types/explore.ts';
-import { formatIpedsLabel } from './exploreDisplay.ts';
+import {
+  extractAcademicYearFromProvenance,
+  formatOfficialDataSource,
+} from './exploreDisplay.ts';
 
 type TierSubject = Pick<ExploreUniversityItem, 'admissions' | 'cost'> & {
   provenance?: { academicYear?: string | null };
 };
 
-function resolveIpedsLabel(uni: TierSubject, fallbackLabel = 'IPEDS'): string {
-  const academicYear = uni.provenance?.academicYear?.trim();
-  if (academicYear) {
-    return formatIpedsLabel(academicYear);
-  }
-  const cleanedFallback = fallbackLabel.trim();
-  return cleanedFallback || 'IPEDS';
+interface ResolvedSourceLabels {
+  zh: string;
+  en: string;
+}
+
+function resolveOfficialSourceLabels(
+  uni: TierSubject,
+  fallbackAcademicYearOrLabel = ''
+): ResolvedSourceLabels {
+  const academicYear =
+    extractAcademicYearFromProvenance(uni.provenance?.academicYear) ??
+    extractAcademicYearFromProvenance(fallbackAcademicYearOrLabel);
+  return {
+    zh: formatOfficialDataSource('zh', academicYear, 'compact'),
+    en: formatOfficialDataSource('en', academicYear, 'compact'),
+  };
 }
 
 const SENSITIVITY_THRESHOLDS: Record<TieringSensitivity, { safety: number; target: number }> = {
@@ -105,7 +121,7 @@ function buildRawSummary(
   uni: TierSubject,
   bg: StudentBackground,
   usedTest: 'SAT' | 'ACT' | null,
-  ipedsLabel: string
+  sourceLabels: ResolvedSourceLabels
 ): { rawSummaryEn: string; rawSummaryZh: string } {
   const enParts: string[] = [];
   const zhParts: string[] = [];
@@ -131,8 +147,8 @@ function buildRawSummary(
 
   if (enParts.length === 0) {
     return {
-      rawSummaryEn: `${ipedsLabel} admissions figures not reported`,
-      rawSummaryZh: `${ipedsLabel} 未报送录取率与标化分位`,
+      rawSummaryEn: `${sourceLabels.en}: admissions figures not reported`,
+      rawSummaryZh: `${sourceLabels.zh}未报送录取率与标化分位`,
     };
   }
 
@@ -145,9 +161,9 @@ function buildRawSummary(
 export function evaluateUniversityTier(
   uni: TierSubject,
   bg: StudentBackground,
-  ipedsLabel = 'IPEDS'
+  fallbackAcademicYearOrLabel = ''
 ): TierAssessment {
-  const label = resolveIpedsLabel(uni, ipedsLabel);
+  const sourceLabels = resolveOfficialSourceLabels(uni, fallbackAcademicYearOrLabel);
   const sensitivity: TieringSensitivity = bg.sensitivity ?? 'BALANCED';
   const studentSat = bg.sat != null && Number.isFinite(bg.sat) && bg.sat >= 400 && bg.sat <= 1600 ? bg.sat : null;
   const studentAct = bg.act != null && Number.isFinite(bg.act) && bg.act >= 1 && bg.act <= 36 ? bg.act : null;
@@ -157,7 +173,7 @@ export function evaluateUniversityTier(
   const selectivityScore = hasAccept ? computeSelectivityScore(acceptanceRate) : null;
 
   if (studentSat === null && studentAct === null) {
-    const { rawSummaryEn, rawSummaryZh } = buildRawSummary(uni, bg, null, label);
+    const { rawSummaryEn, rawSummaryZh } = buildRawSummary(uni, bg, null, sourceLabels);
     return {
       tier: 'UNRATED',
       compositeScore: null,
@@ -171,7 +187,7 @@ export function evaluateUniversityTier(
       rawSummaryEn,
       rawSummaryZh,
       reasonsEn: ['Add an SAT or ACT score to see Reach / Target / Safety estimates.'],
-      reasonsZh: [`填写 SAT 或 ACT 分数后，将基于 ${label} 真实数据生成冲刺/匹配/保底参考。`],
+      reasonsZh: [`填写 SAT 或 ACT 分数后，将基于${sourceLabels.zh}生成冲刺/匹配/保底参考。`],
     };
   }
 
@@ -206,7 +222,7 @@ export function evaluateUniversityTier(
     scorePos = actPos;
   }
 
-  const { rawSummaryEn, rawSummaryZh } = buildRawSummary(uni, bg, usedTest, label);
+  const { rawSummaryEn, rawSummaryZh } = buildRawSummary(uni, bg, usedTest, sourceLabels);
   const reasonsEn: string[] = [];
   const reasonsZh: string[] = [];
 
@@ -223,17 +239,17 @@ export function evaluateUniversityTier(
       lowSelectivityAdvisoryZh: null,
       rawSummaryEn,
       rawSummaryZh,
-      reasonsEn: [`${label} did not report acceptance rate or test score percentiles for this institution.`],
-      reasonsZh: [`该校 ${label} 未报送录取率与标化分位，暂不做分档估算。`],
+      reasonsEn: [`${sourceLabels.en} did not report acceptance rate or test score percentiles for this institution.`],
+      reasonsZh: [`该校在${sourceLabels.zh}中未报送录取率与标化分位，暂不做分档估算。`],
     };
   }
 
   if (scorePos === null && selectivityScore !== null) {
     const tier = mapScoreToTier(selectivityScore, sensitivity);
     reasonsEn.push(
-      `This institution did not report SAT/ACT percentiles in ${label}; tier is estimated from official acceptance rate only.`
+      `This institution did not report SAT/ACT percentiles in ${sourceLabels.en}; tier is estimated from official acceptance rate only.`
     );
-    reasonsZh.push(`该校 ${label} 未提供标化分位，分档仅参考官方录取率。`);
+    reasonsZh.push(`该校在${sourceLabels.zh}中未提供标化分位，分档仅参考官方录取率。`);
 
     const needsAdvisory = hasAccept && acceptanceRate < 0.2 && (tier === 'TARGET' || tier === 'SAFETY');
     const pct = hasAccept ? formatPct(acceptanceRate) : '';
@@ -268,8 +284,8 @@ export function evaluateUniversityTier(
   } else {
     compositeScore = finalScorePos;
     dataGap = 'NO_ACCEPTANCE_RATE';
-    reasonsEn.push(`Official acceptance rate is missing in ${label}; tier relies on test percentiles only.`);
-    reasonsZh.push(`该校 ${label} 缺官方录取率，分档仅参考标化分位。`);
+    reasonsEn.push(`Official acceptance rate is missing in ${sourceLabels.en}; tier relies on test percentiles only.`);
+    reasonsZh.push(`该校在${sourceLabels.zh}中缺官方录取率，分档仅参考标化分位。`);
   }
 
   if (choseBetterOfBoth && usedTest) {
@@ -308,9 +324,9 @@ export function evaluateUniversityTier(
 export function evaluateBudgetFit(
   uni: TierSubject,
   bg: StudentBackground,
-  ipedsLabel = 'IPEDS'
+  fallbackAcademicYearOrLabel = ''
 ): BudgetAssessment {
-  const label = resolveIpedsLabel(uni, ipedsLabel);
+  const sourceLabels = resolveOfficialSourceLabels(uni, fallbackAcademicYearOrLabel);
   const budget =
     bg.annualBudgetUsd != null && Number.isFinite(bg.annualBudgetUsd) && bg.annualBudgetUsd > 0
       ? Math.round(bg.annualBudgetUsd)
@@ -328,11 +344,11 @@ export function evaluateBudgetFit(
       reasonEn:
         coa !== null
           ? `Estimated out-of-state COA is ${formatUsd(coa)}/yr. Add an annual budget to check fit.`
-          : `Full room & board cost was not reported in ${label}.`,
+          : `Full room & board cost was not reported in ${sourceLabels.en}.`,
       reasonZh:
         coa !== null
           ? `州外预估总费用 ${formatUsd(coa)}/年，填写年度预算后可查看匹配度。`
-          : `${label} 未报送完整食宿费用。`,
+          : `${sourceLabels.zh}未报送完整食宿费用。`,
     };
   }
 
@@ -344,8 +360,8 @@ export function evaluateBudgetFit(
       deltaUsd: null,
       labelEn: 'Cost data incomplete',
       labelZh: '缺完整总费用',
-      reasonEn: `Full room & board cost was not reported in ${label}; COA is not estimated.`,
-      reasonZh: `${label} 未报送完整食宿费用，不进行估算。`,
+      reasonEn: `Full room & board cost was not reported in ${sourceLabels.en}; COA is not estimated.`,
+      reasonZh: `${sourceLabels.zh}未报送完整食宿费用，不进行估算。`,
     };
   }
 

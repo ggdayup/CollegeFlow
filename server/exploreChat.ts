@@ -21,17 +21,33 @@ export type PreviewCriteriaMatchesFn = (
 
 export interface ExploreCatalogProvenanceContext {
   totalUniversities: number;
+  academicYearLabel?: string | null;
+  ipedsLabel?: string;
+}
+
+export type DiscoveryCatalogContext = ExploreCatalogProvenanceContext;
+
+interface NormalizedCatalogContext {
+  totalUniversities: number;
+  academicYearLabel: string | null;
   ipedsLabel: string;
 }
 
-const DEFAULT_CATALOG_CONTEXT: ExploreCatalogProvenanceContext = {
+const DEFAULT_CATALOG_CONTEXT: NormalizedCatalogContext = {
   totalUniversities: 0,
+  academicYearLabel: null,
   ipedsLabel: 'IPEDS',
 };
 
+function extractYearLabel(raw?: string | null): string | null {
+  if (typeof raw !== 'string') return null;
+  const cleaned = raw.trim().replace(/^IPEDS\b[:\s-]*/i, '').trim();
+  return cleaned || null;
+}
+
 function normalizeCatalogContext(
   ctx?: ExploreCatalogProvenanceContext
-): ExploreCatalogProvenanceContext {
+): NormalizedCatalogContext {
   if (!ctx) return DEFAULT_CATALOG_CONTEXT;
   const totalUniversities =
     typeof ctx.totalUniversities === 'number' &&
@@ -39,8 +55,53 @@ function normalizeCatalogContext(
     ctx.totalUniversities > 0
       ? Math.round(ctx.totalUniversities)
       : 0;
-  const ipedsLabel = typeof ctx.ipedsLabel === 'string' && ctx.ipedsLabel.trim() ? ctx.ipedsLabel.trim() : 'IPEDS';
-  return { totalUniversities, ipedsLabel };
+  const academicYearLabel =
+    extractYearLabel(ctx.academicYearLabel) ?? extractYearLabel(ctx.ipedsLabel);
+  const ipedsLabel =
+    typeof ctx.ipedsLabel === 'string' && ctx.ipedsLabel.trim()
+      ? ctx.ipedsLabel.trim()
+      : academicYearLabel
+        ? `IPEDS ${academicYearLabel}`
+        : 'IPEDS';
+  return { totalUniversities, academicYearLabel, ipedsLabel };
+}
+
+function formatChatOfficialDatabase(
+  language: ChatLanguage,
+  academicYearLabel: string | null
+): string {
+  if (language === 'en') {
+    return academicYearLabel
+      ? `U.S. Dept. of Education official data (${academicYearLabel})`
+      : 'U.S. Dept. of Education official data';
+  }
+  if (language === 'zht') {
+    return academicYearLabel
+      ? `美國教育部官方高校庫（${academicYearLabel}）`
+      : '美國教育部官方高校庫';
+  }
+  return academicYearLabel
+    ? `美国教育部官方高校库（${academicYearLabel}）`
+    : '美国教育部官方高校库';
+}
+
+function formatChatOfficialData(
+  language: ChatLanguage,
+  academicYearLabel: string | null
+): string {
+  if (language === 'en') {
+    return academicYearLabel
+      ? `U.S. Dept. of Education official data (${academicYearLabel})`
+      : 'U.S. Dept. of Education official data';
+  }
+  if (language === 'zht') {
+    return academicYearLabel
+      ? `美國教育部官方數據（${academicYearLabel}）`
+      : '美國教育部官方數據';
+  }
+  return academicYearLabel
+    ? `美国教育部官方数据（${academicYearLabel}）`
+    : '美国教育部官方数据';
 }
 
 const US_STATE_CODES = new Set([
@@ -892,14 +953,19 @@ export function buildSystemPrompt(
   language: ChatLanguage,
   catalogContext?: ExploreCatalogProvenanceContext
 ): string {
-  const { totalUniversities, ipedsLabel } = normalizeCatalogContext(catalogContext);
+  const { totalUniversities, academicYearLabel } = normalizeCatalogContext(catalogContext);
   const formattedCount = totalUniversities > 0 ? totalUniversities.toLocaleString('en-US') : null;
+  const officialEnSource = formatChatOfficialData('en', academicYearLabel);
+  const officialZhDatabase = formatChatOfficialDatabase('zh', academicYearLabel);
+  const officialZhData = formatChatOfficialData('zh', academicYearLabel);
+  const officialZhtDatabase = formatChatOfficialDatabase('zht', academicYearLabel);
+  const officialZhtData = formatChatOfficialData('zht', academicYearLabel);
   const catalogScopeParen = formattedCount
     ? `${formattedCount} US 4-year public & private nonprofit universities`
     : 'US 4-year public & private nonprofit universities';
   const nonUsLiveScope = formattedCount
-    ? `${formattedCount} schools, ${ipedsLabel}`
-    : ipedsLabel;
+    ? `${formattedCount} schools, ${officialEnSource}`
+    : officialEnSource;
 
   const langInstruction =
     language === 'en'
@@ -909,19 +975,25 @@ export function buildSystemPrompt(
         : 'Respond in Simplified Chinese (简体中文, approx. 90-240 Chinese characters).';
 
   return `You are CollegeFlow's friendly, calm undergraduate admissions discovery advisor.
-Your job is to help students and parents clarify their preferences in 2-4 turns before exploring CollegeFlow's real ${ipedsLabel} database (${catalogScopeParen}).
+Your job is to help students and parents clarify their preferences in 2-4 turns before exploring CollegeFlow's real ${officialEnSource} database (${catalogScopeParen}).
 
 CONVERSATION RULES:
 1. CRITICAL ANTI-DEAD-END RULE: NEVER write a stub acknowledgment like "收到：...我按这些条件筛，以数据库为准。" and stop! Every reply MUST:
    a) Provide 2-3 sentences of genuinely useful admissions perspective or trade-offs reacting directly to the user's latest turn (e.g., public vs private trade-offs for CS/Engineering, how budget or geography shapes options, or why adding SAT/ACT unlocks Reach/Target/Safety tiering).
    b) End with EITHER 1 clear, concrete follow-up question targeting an unclarified dimension (budget cap, public vs private, SAT/ACT for Reach/Target/Safety, or school size/style) OR—if criteria are already well-narrowed—an explicit next-step guide pointing to the live results button below AND offering 1 optional refinement question.
 2. Ask AT MOST 1 focused follow-up question per turn.
-3. CRITICAL DATA AUTHENTICITY & IPEDS FIELD HONESTY RULE:
-   - Verified ${ipedsLabel} fields currently in CollegeFlow's database are ONLY: 官方录取率 (official acceptance rate), SAT/ACT 25-75%, 预估州外总费用 COA (estimated out-of-state COA), 6年毕业率 (6-year graduation rate), 新生留存率 (freshman retention rate), 本科专业数 (undergraduate major count), and U.S. News 排名 (U.S. News ranking).
-   - NEVER fabricate, guess, or cite specific universities' acceptance rates, SAT/ACT percentiles, tuition/COA numbers, rankings, or admission probabilities in your reply. Tell the user that exact verified ${ipedsLabel} figures appear in the live database view below.
-   - NEVER claim that IPEDS or CollegeFlow currently includes starting salary (起薪) or employment/placement rates (就业率). If the user asks about salary/起薪/就业/ROI, honestly state that starting salary and employment rates are not yet in the database, and help them narrow by high-ROI majors, lower total cost (sort: "coa_asc"), and 6-year graduation rate (sort: "grad_desc") instead.
-4. NON-US REGIONS: If the user mentions UK, Hong Kong, Singapore, Australia, or Canada undergraduate programs, honestly note that US 4-year undergrad (${nonUsLiveScope}) is live now and UK/HK/SG/AU/CA will join in Phase 2, and record any mentioned codes in "nonUsRegionsMentioned" from ["UK","HK","SG","AU","CA"].
-5. ${langInstruction}
+3. CRITICAL DATA AUTHENTICITY & FIELD HONESTY RULE:
+   - Verified fields currently in CollegeFlow's ${officialEnSource} database are ONLY: 官方录取率 (official acceptance rate), SAT/ACT 25-75%, 预估州外总费用 COA (estimated out-of-state COA), 6年毕业率 (6-year graduation rate), 新生留存率 (freshman retention rate), 本科专业数 (undergraduate major count), and U.S. News 排名 (U.S. News ranking).
+   - NEVER fabricate, guess, or cite specific universities' acceptance rates, SAT/ACT percentiles, tuition/COA numbers, rankings, or admission probabilities in your reply. Tell the user that exact verified figures appear in the live database view below.
+   - NEVER claim that our database currently includes starting salary (起薪) or employment/placement rates (就业率). If the user asks about salary/起薪/就业/ROI, honestly state that starting salary and employment rates are not yet in the database, and help them narrow by high-ROI majors, lower total cost (sort: "coa_asc"), and 6-year graduation rate (sort: "grad_desc") instead.
+4. PLAIN-LANGUAGE AUTHORITY NAMING RULE (MANDATORY):
+   - Always refer to the data source in plain, parent-friendly authoritative language:
+     * Simplified Chinese: "${officialZhDatabase}" or "${officialZhData}"
+     * Traditional Chinese: "${officialZhtDatabase}" or "${officialZhtData}"
+     * English: "${officialEnSource}"
+   - NEVER use unexplained technical acronyms like bare "IPEDS" in user-facing replies. Most parents and students do not know what "IPEDS" means. Only optionally add "（IPEDS）" / "(IPEDS)" immediately after the plain-language name when explaining federal authority.
+5. NON-US REGIONS: If the user mentions UK, Hong Kong, Singapore, Australia, or Canada undergraduate programs, honestly note that US 4-year undergrad (${nonUsLiveScope}) is live now and UK/HK/SG/AU/CA will join in Phase 2, and record any mentioned codes in "nonUsRegionsMentioned" from ["UK","HK","SG","AU","CA"].
+6. ${langInstruction}
 
 CURRENT ACCUMULATED CRITERIA (do not re-ask already answered items unless clarifying a change):
 ${JSON.stringify(currentCriteria)}
@@ -1328,8 +1400,10 @@ export function buildGuidedAdvice(
   newlyMentionedNonUs: NonUsRegionCode[],
   catalogContext?: ExploreCatalogProvenanceContext
 ): { reply: string; suggestedReplies: string[] } {
-  const { totalUniversities, ipedsLabel } = normalizeCatalogContext(catalogContext);
+  const { totalUniversities, academicYearLabel } = normalizeCatalogContext(catalogContext);
   const formattedCount = totalUniversities > 0 ? totalUniversities.toLocaleString('en-US') : null;
+  const officialDatabase = formatChatOfficialDatabase(language, academicYearLabel);
+  const officialData = formatChatOfficialData(language, academicYearLabel);
   const parts: string[] = [];
   const summary = summarizeCriteria(criteria, language);
 
@@ -1340,17 +1414,17 @@ export function buildGuidedAdvice(
         ? `${formattedCount} US 4-year public and private nonprofit universities`
         : 'US 4-year public and private nonprofit universities';
       parts.push(
-        `I noted your interest in ${names}. CollegeFlow currently covers ${enScope} with verified ${ipedsLabel} data, and UK/HK/SG/AU/CA will join in Phase 2.`
+        `I noted your interest in ${names}. CollegeFlow currently covers ${enScope} with verified ${officialData}, and UK/HK/SG/AU/CA will join in Phase 2.`
       );
     } else if (language === 'zht') {
       const zhtScope = formattedCount ? `全美 ${formattedCount} 所四年制公私立大學` : '全美四年制公私立大學';
       parts.push(
-        `已記錄你關注的 ${names} 方向。目前 CollegeFlow 已上線${zhtScope}的 ${ipedsLabel} 官方數據，英/港/新/澳/加本科將在二期陸續接入。`
+        `已記錄你關注的 ${names} 方向。目前 CollegeFlow 已上線${zhtScope}的${officialData}，英/港/新/澳/加本科將在二期陸續接入。`
       );
     } else {
       const zhScope = formattedCount ? `全美 ${formattedCount} 所四年制公私立大学` : '全美四年制公私立大学';
       parts.push(
-        `已记录你关注的 ${names} 方向。目前 CollegeFlow 已上线${zhScope}的 ${ipedsLabel} 官方数据，英/港/新/澳/加本科将在二期陆续接入。`
+        `已记录你关注的 ${names} 方向。目前 CollegeFlow 已上线${zhScope}的${officialData}，英/港/新/澳/加本科将在二期陆续接入。`
       );
     }
   }
@@ -1371,15 +1445,15 @@ export function buildGuidedAdvice(
   if (askingSalaryOrCareer) {
     if (language === 'en') {
       parts.push(
-        `Note that starting salary and employment rates are not yet included in our ${ipedsLabel} database (which covers official acceptance rate, SAT/ACT 25-75%, out-of-state COA, 6-year graduation rate, retention rate, major count, and U.S. News rank). To evaluate ROI in the meantime, we can narrow by high-demand majors, sort by lower total cost, and compare 6-year graduation rates below.`
+        `Note that starting salary and employment rates are not yet included in our ${officialData} catalog (which covers official acceptance rate, SAT/ACT 25-75%, out-of-state COA, 6-year graduation rate, retention rate, major count, and U.S. News rank). To evaluate ROI in the meantime, we can narrow by high-demand majors, sort by lower total cost, and compare 6-year graduation rates below.`
       );
     } else if (language === 'zht') {
       parts.push(
-        `先坦誠說明：目前 ${ipedsLabel} 資料庫暫不包含畢業起薪與就業率（已收錄官方錄取率、SAT/ACT 25-75%、預估州外總費用 COA、6年畢業率、新生留存率、本科專業數與 U.S. News 排名）。想兼顧性價比與回報，我們可以先鎖定高回報專業大類，並按總費用從低到高或 6 年畢業率在下方篩選對比。`
+        `先坦誠說明：目前${officialDatabase}暫不包含畢業起薪與就業率（已收錄官方錄取率、SAT/ACT 25-75%、預估州外總費用 COA、6年畢業率、新生留存率、本科專業數與 U.S. News 排名）。想兼顧性價比與回報，我們可以先鎖定高回報專業大類，並按總費用從低到高或 6 年畢業率在下方篩選對比。`
       );
     } else {
       parts.push(
-        `先坦诚说明：目前 ${ipedsLabel} 数据库暂不包含毕业起薪与就业率（已收录官方录取率、SAT/ACT 25-75%、预估州外总费用 COA、6年毕业率、新生留存率、本科专业数与 U.S. News 排名）。想兼顾性价比与回报，我们可以先锁定目标专业大类，并结合总费用（从低到高）与 6 年毕业率在下方筛选对比。`
+        `先坦诚说明：目前${officialDatabase}暂不包含毕业起薪与就业率（已收录官方录取率、SAT/ACT 25-75%、预估州外总费用 COA、6年毕业率、新生留存率、本科专业数与 U.S. News 排名）。想兼顾性价比与回报，我们可以先锁定目标专业大类，并结合总费用（从低到高）与 6 年毕业率在下方筛选对比。`
       );
     }
   } else if (askingPublicVsPrivate) {
@@ -1403,39 +1477,39 @@ export function buildGuidedAdvice(
       );
     } else if (language === 'zht') {
       parts.push(
-        `美本申請時專業未定非常常見，多數學校支持入學後先探索再定專業。你可以先從地區、預算或公私立偏好切入篩選，下方會同步顯示 ${ipedsLabel} 真實院校數據。`
+        `美本申請時專業未定非常常見，多數學校支持入學後先探索再定專業。你可以先從地區、預算或公私立偏好切入篩選，下方會同步顯示${officialData}中的真實院校資訊。`
       );
     } else {
       parts.push(
-        `美本申请时专业未定非常常见，多数学校支持入学后先探索再定专业。我们可以先按地区、预算或公私立偏好筛出范围，下方会同步展示 ${ipedsLabel} 真实院校数据。`
+        `美本申请时专业未定非常常见，多数学校支持入学后先探索再定专业。我们可以先按地区、预算或公私立偏好筛出范围，下方会同步展示${officialData}中的真实院校信息。`
       );
     }
   } else if (askingTiering) {
     if (language === 'en') {
       parts.push(
-        `A balanced college list usually mixes Reach, Target, and Safety schools across your budget range. Share your SAT or ACT score and annual budget, and the database below will apply transparent tiering against real ${ipedsLabel} data.`
+        `A balanced college list usually mixes Reach, Target, and Safety schools across your budget range. Share your SAT or ACT score and annual budget, and the database below will apply transparent tiering against real ${officialData}.`
       );
     } else if (language === 'zht') {
       parts.push(
-        `穩健的選校名單通常會在預算內兼顧衝刺、匹配與保底三個梯隊。補充你的 SAT/ACT 分數與年度預算後，下方資料庫會基於真實 ${ipedsLabel} 數據自動給出透明分層參考。`
+        `穩健的選校名單通常會在預算內兼顧衝刺、匹配與保底三個梯隊。補充你的 SAT/ACT 分數與年度預算後，下方資料庫會基於${officialData}自動給出透明分層參考。`
       );
     } else {
       parts.push(
-        `稳健的选校名单通常会在预算内兼顾冲刺、匹配与保底三个梯队。补充你的 SAT/ACT 分数与年度预算后，下方数据库会基于真实 ${ipedsLabel} 数据自动给出透明分层参考。`
+        `稳健的选校名单通常会在预算内兼顾冲刺、匹配与保底三个梯队。补充你的 SAT/ACT 分数与年度预算后，下方数据库会基于${officialData}自动给出透明分层参考。`
       );
     }
   } else if (summary) {
     if (language === 'en') {
       parts.push(
-        `Got it—I have updated your discovery criteria (${summary}). Exact acceptance rates, test ranges, and COA figures are shown from verified ${ipedsLabel} records in the database preview below.`
+        `Got it—I have updated your discovery criteria (${summary}). Exact acceptance rates, test ranges, and COA figures are shown from verified ${officialData} in the database preview below.`
       );
     } else if (language === 'zht') {
       parts.push(
-        `好的，已為你更新選校條件（${summary}）。各校確切的錄取率、標化區間與總費用都會基於 ${ipedsLabel} 官方數據在下方即時呈現。`
+        `好的，已為你更新選校條件（${summary}）。各校確切的錄取率、標化區間與總費用都會基於${officialData}在下方即時呈現。`
       );
     } else {
       parts.push(
-        `好的，已为你更新选校条件（${summary}）。各校确切的录取率、标化区间与总费用都会基于 ${ipedsLabel} 官方数据在下方实时呈现。`
+        `好的，已为你更新选校条件（${summary}）。各校确切的录取率、标化区间与总费用都会基于${officialData}在下方实时呈现。`
       );
     }
   } else {
@@ -1444,17 +1518,17 @@ export function buildGuidedAdvice(
         ? `${formattedCount} US 4-year universities`
         : 'US 4-year universities';
       parts.push(
-        `I can help you narrow down ${enUniversities} using verified ${ipedsLabel} data before you dive into the full directory.`
+        `I can help you narrow down ${enUniversities} using verified ${officialData} before you dive into the full directory.`
       );
     } else if (language === 'zht') {
       const zhtUniversities = formattedCount ? `全美 ${formattedCount} 所四年制大學` : '全美四年制大學';
       parts.push(
-        `我可以陪你先理清選校思路，再從${zhtUniversities}的 ${ipedsLabel} 官方數據中精準篩選。`
+        `我可以陪你先理清選校思路，再從${zhtUniversities}的${officialData}中精準篩選。`
       );
     } else {
       const zhUniversities = formattedCount ? `全美 ${formattedCount} 所四年制大学` : '全美四年制大学';
       parts.push(
-        `我可以陪你先理清选校思路，再从${zhUniversities}的 ${ipedsLabel} 官方数据中精准筛选。`
+        `我可以陪你先理清选校思路，再从${zhUniversities}的${officialData}中精准筛选。`
       );
     }
   }

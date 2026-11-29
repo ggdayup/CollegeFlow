@@ -19,6 +19,7 @@ import {
   X,
 } from 'lucide-react';
 import BackgroundBar from '../components/BackgroundBar';
+import DataSourceBadge from '../components/DataSourceBadge';
 import ShareShortlistModal from '../components/ShareShortlistModal';
 import type {
   ExploreCompareItem,
@@ -30,16 +31,19 @@ import type {
 import { formatProgramDisplayName } from '../utils/cipDictionary';
 import {
   BUDGET_META,
-  deriveItemsIpedsLabel,
+  deriveItemsAcademicYear,
   formatAcceptanceRate,
+  formatCdsSourceLabel,
   formatControlLabel,
   formatCount,
-  formatIpedsLabel,
+  formatOfficialDataSource,
   formatPercent,
   formatRange,
   formatUniversityPrimaryName,
   formatUsd,
   formatUsdCompact,
+  getCdsAuthorityTooltip,
+  getOfficialDataAuthorityDetails,
   getTierLabel,
   localize,
   localizeZhText,
@@ -222,7 +226,7 @@ export default function ComparisonPage({ language = 'zh' }: ComparisonPageProps)
     return shortlistIds.some((id, idx) => id !== selectedIds[idx]);
   }, [shortlist, selectedIds]);
 
-  const ipedsLabel = useMemo(() => deriveItemsIpedsLabel(items), [items]);
+  const itemsAcademicYear = useMemo(() => deriveItemsAcademicYear(items), [items]);
 
   const shareItems = useMemo<SharedShortlistInputItem[]>(
     () =>
@@ -245,12 +249,20 @@ export default function ComparisonPage({ language = 'zh' }: ComparisonPageProps)
           <h1 className="text-xl font-extrabold tracking-tight text-slate-900 sm:text-2xl">
             {t('院校横向对比表', 'Side-by-Side University Comparison')}
           </h1>
-          <p className="mt-1 text-xs text-slate-500 sm:text-sm">
-            {t(
-              `免登录开放使用 · 最多同时对比 ${MAX_COMPARE_SCHOOLS} 所美国本科院校（数据来源：${ipedsLabel}）`,
-              `Open access, no login required · Compare up to ${MAX_COMPARE_SCHOOLS} U.S. institutions (${ipedsLabel})`
-            )}
-          </p>
+          <div className="mt-1 flex flex-wrap items-center gap-x-1.5 gap-y-1 text-xs text-slate-500 sm:text-sm">
+            <span>
+              {t(
+                `免登录开放使用 · 最多同时对比 ${MAX_COMPARE_SCHOOLS} 所美国本科院校 ·`,
+                `Open access, no login required · Compare up to ${MAX_COMPARE_SCHOOLS} U.S. institutions ·`
+              )}
+            </span>
+            <DataSourceBadge
+              variant="inline"
+              align="left"
+              language={language}
+              academicYear={itemsAcademicYear}
+            />
+          </div>
         </div>
 
         <div className="flex flex-wrap items-center gap-2 print:hidden">
@@ -726,23 +738,27 @@ export default function ComparisonPage({ language = 'zh' }: ComparisonPageProps)
               )}
 
               <CompareRow label={t('数据核验来源', 'Verification Source')}>
-                {items.map((uni) => (
-                  <td key={uni.universityId} className="border-r border-slate-100 px-4 py-3 align-top text-[11px] text-slate-500 last:border-r-0">
-                    <div className="flex items-center gap-1 font-mono">
-                      <Database className="h-3 w-3 shrink-0 text-slate-400" />
-                      <span>
-                        {formatIpedsLabel(uni.provenance.academicYear)}
-                        {uni.unitId ? ` · ${uni.unitId}` : ''}
-                      </span>
-                    </div>
-                    {uni.provenance.hasCdsData && (
-                      <div className="mt-1 inline-flex items-center gap-1 rounded bg-indigo-50 px-1.5 py-0.5 font-semibold text-indigo-700">
-                        <ShieldCheck className="h-3 w-3" />
-                        CDS 2024–25
+                {items.map((uni) => {
+                  const uniAuthority = getOfficialDataAuthorityDetails(language, uni.provenance.academicYear);
+                  const fullAuditTitle = `${uniAuthority.tooltip}${uni.unitId ? ` · UNITID ${uni.unitId}` : ''}`;
+                  return (
+                    <td key={uni.universityId} className="border-r border-slate-100 px-4 py-3 align-top text-[11px] text-slate-500 last:border-r-0">
+                      <div className="flex items-center gap-1" title={fullAuditTitle}>
+                        <Database className="h-3 w-3 shrink-0 text-slate-400" />
+                        <span>{formatOfficialDataSource(language, uni.provenance.academicYear, 'compact')}</span>
                       </div>
-                    )}
-                  </td>
-                ))}
+                      {uni.provenance.hasCdsData && (
+                        <div
+                          title={getCdsAuthorityTooltip(language, '2024–25')}
+                          className="mt-1 inline-flex items-center gap-1 rounded bg-indigo-50 px-1.5 py-0.5 font-semibold text-indigo-700"
+                        >
+                          <ShieldCheck className="h-3 w-3" />
+                          {formatCdsSourceLabel(language, '2024–25', true)}
+                        </div>
+                      )}
+                    </td>
+                  );
+                })}
               </CompareRow>
             </tbody>
           </table>
@@ -755,7 +771,7 @@ export default function ComparisonPage({ language = 'zh' }: ComparisonPageProps)
         language={language}
         items={shareItems}
         background={background}
-        provenanceLabel={ipedsLabel}
+        academicYear={itemsAcademicYear}
       />
     </div>
   );

@@ -36,7 +36,7 @@ import {
   handleDiscoveryChat,
   sanitizeCriteria,
   type ExploreCatalogProvenanceContext,
-} from './exploreChat';
+} from './exploreChat.ts';
 
 interface ProfileDbRow {
   universityId: string;
@@ -716,9 +716,11 @@ export function createExploreRouter(_prisma: PrismaClient, pool: pg.Pool): expre
   async function getCatalogProvenanceContext(): Promise<ExploreCatalogProvenanceContext> {
     const now = Date.now();
     if (filtersCache && filtersCache.expiresAt > now) {
+      const academicYearLabel = filtersCache.data.summary.dataProvenance.academicYearLabel;
       return {
         totalUniversities: filtersCache.data.summary.totalUniversities,
-        ipedsLabel: formatIpedsLabel(filtersCache.data.summary.dataProvenance.academicYearLabel),
+        academicYearLabel,
+        ipedsLabel: formatIpedsLabel(academicYearLabel),
       };
     }
     if (catalogContextCache && catalogContextCache.expiresAt > now) {
@@ -749,6 +751,7 @@ export function createExploreRouter(_prisma: PrismaClient, pool: pg.Pool): expre
     );
     const context: ExploreCatalogProvenanceContext = {
       totalUniversities: Number(countRes.rows[0]?.total ?? 0),
+      academicYearLabel: provenance.academicYearLabel,
       ipedsLabel: formatIpedsLabel(provenance.academicYearLabel),
     };
     catalogContextCache = { expiresAt: now + 5 * 60 * 1000, data: context };

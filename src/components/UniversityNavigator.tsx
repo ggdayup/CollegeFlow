@@ -33,6 +33,7 @@ import {
   GraduationCap
 } from 'lucide-react';
 import { motion, AnimatePresence } from 'motion/react';
+import '../styles/modern-rendering.css';
 
 interface UniversityNavigatorProps {
   language: 'zh' | 'zht' | 'en';
@@ -201,7 +202,7 @@ export default function UniversityNavigator({ language, onLinkNationalMajor }: U
     if (!rankings || rankings.length === 0) return null;
     
     // Sort so US News is first (default)
-    const sorted = [...rankings].sort((a, b) => {
+    const sorted = rankings.toSorted((a, b) => {
       if (a.source === 'US_NEWS') return -1;
       if (b.source === 'US_NEWS') return 1;
       return 0;
@@ -524,7 +525,7 @@ export default function UniversityNavigator({ language, onLinkNationalMajor }: U
               </div>
             ) : (
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
-                {paginatedUniversities.map(uni => {
+                {paginatedUniversities.map((uni, idx) => {
                   const isSelected = uni.id === activeUniId;
                   return (
                     <button
@@ -537,7 +538,12 @@ export default function UniversityNavigator({ language, onLinkNationalMajor }: U
                         isSelected
                           ? 'bg-white/95 backdrop-blur-md border-blue-600 ring-2 ring-blue-600/20 shadow-lg scale-102'
                           : 'bg-white/70 backdrop-blur-sm border-slate-200/80 hover:border-slate-350 hover:bg-white/90 hover:shadow-xs'
-                      }`}
+                      }${idx >= 6 ? ' cf-deferred-card' : ''}`}
+                      style={
+                        idx >= 6
+                          ? ({ '--cf-intrinsic-height': '116px' } as React.CSSProperties)
+                          : undefined
+                      }
                     >
                       <div className="flex items-start justify-between gap-1.5 relative z-10 h-full">
                         <div className="space-y-1 my-auto">
@@ -1146,8 +1152,18 @@ export default function UniversityNavigator({ language, onLinkNationalMajor }: U
                               </div>
 
                               <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-                                {cat.majors.map(m => (
-                                  <div key={m.id} className="bg-white border border-slate-200 p-4 rounded-2xl shadow-xs hover:border-slate-350 transition-colors flex flex-col justify-between">
+                                {cat.majors.map((m, majorIdx) => (
+                                  <div
+                                    key={m.id}
+                                    className={`bg-white border border-slate-200 p-4 rounded-2xl shadow-xs hover:border-slate-350 transition-colors flex flex-col justify-between${
+                                      majorIdx >= 6 ? ' cf-deferred-card' : ''
+                                    }`}
+                                    style={
+                                      majorIdx >= 6
+                                        ? ({ '--cf-intrinsic-height': '220px' } as React.CSSProperties)
+                                        : undefined
+                                    }
+                                  >
                                     <div className="space-y-2.5">
                                       <div>
                                         <h5 className="font-extrabold text-slate-850 text-sm leading-tight">
@@ -1226,8 +1242,18 @@ export default function UniversityNavigator({ language, onLinkNationalMajor }: U
                       </div>
 
                       <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-                        {activeSchool.majors?.map(m => (
-                          <div key={m.id} className="bg-white border border-slate-200 p-4 rounded-2xl shadow-xs hover:border-slate-350 transition-colors flex flex-col justify-between">
+                        {activeSchool.majors?.map((m, majorIdx) => (
+                          <div
+                            key={m.id}
+                            className={`bg-white border border-slate-200 p-4 rounded-2xl shadow-xs hover:border-slate-350 transition-colors flex flex-col justify-between${
+                              majorIdx >= 6 ? ' cf-deferred-card' : ''
+                            }`}
+                            style={
+                              majorIdx >= 6
+                                ? ({ '--cf-intrinsic-height': '220px' } as React.CSSProperties)
+                                : undefined
+                            }
+                          >
                             <div className="space-y-2.5">
                               <div>
                                 <h5 className="font-extrabold text-slate-850 text-sm leading-tight">

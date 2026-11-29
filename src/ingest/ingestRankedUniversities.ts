@@ -28,16 +28,11 @@ function normalizeName(name: string): string {
 async function fetchWithRetry(url: string, options: RequestInit, retries = 2, delay = 1000): Promise<any> {
   for (let i = 0; i <= retries; i++) {
     try {
-      // Use AbortSignal for strict 5-second fetch timeout to prevent hangs
-      const controller = new AbortController();
-      const timeoutId = setTimeout(() => controller.abort(), 5000);
-      
+      // Use AbortSignal.timeout for strict 5-second fetch timeout to prevent hangs
       const response = await fetch(url, {
         ...options,
-        signal: controller.signal
+        signal: AbortSignal.timeout(5000)
       });
-      
-      clearTimeout(timeoutId);
       
       if (response.status === 429) {
         console.warn(`      ⚠️ Rate limited by Wikidata. Waiting before retry...`);

@@ -30,7 +30,7 @@ export default function AnalyticsCharts({ onSelectField, selectedFieldId, langua
   }, [language]);
 
   // Sorting based on selection for earnings leaderboards
-  const displayFields = [...localizedFields].sort((a, b) => {
+  const displayFields = localizedFields.toSorted((a, b) => {
     if (activeTab === 'earnings') {
       return b.primeMedianEarningsVal - a.primeMedianEarningsVal;
     } else if (activeTab === 'growth') {

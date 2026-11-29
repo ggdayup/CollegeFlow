@@ -1,0 +1,16 @@
+/*
+ * Progressive rendering deferral for below-the-fold cards.
+ * Only apply `.cf-deferred-card` to items strictly below the initial fold (index >= 6).
+ * `contain-intrinsic-size` is mandatory alongside `content-visibility: auto` to prevent
+ * 0px collapse and scrollbar jumping.
+ */
+.cf-deferred-card {
+  content-visibility: auto;
+  contain-intrinsic-size: auto none auto var(--cf-intrinsic-height, 240px);
+}
+
+@media print {
+  .cf-deferred-card {
+    content-visibility: visible;
+  }
+}

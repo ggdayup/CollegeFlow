@@ -2,8 +2,9 @@
  * @intent Accessible modal for creating read-only family shortlist share links via POST /api/explore/shortlists/share (PRD-403).
  * @constraint Keep student background opt-in explicit, never embed external outbound URLs, and stay hidden in print layouts.
  */
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useId, useMemo, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
+import '../styles/modern-dialog.css';
 import {
   AlertCircle,
   Check,
@@ -94,6 +95,8 @@ export default function ShareShortlistModal({
   provenanceLabel,
 }: ShareShortlistModalProps) {
   const navigate = useNavigate();
+  const titleId = useId();
+  const dialogRef = useRef<HTMLDialogElement>(null);
   const t = (zh: string, en: string) => localize(language, zh, en);
   const defaultTitle = t('美国本科选校讨论单', 'US Undergrad Shortlist for Family Discussion');
   const canShareBackground = hasActiveBackground(background);
@@ -139,16 +142,53 @@ export default function ShareShortlistModal({
   }, [open, defaultTitle, canShareBackground]);
 
   useEffect(() => {
-    if (!open) return;
-    const onKeyDown = (event: KeyboardEvent) => {
-      if (event.key === 'Escape') {
-        event.stopPropagation();
-        onClose();
+    const dialog = dialogRef.current;
+    if (!dialog) return;
+
+    if (open) {
+      if (!dialog.open && typeof dialog.showModal === 'function') {
+        dialog.showModal();
       }
+    } else if (dialog.open) {
+      dialog.close();
+    }
+  }, [open]);
+
+  useEffect(() => {
+    const dialog = dialogRef.current;
+    if (!dialog) return;
+    if (typeof HTMLDialogElement === 'undefined' || 'closedBy' in HTMLDialogElement.prototype) {
+      return;
+    }
+
+    const isOutside = (event: PointerEvent) => {
+      const rect = dialog.getBoundingClientRect();
+      return (
+        event.clientX < rect.left ||
+        event.clientX > rect.right ||
+        event.clientY < rect.top ||
+        event.clientY > rect.bottom
+      );
     };
-    window.addEventListener('keydown', onKeyDown);
-    return () => window.removeEventListener('keydown', onKeyDown);
-  }, [open, onClose]);
+
+    let pressedOutside = false;
+    const handlePointerDown = (event: PointerEvent) => {
+      pressedOutside = isOutside(event);
+    };
+    const handlePointerUp = (event: PointerEvent) => {
+      if (pressedOutside && isOutside(event) && dialog.open) {
+        dialog.close();
+      }
+      pressedOutside = false;
+    };
+
+    dialog.addEventListener('pointerdown', handlePointerDown);
+    dialog.addEventListener('pointerup', handlePointerUp);
+    return () => {
+      dialog.removeEventListener('pointerdown', handlePointerDown);
+      dialog.removeEventListener('pointerup', handlePointerUp);
+    };
+  }, []);
 
   useEffect(() => {
     return () => {
@@ -170,7 +210,14 @@ export default function ShareShortlistModal({
     return parts.join(' · ');
   }, [background.sat, background.act, background.annualBudgetUsd, language]);
 
-  if (!open) return null;
+  const handleDialogClose = () => {
+    if (dialogRef.current) {
+      dialogRef.current.returnValue = '';
+    }
+    if (open) {
+      onClose();
+    }
+  };
 
   const shareUrl =
     phase.status === 'ready' && typeof window !== 'undefined'
@@ -252,28 +299,25 @@ export default function ShareShortlistModal({
   };
 
   return (
-    <div
-      className="fixed inset-0 z-50 flex items-center justify-center p-4 print:hidden"
-      role="dialog"
-      aria-modal="true"
-      aria-labelledby="share-shortlist-modal-title"
+    <dialog
+      ref={dialogRef}
+      className="cf-dialog print:hidden"
+      aria-labelledby={titleId}
+      onClose={handleDialogClose}
+      {...({ closedby: 'any' } as Record<string, string>)}
     >
-      <div
-        className="fixed inset-0 bg-slate-900/45 backdrop-blur-[1px]"
-        onClick={onClose}
-      />
-
-      <div className="relative z-10 w-full max-w-lg overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-2xl">
-        <div className="flex items-start justify-between gap-3 border-b border-slate-200 px-5 py-4">
-          <div className="flex items-center gap-2.5">
-            <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-blue-50 text-blue-600">
-              <Share2 className="h-4 w-4" />
-            </div>
-            <div>
-              <h2
-                id="share-shortlist-modal-title"
-                className="text-base font-bold text-slate-900"
-              >
+      {open && (
+        <div className="w-full overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-2xl">
+          <div className="flex items-start justify-between gap-3 border-b border-slate-200 px-5 py-4">
+            <div className="flex items-center gap-2.5">
+              <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-blue-50 text-blue-600">
+                <Share2 className="h-4 w-4" />
+              </div>
+              <div>
+                <h2
+                  id={titleId}
+                  className="text-base font-bold text-slate-900"
+                >
                 {t('分享给家人讨论', 'Share for Family Discussion')}
               </h2>
               <p className="mt-0.5 text-xs text-slate-500">
@@ -491,7 +535,8 @@ export default function ShareShortlistModal({
             </>
           )}
         </div>
-      </div>
-    </div>
+        </div>
+      )}
+    </dialog>
   );
 }

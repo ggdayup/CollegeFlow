@@ -1,0 +1,39 @@
+/* Native <dialog> modal styles following modern-web-guidance dialog rules.
+ * Never set `display` unconditionally on `dialog` (would override closed state).
+ * Never lock `html` or `body` overflow; rely on `:modal` + `::backdrop` scroll containment.
+ */
+
+dialog.cf-dialog {
+  width: min(32rem, calc(100vw - 2rem));
+  max-width: calc(100vw - 2rem);
+  max-height: calc(100dvh - 2rem);
+  padding: 0;
+  border: 0;
+  border-radius: 1rem;
+  background: transparent;
+  color: inherit;
+  overflow: auto;
+}
+
+dialog.cf-dialog[open] {
+  display: block;
+  margin: auto;
+}
+
+dialog.cf-dialog:modal {
+  overscroll-behavior: contain;
+}
+
+dialog.cf-dialog::backdrop {
+  overflow: hidden;
+  overscroll-behavior: contain;
+  background: rgb(15 23 42 / 0.5);
+  backdrop-filter: blur(2px);
+}
+
+@media print {
+  dialog.cf-dialog,
+  dialog.cf-dialog[open] {
+    display: none;
+  }
+}

@@ -6,6 +6,7 @@ import { Search, Filter, HelpCircle, Layers, X, Info, Trophy, AlertTriangle, Arr
 import { motion, AnimatePresence } from 'motion/react';
 import { calculateSubjectDemands, getDemandBadgeClass, getDemandLabel, subjectData } from '../utils/demands';
 import { toTraditional } from '../utils/chineseLocalization';
+import '../styles/modern-rendering.css';
 
 interface MajorsDirectoryProps {
   selectedBroadFieldId: string | null;
@@ -989,7 +990,14 @@ export default function MajorsDirectory({
                   initial={{ opacity: 0, y: 15 }}
                   animate={{ opacity: 1, y: 0 }}
                   transition={{ duration: 0.25, delay: Math.min(idx * 0.02, 0.2) }}
-                  className="bg-white border border-slate-200 hover:border-slate-300 rounded-3xl p-5 flex flex-col justify-between hover:shadow-lg transition-all duration-300 group relative overflow-hidden min-h-[260px]"
+                  className={`bg-white border border-slate-200 hover:border-slate-300 rounded-3xl p-5 flex flex-col justify-between hover:shadow-lg transition-all duration-300 group relative overflow-hidden min-h-[260px]${
+                    idx >= 6 ? ' cf-deferred-card' : ''
+                  }`}
+                  style={
+                    idx >= 6
+                      ? ({ '--cf-intrinsic-height': '260px' } as React.CSSProperties)
+                      : undefined
+                  }
                 >
                   {/* HSL custom background decoration from university's primary color */}
                   <div 
@@ -1157,7 +1165,12 @@ export default function MajorsDirectory({
                            : isLowestSpotlight
                              ? 'bg-rose-50/50 border-rose-300'
                              : 'bg-white border-slate-200 hover:border-slate-300 hover:bg-slate-50/45'
-                      }`}
+                      }${idx >= 6 ? ' cf-deferred-card' : ''}`}
+                      style={
+                        idx >= 6
+                          ? ({ '--cf-intrinsic-height': isUni ? '260px' : '210px' } as React.CSSProperties)
+                          : undefined
+                      }
                     >
                       {/* Interactive glow effect */}
                       <div className="absolute top-0 right-0 w-24 h-24 pointer-events-none rounded-full blur-[80px]" />

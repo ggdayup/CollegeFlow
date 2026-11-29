@@ -5,43 +5,17 @@
  * @hard-gate: Keep zero-barrier exploration unlocked on /, /explore, /university/:id, and /compare without login redirects.
  */
 
-import { useState, useMemo, useEffect } from 'react';
+import { useState, useMemo, useEffect, lazy, Suspense } from 'react';
 import { BrowserRouter, Routes, Route, Link, useNavigate, useLocation, Navigate } from 'react-router-dom';
 import { broadFields, detailedFields, majors } from './data/majorsData';
-import AnalyticsCharts from './components/AnalyticsCharts';
-import MajorsDirectory from './components/MajorsDirectory';
-import UniversityNavigator from './components/UniversityNavigator';
-import ROICharts from './components/ROICharts';
-import AdminUserManagement from './components/AdminUserManagement';
 import ProtectedRoute from './components/ProtectedRoute';
 import UserMenu from './components/UserMenu';
 import { useSession } from './utils/useSession';
 import { useEntitlements } from './utils/useEntitlements';
-import LoginPage from './pages/LoginPage';
-import RegisterPage from './pages/RegisterPage';
-import ProfilePage from './pages/ProfilePage';
-import SettingsPage from './pages/SettingsPage';
-import VerifyEmailPage from './pages/VerifyEmailPage';
-import OnboardingPage from './pages/OnboardingPage';
-import ForgotPasswordPage from './pages/ForgotPasswordPage';
-import ResetPasswordPage from './pages/ResetPasswordPage';
-import JoinPage from './pages/JoinPage';
-import CounselorDashboardPage from './pages/CounselorDashboardPage';
-import CounselorStudentDetailPage from './pages/CounselorStudentDetailPage';
-import CounselorToolsPage from './pages/CounselorToolsPage';
-import StudentProfilePage from './pages/StudentProfilePage';
-import ComparisonPage from './pages/ComparisonPage';
-import SharedShortlistPage from './pages/SharedShortlistPage';
-import UniversityDetailPage from './pages/UniversityDetailPage';
-import ExploreSchoolsPage from './pages/ExploreSchoolsPage';
 import HomeDiscoveryPage from './pages/HomeDiscoveryPage';
-import SubscriptionPage from './pages/SubscriptionPage';
-import SearchResultsPage from './pages/SearchResultsPage';
-import StudentDashboardPage from './pages/StudentDashboardPage';
 import ShortlistDrawer, { ShortlistTriggerButton } from './components/ShortlistDrawer';
 import { localize } from './utils/exploreDisplay';
 import Sidebar from './components/Sidebar';
-import LoggedInSearchView from './components/LoggedInSearchView';
 import {
   Compass,
   GraduationCap,
@@ -51,6 +25,49 @@ import {
   Columns3,
 } from 'lucide-react';
 import { motion, AnimatePresence } from 'motion/react';
+
+const AnalyticsCharts = lazy(() => import('./components/AnalyticsCharts'));
+const MajorsDirectory = lazy(() => import('./components/MajorsDirectory'));
+const UniversityNavigator = lazy(() => import('./components/UniversityNavigator'));
+const ROICharts = lazy(() => import('./components/ROICharts'));
+const AdminUserManagement = lazy(() => import('./components/AdminUserManagement'));
+const LoginPage = lazy(() => import('./pages/LoginPage'));
+const RegisterPage = lazy(() => import('./pages/RegisterPage'));
+const ProfilePage = lazy(() => import('./pages/ProfilePage'));
+const SettingsPage = lazy(() => import('./pages/SettingsPage'));
+const VerifyEmailPage = lazy(() => import('./pages/VerifyEmailPage'));
+const OnboardingPage = lazy(() => import('./pages/OnboardingPage'));
+const ForgotPasswordPage = lazy(() => import('./pages/ForgotPasswordPage'));
+const ResetPasswordPage = lazy(() => import('./pages/ResetPasswordPage'));
+const JoinPage = lazy(() => import('./pages/JoinPage'));
+const CounselorDashboardPage = lazy(() => import('./pages/CounselorDashboardPage'));
+const CounselorStudentDetailPage = lazy(() => import('./pages/CounselorStudentDetailPage'));
+const CounselorToolsPage = lazy(() => import('./pages/CounselorToolsPage'));
+const StudentProfilePage = lazy(() => import('./pages/StudentProfilePage'));
+const ComparisonPage = lazy(() => import('./pages/ComparisonPage'));
+const SharedShortlistPage = lazy(() => import('./pages/SharedShortlistPage'));
+const UniversityDetailPage = lazy(() => import('./pages/UniversityDetailPage'));
+const ExploreSchoolsPage = lazy(() => import('./pages/ExploreSchoolsPage'));
+const SubscriptionPage = lazy(() => import('./pages/SubscriptionPage'));
+const SearchResultsPage = lazy(() => import('./pages/SearchResultsPage'));
+const StudentDashboardPage = lazy(() => import('./pages/StudentDashboardPage'));
+const LoggedInSearchView = lazy(() => import('./components/LoggedInSearchView'));
+
+function RouteFallback({ language = 'zh' }: { language?: 'zh' | 'zht' | 'en' }) {
+  return (
+    <div
+      role="status"
+      aria-live="polite"
+      className="flex min-h-[40vh] flex-col items-center justify-center gap-3 px-4 py-16 text-sm text-slate-500"
+    >
+      <div
+        aria-hidden="true"
+        className="h-7 w-7 animate-spin motion-reduce:animate-none rounded-full border-2 border-slate-300 border-t-blue-600"
+      />
+      <span>{localize(language, '页面加载中…', 'Loading view…')}</span>
+    </div>
+  );
+}
 
 function ExploreShell({
   language,
@@ -185,7 +202,11 @@ function ExploreShell({
         </div>
       </header>
 
-      <main>{children}</main>
+      <main>
+        <Suspense fallback={<RouteFallback language={language} />}>
+          {children}
+        </Suspense>
+      </main>
 
       <ShortlistDrawer
         open={shortlistOpen}
@@ -358,6 +379,7 @@ function LoggedInDashboard({
 
       {/* Main content area */}
       <div className="flex-1 min-h-screen bg-slate-50 px-4 sm:px-6 lg:px-8 py-8 pb-24 md:pb-8">
+        <Suspense fallback={<RouteFallback language={language} />}>
         {searchResultsQuery ? (
           <SearchResultsPage
             query={searchResultsQuery}
@@ -438,6 +460,7 @@ function LoggedInDashboard({
             />
           )
         )}
+        </Suspense>
       </div>
     </div>
   );
@@ -499,7 +522,8 @@ function ExploreView({
           <span>{language === 'zh' ? '标杆院校专业地图' : 'Benchmark Universities'}</span>
         </button>
       </div>
-      <AnimatePresence mode="wait">
+      <Suspense fallback={<RouteFallback language={language} />}>
+        <AnimatePresence mode="wait">
         {activeView === 'benchmark' ? (
           <motion.div key="benchmark" initial={{ opacity: 0, y: 15 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, y: -15 }} transition={{ duration: 0.2 }}>
             <UniversityNavigator language={language} onLinkNationalMajor={onLinkNationalMajor} />
@@ -525,6 +549,7 @@ function ExploreView({
           </motion.div>
         )}
       </AnimatePresence>
+      </Suspense>
     </div>
   );
 }
@@ -643,6 +668,15 @@ export default function App() {
   const { user, loading: sessionLoading } = useSession();
   const { entitlements, isLoggedIn } = useEntitlements(user);
 
+  useEffect(() => {
+    const langMap: Record<'zh' | 'zht' | 'en', string> = {
+      zh: 'zh-Hans',
+      zht: 'zh-Hant',
+      en: 'en',
+    };
+    document.documentElement.lang = langMap[language];
+  }, [language]);
+
   const wrapShell = (content: React.ReactNode) => (
     <ExploreShell
       language={language}
@@ -657,7 +691,8 @@ export default function App() {
 
   return (
     <BrowserRouter>
-      <Routes>
+      <Suspense fallback={<RouteFallback language={language} />}>
+        <Routes>
         <Route path="/" element={wrapShell(<HomeDiscoveryPage language={language} />)} />
         <Route path="/explore" element={wrapShell(<ExploreSchoolsPage language={language} />)} />
         <Route
@@ -699,6 +734,7 @@ export default function App() {
 
         <Route path="*" element={<Navigate to="/" replace />} />
       </Routes>
+      </Suspense>
     </BrowserRouter>
   );
 }

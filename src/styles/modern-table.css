@@ -1,0 +1,152 @@
+/*
+ * Modern Responsive Comparison Table — Progressive Enhancement (Baseline Widely Available)
+ *
+ * Follows modern-web-guidance `responsive-table` and `scrollability-affordance-hints`:
+ * 1. Container query context (`container-type: inline-size`) and keyboard-accessible focus ring.
+ * 2. Explicit sticky header layering (`tbody th` < `thead` < top-left corner `thead th:first-child`).
+ * 3. Progressive-enhancement horizontal scroll shadows:
+ *    - Primary: CSS `scroll-state` container queries (`scrollable: inline-start / inline-end`).
+ *    - Fallback: Scroll-driven animations (`animation-timeline: scroll(inline)`) gated via `@supports`.
+ *    - Unsupported browsers: shadows stay hidden and take 0 layout width (graceful no-op).
+ * 4. Print safety: disables scroll shadows, container containment, and sticky positioning in `@media print`.
+ */
+
+.cf-table-scroll-region {
+  container-type: inline-size;
+  position: relative;
+  overflow-x: auto;
+  max-inline-size: 100%;
+  overscroll-behavior-x: contain;
+}
+
+.cf-table-scroll-region:focus-visible {
+  outline: 2px solid #2563eb;
+  outline-offset: 2px;
+}
+
+/* Sticky header layering with opaque backgrounds */
+.cf-table-scroll-region thead {
+  position: sticky;
+  inset-block-start: 0;
+  z-index: 20;
+  background-color: #f8fafc;
+}
+
+.cf-table-scroll-region thead th:first-child {
+  position: sticky;
+  inset-inline-start: 0;
+  z-index: 30;
+  background-color: #f8fafc;
+}
+
+.cf-table-scroll-region tbody th[scope="row"] {
+  position: sticky;
+  inset-inline-start: 0;
+  z-index: 10;
+}
+
+/* Horizontal scrollability affordance shadows (progressive enhancement) */
+@supports (container-type: inline-size scroll-state) or (animation-timeline: scroll(inline)) {
+  .cf-table-scroll-region {
+    display: flex;
+    align-items: stretch;
+  }
+
+  .cf-table-scroll-region > table {
+    flex: 1 0 auto;
+  }
+
+  .cf-table-scroll-region::before,
+  .cf-table-scroll-region::after {
+    content: "";
+    display: block;
+    flex: 0 0 1.25rem;
+    position: sticky;
+    z-index: 25;
+    pointer-events: none;
+    opacity: 0;
+    transition: opacity 0.2s ease;
+  }
+
+  .cf-table-scroll-region::before {
+    inset-inline-start: 0;
+    margin-inline-end: -1.25rem;
+    background: radial-gradient(farthest-side at 0 50%, rgb(15 23 42 / 0.14), transparent);
+  }
+
+  .cf-table-scroll-region::after {
+    inset-inline-end: 0;
+    margin-inline-start: -1.25rem;
+    background: radial-gradient(farthest-side at 100% 50%, rgb(15 23 42 / 0.14), transparent);
+  }
+}
+
+@supports (container-type: inline-size scroll-state) {
+  .cf-table-scroll-region {
+    container-type: inline-size scroll-state;
+  }
+
+  @container scroll-state(scrollable: inline-start) {
+    .cf-table-scroll-region::before {
+      opacity: 1;
+    }
+  }
+
+  @container scroll-state(scrollable: inline-end) {
+    .cf-table-scroll-region::after {
+      opacity: 1;
+    }
+  }
+}
+
+@supports (not (container-type: inline-size scroll-state)) and (animation-timeline: scroll(inline)) {
+  .cf-table-scroll-region::before,
+  .cf-table-scroll-region::after {
+    animation: cf-table-scroll-shadow linear both;
+    animation-timeline: scroll(inline);
+  }
+
+  .cf-table-scroll-region::before {
+    animation-range: 0 2rem;
+  }
+
+  .cf-table-scroll-region::after {
+    animation-direction: reverse;
+    animation-range: calc(100% - 2rem) 100%;
+  }
+}
+
+@keyframes cf-table-scroll-shadow {
+  to {
+    opacity: 1;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .cf-table-scroll-region::before,
+  .cf-table-scroll-region::after {
+    transition: none;
+  }
+}
+
+@media print {
+  .cf-table-scroll-region {
+    display: block;
+    overflow: visible;
+    container-type: normal;
+  }
+
+  .cf-table-scroll-region::before,
+  .cf-table-scroll-region::after {
+    display: none;
+    content: none;
+    animation: none;
+  }
+
+  .cf-table-scroll-region thead,
+  .cf-table-scroll-region thead th,
+  .cf-table-scroll-region tbody th[scope="row"] {
+    position: static;
+    z-index: auto;
+  }
+}

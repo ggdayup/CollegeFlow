@@ -12,6 +12,7 @@
 - Before broad code exploration or cross-module changes:
   1. Run `python3 ~/.gemini/scripts/stigmergy_sense.py --radar` to sense in-code `@hard-gate`, `@rejected`, and `@adr-decision` invariants across core modules.
   2. Inspect `graphify-out/GRAPH_REPORT.md` / `graphify-out/graph.json` (or run `graphify query`, `graphify explain`, `graphify path`) for live module, model, and route topology instead of relying on static hand-written inventories.
+  3. When using the shared `graphify` MCP server (`127.0.0.1:8769`), **always pass `project_path="/Users/ggdayup/ggdayup-syncthing/code/CollegeFlow"`** (otherwise it falls back to its default graph in another repository).
 - `graphify-out/` is local and gitignored. A git post-commit hook automatically rebuilds the code graph after commits; run `/graphify . --update` manually when docs or PRDs change significantly.
 
 ## Architecture Map

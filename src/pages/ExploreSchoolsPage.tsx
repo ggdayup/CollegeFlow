@@ -907,13 +907,20 @@ export default function ExploreSchoolsPage({ language }: ExploreSchoolsPageProps
               {hasCustomStateOption && (
                 <option value={stateParam}>
                   {stateParam.includes(',')
-                    ? t(`已选多州 (${stateParam})`, `Multiple States (${stateParam})`)
-                    : stateParam}
+                    ? t(
+                        `已选多州 (${parseMultiParam(stateParam)
+                          .map((st) => localizeZhText(language, formatStateLabel(st, language)))
+                          .join(', ')})`,
+                        `Multiple States (${parseMultiParam(stateParam)
+                          .map((st) => formatStateLabel(st, 'en'))
+                          .join(', ')})`
+                      )
+                    : localizeZhText(language, formatStateLabel(stateParam, language))}
                 </option>
               )}
               {(filters?.states ?? []).map((st) => (
                 <option key={st.code} value={st.code}>
-                  {st.code} ({st.count})
+                  {localizeZhText(language, formatStateLabel(st.code, language))} ({st.count})
                 </option>
               ))}
             </select>

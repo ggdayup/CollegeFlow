@@ -110,21 +110,31 @@ model UniversityMajorAssociation {
 }
 
 model UniversityRankingLineage {
-  id           String     @id @default(uuid())
-  universityId String
-  rankInteger  Int
-  year         Int
-  source       String
-  isGlobal     Boolean    @default(false)
-  tieCount     Int        @default(0)
-  sourceUrl    String?
-  isVerified   Boolean    @default(false)
-  verifiedBy   String?
-  verifiedAt   DateTime?
-  createdAt    DateTime   @default(now())
-  university   University @relation(fields: [universityId], references: [id], onDelete: Cascade)
+  id             String     @id @default(uuid())
+  universityId   String
+  rankInteger    Int
+  rankUpper      Int?
+  rankDisplay    String?
+  letterGrade    String?
+  score          Float?
+  totalRanked    Int?
+  reviewCount    Int?
+  year           Int
+  source         String
+  category       String     @default("OVERALL")
+  isGlobal       Boolean    @default(false)
+  tieCount       Int        @default(0)
+  verificationId String?
+  sourceUrl      String?
+  metadataJson   Json?
+  isVerified     Boolean    @default(false)
+  verifiedBy     String?
+  verifiedAt     DateTime?
+  createdAt      DateTime   @default(now())
+  university     University @relation(fields: [universityId], references: [id], onDelete: Cascade)
 
-  @@unique([universityId, year, source, isGlobal])
+  @@unique([universityId, year, source, category])
+  @@index([source, category, year, rankInteger])
 }
 
 model User {
@@ -169,19 +179,30 @@ model SavedItem {
 }
 
 model MajorRanking {
-  id              String     @id @default(uuid())
-  universityId    String
-  standardMajorId String
-  rankInteger     Int
-  year            Int
-  source          String
-  verificationId  String
-  sourceUrl       String?
-  createdAt       DateTime   @default(now())
-  standardMajor   Major      @relation(fields: [standardMajorId], references: [id])
-  university      University @relation(fields: [universityId], references: [id], onDelete: Cascade)
+  id                String     @id @default(uuid())
+  universityId      String
+  standardMajorId   String?
+  category          String     @default("OVERALL")
+  sourceSubjectName String     @default("")
+  degreeScope       String     @default("UNDERGRAD")
+  cip2              String?
+  rankInteger       Int
+  rankUpper         Int?
+  rankDisplay       String?
+  tieCount          Int        @default(0)
+  totalRanked       Int?
+  year              Int
+  snapshotDate      DateTime?
+  source            String
+  verificationId    String
+  sourceUrl         String?
+  createdAt         DateTime   @default(now())
+  standardMajor     Major?     @relation(fields: [standardMajorId], references: [id])
+  university        University @relation(fields: [universityId], references: [id], onDelete: Cascade)
 
-  @@unique([universityId, standardMajorId, year, source])
+  @@unique([universityId, source, category, degreeScope, sourceSubjectName, year])
+  @@index([source, cip2, year, rankInteger])
+  @@index([standardMajorId, source, year])
 }
 
 model UniversityExternalIdentifier {
@@ -488,7 +509,16 @@ model UniversityUndergradProfile {
   state                  String?
   controlType            String
   rankingUsNews          Int?
+  rankingUsNewsCategory  String?
   rankingQs              Int?
+  rankingThe             Int?
+  rankingWsj             Int?
+  rankingNiche           Int?
+  nicheGrade             String?
+  nicheGradeOrder        Int?
+  rankingsSummary        Json?
+  princetonReviewBadges  Json?
+  princetonTopicKeys     String[]   @default([])
   applicants             Int?
   admitted               Int?
   enrolled               Int?
@@ -512,18 +542,46 @@ model UniversityUndergradProfile {
   bachelorMajorCount     Int        @default(0)
   topCipFamilies         String[]   @default([])
   hasCdsData             Boolean    @default(false)
+  avgNetPrice            Int?
+  avgInstitutionalGrant  Int?
+  pctReceivingGrant      Float?
+  avgNeedBasedGrant      Int?
+  avgFinancialAidPackage Int?
+  pctNeedMet             Float?
+  offersMeritAid         Boolean?
+  avgMeritAward          Int?
+  intlNeedAidAvailable   Boolean?
+  intlMeritAidAvailable  Boolean?
+  intlAidNotAvailable    Boolean?
+  intlAvgAward           Int?
+  intlAidRecipients      Int?
+  domesticNeedBlind      Boolean?
+  intlNeedBlind          Boolean?
+  meetsFullNeed          Boolean?
+  noLoanPolicy           Boolean?
+  aidDataSources         Json?
   sourceRelease          String
   verificationIds        Json
   updatedAt              DateTime   @updatedAt
   university             University @relation(fields: [universityId], references: [id], onDelete: Cascade)
 
   @@index([countryCode, rankingUsNews])
+  @@index([countryCode, rankingQs])
+  @@index([countryCode, rankingThe])
+  @@index([countryCode, rankingWsj])
+  @@index([countryCode, rankingNiche])
+  @@index([countryCode, nicheGradeOrder])
   @@index([countryCode, acceptanceRate])
   @@index([countryCode, estimatedOutOfStateCoa])
   @@index([countryCode, satTotal25, satTotal75])
+  @@index([countryCode, avgNetPrice])
+  @@index([countryCode, intlNeedBlind])
+  @@index([countryCode, domesticNeedBlind])
+  @@index([countryCode, offersMeritAid])
   @@index([state])
   @@index([controlType])
   @@index([topCipFamilies], type: Gin)
+  @@index([princetonTopicKeys], type: Gin)
 }
 
 model SharedShortlistSnapshot {

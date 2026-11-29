@@ -1,9 +1,10 @@
 /**
- * @intent Zero-barrier US undergraduate data workbench (/explore) backed by IPEDS with progressive soft tiering and chat handoff banner (PRD-011, PRD-309).
- * @constraint All statistics come from /api/explore/* with verifiable provenance; no external links or login walls.
+ * @intent: Zero-barrier US undergraduate data workbench (/explore) backed by IPEDS with progressive soft tiering and chat handoff banner (PRD-011, PRD-309).
+ * @hard-gate: All statistics come from /api/explore/* with verifiable provenance; no external links or login walls.
  */
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useState, type CSSProperties } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
+import '../styles/modern-rendering.css';
 import {
   AlertTriangle,
   Award,
@@ -19,17 +20,42 @@ import {
   MessageSquare,
   Search,
   ShieldCheck,
+  SlidersHorizontal,
   X,
 } from 'lucide-react';
 import BackgroundBar, { fetchExploreFiltersOnce } from '../components/BackgroundBar';
 import DataSourceBadge from '../components/DataSourceBadge';
+import ExploreFilterSidebar from '../components/ExploreFilterSidebar';
+import ExploreMultiSortBar from '../components/ExploreMultiSortBar';
+import FinancialAidBadges from '../components/FinancialAidBadges';
+import RankingBadge from '../components/RankingBadge';
 import { getCip2Label } from '../utils/cipDictionary';
+import {
+  ACCEPT_TIER_OPTIONS,
+  ALL_AID_POLICY_OPTIONS,
+  CAMPUS_SIZE_OPTIONS,
+  formatStateLabel,
+  parseMultiParam,
+  resolveAidPerspective,
+  toggleMultiParam,
+  US_CENSUS_REGIONS,
+  USN_CATEGORY_OPTIONS,
+} from '../utils/exploreFacets';
 import type {
+  AidPerspective,
   ControlType,
   ExploreFiltersResponse,
   ExploreUniversitiesResponse,
   ExploreUniversityItem,
+  InstitutionRankingSource,
+  OrdinalInstitutionRankingSource,
+  SubjectRankingSource,
 } from '../types/explore';
+import {
+  getPrincetonTopicLabel,
+  RANKING_SOURCE_META,
+  SUBJECT_RANKING_SOURCE_META,
+} from '../utils/rankingEngine';
 import {
   BUDGET_META,
   formatAcceptanceRate,
@@ -56,14 +82,82 @@ interface ExploreSchoolsPageProps {
   language: ExploreLanguage;
 }
 
-const SORT_OPTIONS: ReadonlyArray<{ value: string; labelZh: string; labelEn: string }> = [
+const SORT_OPTIONS: ReadonlyArray<{
+  value: string;
+  labelZh: string;
+  labelEn: string;
+  rankingSource?: InstitutionRankingSource;
+}> = [
   { value: 'default', labelZh: '默认推荐', labelEn: 'Recommended' },
-  { value: 'usnews_asc', labelZh: 'U.S. News 排名', labelEn: 'U.S. News Rank' },
+  { value: 'usnews_asc', labelZh: 'U.S. News 排名', labelEn: 'U.S. News Rank', rankingSource: 'US_NEWS' },
+  { value: 'qs_asc', labelZh: 'QS 世界排名', labelEn: 'QS World Rank', rankingSource: 'QS' },
+  { value: 'the_asc', labelZh: 'THE 世界排名', labelEn: 'THE World Rank', rankingSource: 'THE' },
+  { value: 'wsj_asc', labelZh: 'WSJ / College Pulse', labelEn: 'WSJ / College Pulse', rankingSource: 'WSJ' },
+  { value: 'niche_asc', labelZh: 'Niche 综合排名', labelEn: 'Niche Rank', rankingSource: 'NICHE' },
+  { value: 'niche_grade_asc', labelZh: 'Niche 评级', labelEn: 'Niche Grade', rankingSource: 'NICHE' },
   { value: 'accept_asc', labelZh: '录取率由低到高', labelEn: 'Acceptance: Low to High' },
   { value: 'accept_desc', labelZh: '录取率由高到低', labelEn: 'Acceptance: High to Low' },
   { value: 'coa_asc', labelZh: '预估总费用由低到高', labelEn: 'Est. COA: Low to High' },
+  { value: 'net_price_asc', labelZh: '平均净费用由低到高', labelEn: 'Avg Net Price: Low to High' },
+  { value: 'avg_intl_award_desc', labelZh: '国际生平均资助由高到低', labelEn: 'Avg Intl Award: High to Low' },
+  { value: 'avg_grant_desc', labelZh: '平均助学金由高到低', labelEn: 'Avg Grant Aid: High to Low' },
+  { value: 'avg_merit_award_desc', labelZh: 'Merit 平均奖学金由高到低', labelEn: 'Avg Merit Award: High to Low' },
+  { value: 'pct_need_met_desc', labelZh: '需求满足比例由高到低', labelEn: '% Need Met: High to Low' },
   { value: 'grad_desc', labelZh: '6年毕业率由高到低', labelEn: '6-Yr Grad Rate: High to Low' },
   { value: 'enrollment_desc', labelZh: '本科规模由大到小', labelEn: 'Undergrad Size: Largest' },
+];
+
+const SORT_TO_INSTITUTION_SOURCE: Readonly<Record<string, OrdinalInstitutionRankingSource>> = {
+  usnews_asc: 'US_NEWS',
+  qs_asc: 'QS',
+  the_asc: 'THE',
+  wsj_asc: 'WSJ',
+  niche_asc: 'NICHE',
+  niche_grade_asc: 'NICHE',
+};
+
+const INSTITUTION_RANKING_PILLS: ReadonlyArray<{
+  source: OrdinalInstitutionRankingSource;
+  sortKey: string;
+  labelZh: string;
+  labelEn: string;
+  activeClass: string;
+}> = [
+  {
+    source: 'US_NEWS',
+    sortKey: 'usnews_asc',
+    labelZh: 'U.S. News',
+    labelEn: 'U.S. News',
+    activeClass: 'border-amber-300 bg-amber-50 text-amber-900 shadow-2xs',
+  },
+  {
+    source: 'QS',
+    sortKey: 'qs_asc',
+    labelZh: 'QS 世界排名',
+    labelEn: 'QS World',
+    activeClass: 'border-blue-300 bg-blue-50 text-blue-900 shadow-2xs',
+  },
+  {
+    source: 'THE',
+    sortKey: 'the_asc',
+    labelZh: 'THE 世界排名',
+    labelEn: 'THE World',
+    activeClass: 'border-violet-300 bg-violet-50 text-violet-900 shadow-2xs',
+  },
+  {
+    source: 'WSJ',
+    sortKey: 'wsj_asc',
+    labelZh: 'WSJ / College Pulse',
+    labelEn: 'WSJ / College Pulse',
+    activeClass: 'border-emerald-300 bg-emerald-50 text-emerald-900 shadow-2xs',
+  },
+  {
+    source: 'NICHE',
+    sortKey: 'niche_asc',
+    labelZh: 'Niche 综合榜',
+    labelEn: 'Niche',
+    activeClass: 'border-teal-300 bg-teal-50 text-teal-900 shadow-2xs',
+  },
 ];
 
 const PHASE2_REGIONS: ReadonlyArray<{ labelZh: string; labelEn: string }> = [
@@ -79,18 +173,44 @@ export default function ExploreSchoolsPage({ language }: ExploreSchoolsPageProps
 
   const queryParam = searchParams.get('q') ?? '';
   const cipParam = searchParams.get('cip') ?? '';
-  const controlParam = (searchParams.get('control') ?? '') as '' | ControlType;
+  const controlParam = searchParams.get('control') ?? '';
+  const usnCategoryParam = searchParams.get('usnCategory') ?? '';
   const stateParam = searchParams.get('state') ?? '';
+  const regionParam = searchParams.get('region') ?? '';
+  const minCoaParam = searchParams.get('minCoa') ?? '';
   const maxCoaParam = searchParams.get('maxCoa') ?? '';
+  const acceptTierParam = searchParams.get('acceptTier') ?? '';
+  const satMinParam = searchParams.get('satMin') ?? '';
+  const satMaxParam = searchParams.get('satMax') ?? '';
+  const actMinParam = searchParams.get('actMin') ?? '';
+  const actMaxParam = searchParams.get('actMax') ?? '';
+  const sizeParam = searchParams.get('size') ?? '';
+  const nicheGradeParam = searchParams.get('nicheGrade') ?? '';
+  const gradRateMinParam = searchParams.get('gradRateMin') ?? '';
+  const retentionMinParam = searchParams.get('retentionMin') ?? '';
+  const rankMaxParam = searchParams.get('rankMax') ?? '';
   const onlyRankedParam = searchParams.get('onlyRanked') === 'true';
+  const majorRankingSourceParam = (searchParams.get('majorRankingSource') ?? '') as '' | SubjectRankingSource;
+  const princetonTopicParam = searchParams.get('princetonTopic') ?? '';
+  const aidPerspectiveParam = searchParams.get('aidPerspective') ?? '';
+  const effectiveAidPerspective: AidPerspective = resolveAidPerspective(
+    aidPerspectiveParam,
+    language
+  );
+  const aidPolicyParam = searchParams.get('aidPolicy') ?? '';
+  const meritAidParam = searchParams.get('meritAid') ?? '';
+  const minNetPriceParam = searchParams.get('minNetPrice') ?? '';
+  const maxNetPriceParam = searchParams.get('maxNetPrice') ?? '';
+  const minAvgAidParam = searchParams.get('minAvgAid') ?? '';
   const sortParam = searchParams.get('sort') ?? 'default';
+  const sortByParam = searchParams.get('sortBy') ?? '';
   const pageParam = Math.max(1, Number(searchParams.get('page') ?? '1') || 1);
   const fromChatParam = searchParams.get('from') === 'chat';
 
   const [chatBannerDismissed, setChatBannerDismissed] = useState(false);
   const [searchDraft, setSearchDraft] = useState(queryParam);
-  const [customCoaOpen, setCustomCoaOpen] = useState(false);
-  const [customCoaDraft, setCustomCoaDraft] = useState('');
+  const [princetonPanelOpen, setPrincetonPanelOpen] = useState(Boolean(princetonTopicParam));
+  const [mobileFiltersOpen, setMobileFiltersOpen] = useState(false);
   const [filters, setFilters] = useState<ExploreFiltersResponse | null>(null);
   const [result, setResult] = useState<ExploreUniversitiesResponse | null>(null);
   const [loading, setLoading] = useState(true);
@@ -144,9 +264,31 @@ export default function ExploreSchoolsPage({ language }: ExploreSchoolsPageProps
     if (queryParam) apiParams.set('q', queryParam);
     if (cipParam) apiParams.set('cip', cipParam);
     if (controlParam) apiParams.set('control', controlParam);
+    if (usnCategoryParam) apiParams.set('usnCategory', usnCategoryParam);
     if (stateParam) apiParams.set('state', stateParam);
+    if (regionParam) apiParams.set('region', regionParam);
+    if (minCoaParam) apiParams.set('minCoa', minCoaParam);
     if (maxCoaParam) apiParams.set('maxCoa', maxCoaParam);
+    if (acceptTierParam) apiParams.set('acceptTier', acceptTierParam);
+    if (satMinParam) apiParams.set('satMin', satMinParam);
+    if (satMaxParam) apiParams.set('satMax', satMaxParam);
+    if (actMinParam) apiParams.set('actMin', actMinParam);
+    if (actMaxParam) apiParams.set('actMax', actMaxParam);
+    if (sizeParam) apiParams.set('size', sizeParam);
+    if (nicheGradeParam) apiParams.set('nicheGrade', nicheGradeParam);
+    if (gradRateMinParam) apiParams.set('gradRateMin', gradRateMinParam);
+    if (retentionMinParam) apiParams.set('retentionMin', retentionMinParam);
+    if (rankMaxParam) apiParams.set('rankMax', rankMaxParam);
     if (onlyRankedParam) apiParams.set('onlyRanked', 'true');
+    if (majorRankingSourceParam) apiParams.set('majorRankingSource', majorRankingSourceParam);
+    if (princetonTopicParam) apiParams.set('princetonTopic', princetonTopicParam);
+    apiParams.set('aidPerspective', effectiveAidPerspective);
+    if (aidPolicyParam) apiParams.set('aidPolicy', aidPolicyParam);
+    if (meritAidParam) apiParams.set('meritAid', meritAidParam);
+    if (minNetPriceParam) apiParams.set('minNetPrice', minNetPriceParam);
+    if (maxNetPriceParam) apiParams.set('maxNetPrice', maxNetPriceParam);
+    if (minAvgAidParam) apiParams.set('minAvgAid', minAvgAidParam);
+    if (sortByParam) apiParams.set('sortBy', sortByParam);
     if (sortParam && sortParam !== 'default') apiParams.set('sort', sortParam);
 
     fetch(`/api/explore/universities?${apiParams.toString()}`, { signal: controller.signal })
@@ -165,7 +307,38 @@ export default function ExploreSchoolsPage({ language }: ExploreSchoolsPageProps
       });
 
     return () => controller.abort();
-  }, [queryParam, cipParam, controlParam, stateParam, maxCoaParam, onlyRankedParam, sortParam, pageParam]);
+  }, [
+    queryParam,
+    cipParam,
+    controlParam,
+    usnCategoryParam,
+    stateParam,
+    regionParam,
+    minCoaParam,
+    maxCoaParam,
+    acceptTierParam,
+    satMinParam,
+    satMaxParam,
+    actMinParam,
+    actMaxParam,
+    sizeParam,
+    nicheGradeParam,
+    gradRateMinParam,
+    retentionMinParam,
+    rankMaxParam,
+    onlyRankedParam,
+    majorRankingSourceParam,
+    princetonTopicParam,
+    effectiveAidPerspective,
+    aidPolicyParam,
+    meritAidParam,
+    minNetPriceParam,
+    maxNetPriceParam,
+    minAvgAidParam,
+    sortParam,
+    sortByParam,
+    pageParam,
+  ]);
 
   const updateFilter = (key: string, value: string | null) => {
     const next = new URLSearchParams(searchParams);
@@ -174,6 +347,9 @@ export default function ExploreSchoolsPage({ language }: ExploreSchoolsPageProps
     } else {
       next.delete(key);
     }
+    if (key === 'sort') {
+      next.delete('sortBy');
+    }
     if (key !== 'page') {
       next.delete('page');
     }
@@ -181,28 +357,106 @@ export default function ExploreSchoolsPage({ language }: ExploreSchoolsPageProps
   };
 
   const hasAnyFilter = Boolean(
-    queryParam || cipParam || controlParam || stateParam || maxCoaParam || onlyRankedParam || sortParam !== 'default'
+    queryParam ||
+      cipParam ||
+      controlParam ||
+      usnCategoryParam ||
+      stateParam ||
+      regionParam ||
+      minCoaParam ||
+      maxCoaParam ||
+      acceptTierParam ||
+      satMinParam ||
+      satMaxParam ||
+      actMinParam ||
+      actMaxParam ||
+      sizeParam ||
+      nicheGradeParam ||
+      gradRateMinParam ||
+      retentionMinParam ||
+      rankMaxParam ||
+      onlyRankedParam ||
+      majorRankingSourceParam ||
+      princetonTopicParam ||
+      aidPolicyParam ||
+      meritAidParam === '1' ||
+      minNetPriceParam ||
+      maxNetPriceParam ||
+      minAvgAidParam ||
+      sortByParam ||
+      sortParam !== 'default'
   );
+
+  const selectInstitutionRanking = (sortKey: string | null) => {
+    const next = new URLSearchParams(searchParams);
+    if (sortKey) {
+      next.set('sort', sortKey);
+    } else {
+      next.delete('sort');
+    }
+    next.delete('sortBy');
+    next.delete('majorRankingSource');
+    next.delete('princetonTopic');
+    next.delete('page');
+    setPrincetonPanelOpen(false);
+    setSearchParams(next);
+  };
+
+  const selectPrincetonTopic = (listKey: string | null) => {
+    const next = new URLSearchParams(searchParams);
+    if (listKey) {
+      next.set('princetonTopic', listKey);
+      next.delete('majorRankingSource');
+      next.delete('sort');
+      next.delete('sortBy');
+    } else {
+      next.delete('princetonTopic');
+    }
+    next.delete('page');
+    setSearchParams(next);
+  };
+
+  const selectSubjectRankingSource = (source: SubjectRankingSource | null) => {
+    const next = new URLSearchParams(searchParams);
+    if (source) {
+      next.set('majorRankingSource', source);
+      next.set('sort', 'major_rank_asc');
+      next.delete('sortBy');
+      next.delete('princetonTopic');
+      if (source === 'CSRANKINGS' && !cipParam) {
+        next.set('cip', '11');
+      }
+    } else {
+      next.delete('majorRankingSource');
+      if (sortParam === 'major_rank_asc') {
+        next.delete('sort');
+      }
+    }
+    next.delete('page');
+    setPrincetonPanelOpen(false);
+    setSearchParams(next);
+  };
+
+  const rankingSourceCounts = useMemo(() => {
+    const map = new Map<InstitutionRankingSource, number>();
+    for (const item of filters?.rankingSources ?? []) {
+      map.set(item.source, item.count);
+    }
+    return map;
+  }, [filters]);
+
+  const activeSortInstitutionSource = SORT_TO_INSTITUTION_SOURCE[sortParam] ?? null;
+  const activeMethodologyWarning = activeSortInstitutionSource
+    ? RANKING_SOURCE_META[activeSortInstitutionSource].methodologyWarning ?? null
+    : null;
+  const availableMajorSources = filters?.majorRankingSources ?? [];
+  const princetonTopics = filters?.princetonTopics ?? [];
 
   const resetFilters = () => {
     setSearchDraft('');
-    setCustomCoaOpen(false);
-    setCustomCoaDraft('');
+    setPrincetonPanelOpen(false);
+    setMobileFiltersOpen(false);
     setSearchParams(new URLSearchParams());
-  };
-
-  const applyCustomCoa = () => {
-    const trimmed = customCoaDraft.trim();
-    if (!trimmed) {
-      setCustomCoaOpen(false);
-      updateFilter('maxCoa', null);
-      return;
-    }
-    const parsed = Number(trimmed);
-    if (Number.isFinite(parsed) && parsed > 0) {
-      updateFilter('maxCoa', String(Math.round(parsed)));
-      setCustomCoaOpen(false);
-    }
   };
 
   const totalCatalogCount = filters?.summary.totalUniversities ?? null;
@@ -213,57 +467,298 @@ export default function ExploreSchoolsPage({ language }: ExploreSchoolsPageProps
   const hasScores = background.sat != null || background.act != null;
   const hasBudget = background.annualBudgetUsd != null;
 
-  const dbCoaOptions = filters?.coaOptions ?? [];
-  const coaRangeMax = filters?.summary.coaRange.max ?? null;
-  const coaMaxK =
-    coaRangeMax != null && Number.isFinite(coaRangeMax)
-      ? Math.round(coaRangeMax / 1000)
-      : null;
-  const rankedCount = filters?.summary.rankedCount ?? null;
-
   const hasCustomCipOption =
     Boolean(cipParam) && !(filters?.cipFamilies ?? []).some((fam) => fam.code === cipParam);
   const customCipLabel = hasCustomCipOption ? getCip2Label(cipParam) : null;
   const hasCustomStateOption =
     Boolean(stateParam) && !(filters?.states ?? []).some((st) => st.code === stateParam);
-  const hasCustomMaxCoaOption =
-    Boolean(maxCoaParam) && !dbCoaOptions.some((opt) => String(opt.maxUsd) === maxCoaParam);
-  const customMaxCoaNum =
-    hasCustomMaxCoaOption && Number.isFinite(Number(maxCoaParam)) && Number(maxCoaParam) > 0
-      ? Number(maxCoaParam)
-      : null;
-  const customMaxCoaDisplay =
-    customMaxCoaNum != null
-      ? customMaxCoaNum >= 1000
-        ? `$${Math.round(customMaxCoaNum / 1000)}K`
-        : `$${Math.round(customMaxCoaNum)}`
-      : null;
 
-  const controlOptions: ReadonlyArray<{
-    value: '' | ControlType;
-    labelZh: string;
-    labelEn: string;
-    count: number | null;
-  }> = [
-    {
-      value: '',
-      labelZh: '全部',
-      labelEn: 'All',
-      count: filters ? totalCatalogCount : null,
-    },
-    {
-      value: 'PUBLIC',
-      labelZh: '公立',
-      labelEn: 'Public',
-      count: filters ? (filters.controlCounts.PUBLIC ?? 0) : null,
-    },
-    {
-      value: 'PRIVATE_NONPROFIT',
-      labelZh: '私立非营利',
-      labelEn: 'Private',
-      count: filters ? (filters.controlCounts.PRIVATE_NONPROFIT ?? 0) : null,
-    },
-  ];
+  const activeFilterChips = useMemo(() => {
+    const chips: Array<{ key: string; label: string; onRemove: () => void }> = [];
+    const removeSingle = (k: string) => () => updateFilter(k, null);
+    const removeMulti = (k: string, val: string) => () =>
+      setSearchParams(toggleMultiParam(searchParams, k, val));
+
+    if (queryParam) {
+      chips.push({
+        key: `q-${queryParam}`,
+        label: `${t('搜索', 'Search')}: ${queryParam}`,
+        onRemove: () => {
+          setSearchDraft('');
+          updateFilter('q', null);
+        },
+      });
+    }
+    if (cipParam) {
+      const cipInfo = getCip2Label(cipParam);
+      chips.push({
+        key: `cip-${cipParam}`,
+        label: `${t('专业', 'Major')}: ${
+          language === 'en' ? cipInfo.nameEn : localizeZhText(language, cipInfo.nameZh)
+        }`,
+        onRemove: removeSingle('cip'),
+      });
+    }
+    for (const ctrl of parseMultiParam(controlParam)) {
+      chips.push({
+        key: `control-${ctrl}`,
+        label: formatControlLabel(ctrl === 'PUBLIC' ? 'PUBLIC' : 'PRIVATE_NONPROFIT', language),
+        onRemove: removeMulti('control', ctrl),
+      });
+    }
+    for (const cat of parseMultiParam(usnCategoryParam)) {
+      const meta = USN_CATEGORY_OPTIONS.find((o) => o.value === cat);
+      if (meta) {
+        chips.push({
+          key: `usnCat-${cat}`,
+          label: t(meta.labelZh, meta.labelEn),
+          onRemove: removeMulti('usnCategory', cat),
+        });
+      }
+    }
+    if (minCoaParam && maxCoaParam) {
+      chips.push({
+        key: `coa-${minCoaParam}-${maxCoaParam}`,
+        label: t(
+          `费用 $${Number(minCoaParam).toLocaleString('en-US')} – $${Number(maxCoaParam).toLocaleString('en-US')} / 年`,
+          `COA $${Number(minCoaParam).toLocaleString('en-US')} – $${Number(maxCoaParam).toLocaleString('en-US')} / yr`
+        ),
+        onRemove: () => {
+          const next = new URLSearchParams(searchParams);
+          next.delete('minCoa');
+          next.delete('maxCoa');
+          next.delete('page');
+          setSearchParams(next);
+        },
+      });
+    } else if (minCoaParam) {
+      chips.push({
+        key: `minCoa-${minCoaParam}`,
+        label: `${t('费用', 'COA')} ≥ $${Number(minCoaParam).toLocaleString('en-US')}`,
+        onRemove: removeSingle('minCoa'),
+      });
+    } else if (maxCoaParam) {
+      chips.push({
+        key: `maxCoa-${maxCoaParam}`,
+        label: `${t('费用', 'COA')} ≤ $${Number(maxCoaParam).toLocaleString('en-US')}`,
+        onRemove: removeSingle('maxCoa'),
+      });
+    }
+    for (const tier of parseMultiParam(acceptTierParam)) {
+      const meta = ACCEPT_TIER_OPTIONS.find((o) => o.value === tier);
+      if (meta) {
+        chips.push({
+          key: `accept-${tier}`,
+          label: t(meta.labelZh, meta.labelEn),
+          onRemove: removeMulti('acceptTier', tier),
+        });
+      }
+    }
+    if (satMinParam || satMaxParam) {
+      chips.push({
+        key: `sat-${satMinParam}-${satMaxParam}`,
+        label: `SAT ${satMinParam || '400'}–${satMaxParam || '1600'}`,
+        onRemove: () => {
+          const next = new URLSearchParams(searchParams);
+          next.delete('satMin');
+          next.delete('satMax');
+          next.delete('page');
+          setSearchParams(next);
+        },
+      });
+    }
+    if (actMinParam || actMaxParam) {
+      chips.push({
+        key: `act-${actMinParam}-${actMaxParam}`,
+        label: `ACT ${actMinParam || '1'}–${actMaxParam || '36'}`,
+        onRemove: () => {
+          const next = new URLSearchParams(searchParams);
+          next.delete('actMin');
+          next.delete('actMax');
+          next.delete('page');
+          setSearchParams(next);
+        },
+      });
+    }
+    for (const sz of parseMultiParam(sizeParam)) {
+      const meta = CAMPUS_SIZE_OPTIONS.find((o) => o.value === sz);
+      if (meta) {
+        chips.push({
+          key: `size-${sz}`,
+          label: t(meta.labelZh, meta.labelEn),
+          onRemove: removeMulti('size', sz),
+        });
+      }
+    }
+    for (const reg of parseMultiParam(regionParam)) {
+      const meta = US_CENSUS_REGIONS.find((r) => r.code === reg);
+      if (meta) {
+        chips.push({
+          key: `region-${reg}`,
+          label: t(meta.labelZh, meta.labelEn),
+          onRemove: removeMulti('region', reg),
+        });
+      }
+    }
+    for (const st of parseMultiParam(stateParam)) {
+      chips.push({
+        key: `state-${st}`,
+        label: localizeZhText(language, formatStateLabel(st, language)),
+        onRemove: removeMulti('state', st),
+      });
+    }
+    if (rankMaxParam) {
+      chips.push({
+        key: `rankMax-${rankMaxParam}`,
+        label: t(`榜单 Top ${rankMaxParam}`, `Top ${rankMaxParam}`),
+        onRemove: removeSingle('rankMax'),
+      });
+    }
+    for (const grade of parseMultiParam(nicheGradeParam)) {
+      chips.push({
+        key: `niche-${grade}`,
+        label: `Niche ${grade}`,
+        onRemove: removeMulti('nicheGrade', grade),
+      });
+    }
+    if (gradRateMinParam) {
+      const pct = Math.round(Number(gradRateMinParam) * 100);
+      chips.push({
+        key: `grad-${gradRateMinParam}`,
+        label: t(`6 年毕业率 ≥ ${pct}%`, `6-Yr Grad ≥ ${pct}%`),
+        onRemove: removeSingle('gradRateMin'),
+      });
+    }
+    if (retentionMinParam) {
+      const pct = Math.round(Number(retentionMinParam) * 100);
+      chips.push({
+        key: `ret-${retentionMinParam}`,
+        label: t(`大一留存率 ≥ ${pct}%`, `Retention ≥ ${pct}%`),
+        onRemove: removeSingle('retentionMin'),
+      });
+    }
+    if (onlyRankedParam) {
+      chips.push({
+        key: 'onlyRanked',
+        label: t('仅看有排名院校', 'Ranked Only'),
+        onRemove: removeSingle('onlyRanked'),
+      });
+    }
+    for (const tp of parseMultiParam(princetonTopicParam)) {
+      const topicObj = princetonTopics.find((item) => item.listKey === tp);
+      const label =
+        language === 'en'
+          ? topicObj?.listLabelEn ?? tp
+          : localizeZhText(
+              language,
+              getPrincetonTopicLabel(tp, topicObj?.listLabelEn ?? tp, language)
+            );
+      chips.push({
+        key: `pr-${tp}`,
+        label: `${t('普林斯顿评论', 'PR')}: ${label}`,
+        onRemove: removeMulti('princetonTopic', tp),
+      });
+    }
+    if (majorRankingSourceParam) {
+      const meta = SUBJECT_RANKING_SOURCE_META[majorRankingSourceParam];
+      chips.push({
+        key: `majorSrc-${majorRankingSourceParam}`,
+        label:
+          language === 'en'
+            ? meta.shortLabelEn
+            : localizeZhText(language, meta.shortLabelZh),
+        onRemove: () => selectSubjectRankingSource(null),
+      });
+    }
+    for (const pol of parseMultiParam(aidPolicyParam)) {
+      const meta = ALL_AID_POLICY_OPTIONS.find((o) => o.value === pol);
+      if (meta) {
+        chips.push({
+          key: `aidPolicy-${pol}`,
+          label: t(meta.labelZh, meta.labelEn),
+          onRemove: removeMulti('aidPolicy', pol),
+        });
+      }
+    }
+    if (meritAidParam === '1') {
+      chips.push({
+        key: 'meritAid-1',
+        label: t('提供 Merit 奖学金', 'Offers Merit Scholarships'),
+        onRemove: removeSingle('meritAid'),
+      });
+    }
+    if (minNetPriceParam && maxNetPriceParam) {
+      chips.push({
+        key: `netPrice-${minNetPriceParam}-${maxNetPriceParam}`,
+        label: t(
+          `净费用 $${Number(minNetPriceParam).toLocaleString('en-US')} – $${Number(maxNetPriceParam).toLocaleString('en-US')}`,
+          `Net Price $${Number(minNetPriceParam).toLocaleString('en-US')} – $${Number(maxNetPriceParam).toLocaleString('en-US')}`
+        ),
+        onRemove: () => {
+          const next = new URLSearchParams(searchParams);
+          next.delete('minNetPrice');
+          next.delete('maxNetPrice');
+          next.delete('page');
+          setSearchParams(next);
+        },
+      });
+    } else if (minNetPriceParam) {
+      chips.push({
+        key: `minNetPrice-${minNetPriceParam}`,
+        label: `${t('净费用', 'Net Price')} ≥ $${Number(minNetPriceParam).toLocaleString('en-US')}`,
+        onRemove: removeSingle('minNetPrice'),
+      });
+    } else if (maxNetPriceParam) {
+      chips.push({
+        key: `maxNetPrice-${maxNetPriceParam}`,
+        label: `${t('净费用', 'Net Price')} ≤ $${Number(maxNetPriceParam).toLocaleString('en-US')}`,
+        onRemove: removeSingle('maxNetPrice'),
+      });
+    }
+    if (minAvgAidParam) {
+      const aidLabel =
+        effectiveAidPerspective === 'international'
+          ? t('国际生均助', 'Avg Intl Aid')
+          : t('均助学金', 'Avg Grant');
+      chips.push({
+        key: `minAvgAid-${minAvgAidParam}`,
+        label: `${aidLabel} ≥ $${Number(minAvgAidParam).toLocaleString('en-US')}`,
+        onRemove: removeSingle('minAvgAid'),
+      });
+    }
+    return chips;
+  }, [
+    queryParam,
+    cipParam,
+    controlParam,
+    usnCategoryParam,
+    minCoaParam,
+    maxCoaParam,
+    acceptTierParam,
+    satMinParam,
+    satMaxParam,
+    actMinParam,
+    actMaxParam,
+    sizeParam,
+    regionParam,
+    stateParam,
+    rankMaxParam,
+    nicheGradeParam,
+    gradRateMinParam,
+    retentionMinParam,
+    onlyRankedParam,
+    princetonTopicParam,
+    majorRankingSourceParam,
+    aidPolicyParam,
+    meritAidParam,
+    minNetPriceParam,
+    maxNetPriceParam,
+    minAvgAidParam,
+    effectiveAidPerspective,
+    princetonTopics,
+    language,
+    searchParams,
+  ]);
 
   return (
     <div className="mx-auto max-w-7xl space-y-5 px-4 py-6 sm:px-6 lg:px-8">
@@ -431,164 +926,241 @@ export default function ExploreSchoolsPage({ language }: ExploreSchoolsPageProps
               onChange={(e) => updateFilter('sort', e.target.value === 'default' ? null : e.target.value)}
               className="w-full rounded-xl border border-slate-200 bg-slate-50/70 px-3 py-2 text-sm text-slate-800 focus:border-blue-500 focus:bg-white focus:outline-none"
             >
-              {SORT_OPTIONS.map((opt) => (
-                <option key={opt.value} value={opt.value}>
+              {majorRankingSourceParam && (
+                <option value="major_rank_asc">
                   {t('排序：', 'Sort: ')}
-                  {t(opt.labelZh, opt.labelEn)}
+                  {language === 'en'
+                    ? `${SUBJECT_RANKING_SOURCE_META[majorRankingSourceParam].shortLabelEn} Rank`
+                    : `${localizeZhText(language, SUBJECT_RANKING_SOURCE_META[majorRankingSourceParam].shortLabelZh)}排名`}
                 </option>
-              ))}
+              )}
+              {SORT_OPTIONS.map((opt) => {
+                const count = opt.rankingSource ? rankingSourceCounts.get(opt.rankingSource) : undefined;
+                const countSuffix = count != null && count > 0 ? ` (${count})` : '';
+                return (
+                  <option key={opt.value} value={opt.value}>
+                    {t('排序：', 'Sort: ')}
+                    {t(opt.labelZh, opt.labelEn)}
+                    {countSuffix}
+                  </option>
+                );
+              })}
             </select>
           </div>
         </div>
 
-        <div className="mt-3 flex flex-wrap items-center justify-between gap-3 border-t border-slate-100 pt-3">
-          <div className="flex flex-wrap items-center gap-2">
-            <div className="inline-flex rounded-xl border border-slate-200 bg-slate-50 p-0.5 text-xs">
-              {controlOptions.map((opt) => {
-                const active = controlParam === opt.value;
-                return (
+        <div className="mt-3 space-y-2.5 border-t border-slate-100 pt-3 text-xs">
+          <div className="flex flex-wrap items-center gap-1.5">
+            <span className="font-semibold text-slate-500">
+              {t('综合 / 特色榜 (6)：', 'Institution & Experience Rankings (6):')}
+            </span>
+
+            {INSTITUTION_RANKING_PILLS.map((pill) => {
+              const count = rankingSourceCounts.get(pill.source);
+              const isNiche = pill.source === 'NICHE';
+              const active =
+                !majorRankingSourceParam &&
+                !princetonTopicParam &&
+                (isNiche
+                  ? sortParam === 'niche_asc' || sortParam === 'niche_grade_asc'
+                  : sortParam === pill.sortKey);
+
+              return (
+                <div key={pill.source} className="inline-flex items-center gap-1">
                   <button
-                    key={opt.labelEn}
                     type="button"
-                    onClick={() => updateFilter('control', opt.value || null)}
-                    className={`rounded-lg px-2.5 py-1 font-semibold transition-colors cursor-pointer ${
-                      active ? 'bg-white text-slate-900 shadow-xs' : 'text-slate-600 hover:text-slate-900'
+                    onClick={() => selectInstitutionRanking(active ? null : pill.sortKey)}
+                    aria-pressed={active}
+                    className={`inline-flex items-center gap-1 rounded-xl border px-2.5 py-1 font-semibold transition-colors cursor-pointer ${
+                      active
+                        ? pill.activeClass
+                        : 'border-slate-200 bg-white text-slate-600 hover:border-slate-300 hover:bg-slate-50'
                     }`}
                   >
-                    <span>{t(opt.labelZh, opt.labelEn)}</span>
-                    {opt.count != null && (
-                      <span className={`ml-1 font-normal tabular-nums ${active ? 'text-slate-500' : 'text-slate-400'}`}>
-                        ({opt.count.toLocaleString('en-US')})
+                    <span>{t(pill.labelZh, pill.labelEn)}</span>
+                    {count != null && count > 0 && (
+                      <span className="font-mono text-[11px] font-normal opacity-75 tabular-nums">
+                        ({count})
                       </span>
                     )}
+                  </button>
+
+                  {isNiche && active && (
+                    <div className="inline-flex rounded-lg border border-teal-200 bg-teal-50/70 p-0.5 text-[11px]">
+                      <button
+                        type="button"
+                        onClick={() => selectInstitutionRanking('niche_asc')}
+                        className={`rounded-md px-2 py-0.5 font-semibold transition-colors cursor-pointer ${
+                          sortParam === 'niche_asc'
+                            ? 'bg-white text-teal-900 shadow-2xs'
+                            : 'text-teal-700 hover:text-teal-900'
+                        }`}
+                      >
+                        {t('按排名 #', 'By Rank')}
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => selectInstitutionRanking('niche_grade_asc')}
+                        className={`rounded-md px-2 py-0.5 font-semibold transition-colors cursor-pointer ${
+                          sortParam === 'niche_grade_asc'
+                            ? 'bg-white text-teal-900 shadow-2xs'
+                            : 'text-teal-700 hover:text-teal-900'
+                        }`}
+                      >
+                        {t('按评级 A+', 'By Grade')}
+                      </button>
+                    </div>
+                  )}
+                </div>
+              );
+            })}
+
+            {(() => {
+              const prCount = rankingSourceCounts.get('PRINCETON_REVIEW');
+              const prActive = Boolean(princetonTopicParam) || princetonPanelOpen;
+              return (
+                <button
+                  type="button"
+                  onClick={() => setPrincetonPanelOpen((prev) => !prev)}
+                  aria-expanded={prActive}
+                  aria-pressed={Boolean(princetonTopicParam)}
+                  className={`inline-flex items-center gap-1 rounded-xl border px-2.5 py-1 font-semibold transition-colors cursor-pointer ${
+                    prActive
+                      ? 'border-rose-300 bg-rose-50 text-rose-900 shadow-2xs'
+                      : 'border-slate-200 bg-white text-slate-600 hover:border-slate-300 hover:bg-slate-50'
+                  }`}
+                >
+                  <span>{t('普林斯顿评论特色榜', 'Princeton Review')}</span>
+                  {prCount != null && prCount > 0 && (
+                    <span className="font-mono text-[11px] font-normal opacity-75 tabular-nums">
+                      ({prCount})
+                    </span>
+                  )}
+                </button>
+              );
+            })()}
+          </div>
+
+          {(princetonPanelOpen || Boolean(princetonTopicParam)) && princetonTopics.length > 0 && (
+            <div className="flex flex-wrap items-center gap-1.5 rounded-xl border border-rose-200/80 bg-rose-50/40 px-3 py-2">
+              <span className="text-[11px] font-semibold text-rose-800">
+                {t('选择特色榜单主题：', 'Select topical list:')}
+              </span>
+              {princetonTopics.map((topic) => {
+                const active = princetonTopicParam === topic.listKey;
+                return (
+                  <button
+                    key={topic.listKey}
+                    type="button"
+                    onClick={() => selectPrincetonTopic(active ? null : topic.listKey)}
+                    aria-pressed={active}
+                    className={`inline-flex items-center gap-1 rounded-lg border px-2 py-0.5 text-[11px] font-semibold transition-colors cursor-pointer ${
+                      active
+                        ? 'border-rose-400 bg-rose-600 text-white shadow-2xs'
+                        : 'border-rose-200 bg-white text-rose-900 hover:border-rose-300 hover:bg-rose-50'
+                    }`}
+                  >
+                    <span>
+                      {language === 'en'
+                        ? topic.listLabelEn
+                        : localizeZhText(
+                            language,
+                            getPrincetonTopicLabel(topic.listKey, topic.listLabelEn, language)
+                          )}
+                    </span>
+                    <span className="font-mono text-[10px] opacity-80 tabular-nums">
+                      ({topic.count})
+                    </span>
                   </button>
                 );
               })}
             </div>
+          )}
 
-            <div className="inline-flex flex-wrap items-center gap-1.5">
-              <select
-                aria-label={t('最高年度预估费用', 'Max Annual COA')}
-                value={customCoaOpen ? '__custom__' : maxCoaParam}
-                onChange={(e) => {
-                  const val = e.target.value;
-                  if (val === '__custom__') {
-                    setCustomCoaDraft(maxCoaParam);
-                    setCustomCoaOpen(true);
-                    return;
-                  }
-                  setCustomCoaOpen(false);
-                  setCustomCoaDraft('');
-                  updateFilter('maxCoa', val || null);
-                }}
-                className="rounded-xl border border-slate-200 bg-slate-50/70 px-2.5 py-1.5 text-xs font-semibold text-slate-700 focus:border-blue-500 focus:bg-white focus:outline-none"
-              >
-                <option value="">
-                  {coaMaxK != null
-                    ? t(`费用不限（全库最高 $${coaMaxK}K/年）`, `Any COA (up to $${coaMaxK}K/yr)`)
-                    : t('费用不限', 'Any COA')}
-                </option>
-                {dbCoaOptions.map((opt) => {
-                  const k = Math.round(opt.maxUsd / 1000);
-                  const countText = opt.count.toLocaleString('en-US');
-                  return (
-                    <option key={opt.maxUsd} value={String(opt.maxUsd)}>
-                      {t(`≤ $${k}K / 年 (${countText} 所)`, `≤ $${k}K / yr (${countText})`)}
-                    </option>
-                  );
-                })}
-                {hasCustomMaxCoaOption && (
-                  <option value={maxCoaParam}>
-                    {customMaxCoaDisplay != null
-                      ? filters
-                        ? t(`≤ ${customMaxCoaDisplay} / 年 (自定义)`, `≤ ${customMaxCoaDisplay} / yr (Custom)`)
-                        : t(`≤ ${customMaxCoaDisplay} / 年`, `≤ ${customMaxCoaDisplay} / yr`)
-                      : maxCoaParam}
-                  </option>
+          {availableMajorSources.length > 0 && (
+            <div className="flex flex-wrap items-center gap-1.5">
+              <span className="font-semibold text-slate-500">
+                {t(
+                  `专业 / 学科榜 (${availableMajorSources.length})：`,
+                  `Subject Rankings (${availableMajorSources.length}):`
                 )}
-                <option value="__custom__">
-                  {t('自定义费用上限...', 'Custom max COA...')}
-                </option>
-              </select>
-
-              {customCoaOpen && (
-                <form
-                  onSubmit={(e) => {
-                    e.preventDefault();
-                    applyCustomCoa();
-                  }}
-                  className="inline-flex items-center gap-1"
-                >
-                  <div className="relative">
-                    <span className="pointer-events-none absolute left-2 top-1/2 -translate-y-1/2 text-xs font-semibold text-slate-400">
-                      $
-                    </span>
-                    <input
-                      type="text"
-                      inputMode="numeric"
-                      autoFocus
-                      aria-label={t('自定义最高年度费用（美元）', 'Custom max annual COA (USD)')}
-                      value={customCoaDraft}
-                      onChange={(e) => setCustomCoaDraft(e.target.value.replace(/[^\d]/g, '').slice(0, 8))}
-                      onKeyDown={(e) => {
-                        if (e.key === 'Escape') {
-                          setCustomCoaOpen(false);
-                        }
-                      }}
-                      placeholder={t('如 100000', 'e.g. 100000')}
-                      className="w-28 rounded-xl border border-blue-300 bg-white py-1.5 pl-5 pr-2 text-xs font-semibold text-slate-900 tabular-nums placeholder:text-slate-400 focus:border-blue-500 focus:outline-none focus:ring-2 focus:ring-blue-500/15"
-                    />
-                  </div>
+              </span>
+              {availableMajorSources.map((src) => {
+                const meta = SUBJECT_RANKING_SOURCE_META[src.source];
+                const active = majorRankingSourceParam === src.source;
+                return (
                   <button
-                    type="submit"
-                    className="rounded-xl bg-blue-600 px-2.5 py-1.5 text-xs font-semibold text-white transition-colors hover:bg-blue-700 cursor-pointer"
-                  >
-                    {t('应用', 'Apply')}
-                  </button>
-                  <button
+                    key={src.source}
                     type="button"
-                    onClick={() => setCustomCoaOpen(false)}
-                    aria-label={t('取消自定义费用', 'Cancel custom COA')}
-                    className="rounded-lg p-1 text-slate-400 transition-colors hover:bg-slate-100 hover:text-slate-600 cursor-pointer"
+                    onClick={() => selectSubjectRankingSource(active ? null : src.source)}
+                    aria-pressed={active}
+                    className={`inline-flex items-center gap-1 rounded-xl border px-2.5 py-1 font-semibold transition-colors cursor-pointer ${
+                      active
+                        ? 'border-indigo-300 bg-indigo-50 text-indigo-800 shadow-2xs'
+                        : 'border-slate-200 bg-white text-slate-600 hover:border-slate-300 hover:bg-slate-50'
+                    }`}
                   >
-                    <X className="h-3.5 w-3.5" />
+                    <span>
+                      {language === 'en'
+                        ? meta.shortLabelEn
+                        : localizeZhText(language, meta.shortLabelZh)}
+                    </span>
+                    <span className="font-mono text-[11px] font-normal opacity-75 tabular-nums">
+                      ({src.count})
+                    </span>
                   </button>
-                </form>
-              )}
+                );
+              })}
             </div>
+          )}
+        </div>
 
+        {activeMethodologyWarning && (
+          <div className="mt-3 flex items-start gap-2 rounded-xl border border-amber-200/80 bg-amber-50/70 px-3 py-2 text-xs text-amber-900">
+            <AlertTriangle className="mt-0.5 h-3.5 w-3.5 shrink-0 text-amber-600" />
+            <span>
+              {language === 'en'
+                ? activeMethodologyWarning.textEn
+                : localizeZhText(language, activeMethodologyWarning.textZh)}
+            </span>
+          </div>
+        )}
+
+        <div className="mt-3 flex flex-wrap items-center justify-between gap-3 border-t border-slate-100 pt-3">
+          <div className="flex flex-wrap items-center gap-2">
             <button
               type="button"
-              onClick={() => updateFilter('onlyRanked', onlyRankedParam ? null : 'true')}
-              aria-pressed={onlyRankedParam}
-              className={`inline-flex items-center gap-1.5 rounded-xl border px-3 py-1.5 text-xs font-semibold transition-colors cursor-pointer ${
-                onlyRankedParam
-                  ? 'border-amber-300 bg-amber-50 text-amber-800'
-                  : 'border-slate-200 bg-white text-slate-600 hover:border-slate-300 hover:bg-slate-50'
-              }`}
+              onClick={() => setMobileFiltersOpen(true)}
+              className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3 py-1.5 text-xs font-semibold text-slate-700 shadow-2xs transition-colors hover:border-blue-300 hover:bg-blue-50/60 hover:text-blue-700 cursor-pointer lg:hidden"
             >
-              <Award className="h-3.5 w-3.5" />
-              {rankedCount != null
-                ? t(
-                    `仅看有排名院校 (${rankedCount.toLocaleString('en-US')} 所)`,
-                    `Ranked Only (${rankedCount.toLocaleString('en-US')})`
-                  )
-                : t('仅看有排名院校', 'Ranked Only')}
+              <SlidersHorizontal className="h-3.5 w-3.5" />
+              <span>
+                {activeFilterChips.length > 0
+                  ? t(`筛选条件 (${activeFilterChips.length})`, `Filters (${activeFilterChips.length})`)
+                  : t('筛选条件', 'Filters')}
+              </span>
             </button>
+
+            <span className="hidden text-xs text-slate-500 lg:inline">
+              {t(
+                '左侧支持多选组合筛选，条件之间自动实时联动计数',
+                'Combine multiple filters in the left sidebar with live matching counts'
+              )}
+            </span>
 
             {hasAnyFilter && (
               <button
                 type="button"
                 onClick={resetFilters}
-                className="inline-flex items-center gap-1 rounded-lg px-2.5 py-1.5 text-xs font-medium text-slate-500 transition-colors hover:bg-slate-100 hover:text-slate-800 cursor-pointer"
+                className="inline-flex items-center gap-1 rounded-lg px-2.5 py-1 text-xs font-semibold text-blue-600 transition-colors hover:bg-blue-50 cursor-pointer"
               >
                 <FilterX className="h-3.5 w-3.5" />
-                {t('清除筛选', 'Clear filters')}
+                {t('清除全部筛选', 'Clear all filters')}
               </button>
             )}
           </div>
 
-          <div className="text-xs text-slate-500 tabular-nums">
+          <div className="text-xs font-medium text-slate-600 tabular-nums">
             {pagination
               ? t(
                   `共找到 ${pagination.total.toLocaleString('en-US')} 所院校 · 第 ${pagination.page} / ${pagination.totalPages} 页`,
@@ -601,109 +1173,206 @@ export default function ExploreSchoolsPage({ language }: ExploreSchoolsPageProps
         </div>
       </section>
 
-      {error && (
-        <div className="rounded-2xl border border-rose-200 bg-rose-50 px-5 py-4 text-sm text-rose-800">
-          {t(
-            '无法加载院校目录，请确认后端服务已启动后重试。',
-            'Unable to load university catalog. Check that the API server is running and try again.'
-          )}{' '}
-          <span className="font-mono text-xs text-rose-600">({error})</span>
+      {mobileFiltersOpen && (
+        <div className="fixed inset-0 z-50 flex lg:hidden">
+          <div
+            className="fixed inset-0 bg-slate-900/40 backdrop-blur-[1px]"
+            onClick={() => setMobileFiltersOpen(false)}
+          />
+          <div className="relative z-10 flex h-full w-full max-w-sm flex-col overflow-y-auto bg-slate-50 p-4 shadow-2xl">
+            <ExploreFilterSidebar
+              language={language}
+              searchParams={searchParams}
+              setSearchParams={setSearchParams}
+              facets={result?.facets}
+              filters={filters}
+              activeFilterCount={activeFilterChips.length}
+              onResetAll={resetFilters}
+              onCloseDrawer={() => setMobileFiltersOpen(false)}
+            />
+            <div className="sticky bottom-0 mt-3 rounded-2xl border border-slate-200 bg-white p-3 shadow-md">
+              <button
+                type="button"
+                onClick={() => setMobileFiltersOpen(false)}
+                className="w-full rounded-xl bg-blue-600 py-2.5 text-xs font-bold text-white transition-colors hover:bg-blue-700 cursor-pointer"
+              >
+                {pagination
+                  ? t(
+                      `查看 ${pagination.total.toLocaleString('en-US')} 所匹配院校`,
+                      `Show ${pagination.total.toLocaleString('en-US')} matching schools`
+                    )
+                  : t('查看结果', 'Show results')}
+              </button>
+            </div>
+          </div>
         </div>
       )}
 
-      {loading && !result ? (
-        <div className="flex items-center justify-center py-20">
-          <div className="flex items-center gap-3 text-sm text-slate-500">
-            <Loader2 className="h-5 w-5 animate-spin text-blue-600" />
-            <span>{t(`正在查询${compactSourceLabel}...`, `Loading ${compactSourceLabel}...`)}</span>
-          </div>
-        </div>
-      ) : result && result.items.length === 0 ? (
-        <div className="rounded-2xl border border-dashed border-slate-300 bg-white px-6 py-16 text-center">
-          <p className="text-base font-bold text-slate-800">
-            {t('没有找到符合当前条件的美国本科院校', 'No U.S. institutions match these filters')}
-          </p>
-          <p className="mt-1 text-sm text-slate-500">
-            {t(
-              '可以尝试放宽费用上限、取消「仅看有排名院校」或更换专业大类关键词。',
-              'Try widening the COA cap, toggling off Ranked Only, or clearing a filter.'
-            )}
-          </p>
-          {hasAnyFilter && (
-            <button
-              type="button"
-              onClick={resetFilters}
-              className="mt-4 inline-flex items-center gap-1.5 rounded-xl bg-blue-600 px-4 py-2 text-xs font-semibold text-white hover:bg-blue-700 cursor-pointer"
-            >
-              <FilterX className="h-3.5 w-3.5" />
-              {t('重置全部筛选', 'Reset filters')}
-            </button>
+      <div className="grid grid-cols-1 items-start gap-6 lg:grid-cols-[296px_minmax(0,1fr)]">
+        <aside className="hidden lg:block lg:sticky lg:top-4 lg:max-h-[calc(100vh-2rem)] lg:overflow-y-auto">
+          <ExploreFilterSidebar
+            language={language}
+            searchParams={searchParams}
+            setSearchParams={setSearchParams}
+            facets={result?.facets}
+            filters={filters}
+            activeFilterCount={activeFilterChips.length}
+            onResetAll={resetFilters}
+          />
+        </aside>
+
+        <div className="min-w-0 space-y-4">
+          {activeFilterChips.length > 0 && (
+            <div className="flex flex-wrap items-center gap-1.5 rounded-2xl border border-slate-200/80 bg-white px-3.5 py-2.5 shadow-2xs">
+              <span className="mr-1 text-[11px] font-semibold text-slate-500">
+                {t('已选条件：', 'Active filters:')}
+              </span>
+              {activeFilterChips.map((chip) => (
+                <span
+                  key={chip.key}
+                  className="inline-flex items-center gap-1 rounded-lg border border-blue-200 bg-blue-50 px-2.5 py-1 text-xs font-semibold text-blue-800"
+                >
+                  <span>{chip.label}</span>
+                  <button
+                    type="button"
+                    onClick={chip.onRemove}
+                    aria-label={`${t('移除', 'Remove')} ${chip.label}`}
+                    className="rounded p-0.5 text-blue-600 transition-colors hover:bg-blue-200/70 hover:text-blue-900 cursor-pointer"
+                  >
+                    <X className="h-3 w-3" />
+                  </button>
+                </span>
+              ))}
+              <button
+                type="button"
+                onClick={resetFilters}
+                className="ml-auto inline-flex items-center gap-1 rounded-lg px-2 py-1 text-xs font-semibold text-slate-500 transition-colors hover:bg-slate-100 hover:text-slate-800 cursor-pointer"
+              >
+                <FilterX className="h-3.5 w-3.5" />
+                {t('清除全部', 'Clear all')}
+              </button>
+            </div>
+          )}
+
+          <ExploreMultiSortBar
+            language={language}
+            searchParams={searchParams}
+            setSearchParams={setSearchParams}
+          />
+
+          {error && (
+            <div className="rounded-2xl border border-rose-200 bg-rose-50 px-5 py-4 text-sm text-rose-800">
+              {t(
+                '无法加载院校目录，请确认后端服务已启动后重试。',
+                'Unable to load university catalog. Check that the API server is running and try again.'
+              )}{' '}
+              <span className="font-mono text-xs text-rose-600">({error})</span>
+            </div>
+          )}
+
+          {loading && !result ? (
+            <div className="flex items-center justify-center py-20">
+              <div className="flex items-center gap-3 text-sm text-slate-500">
+                <Loader2 className="h-5 w-5 animate-spin text-blue-600" />
+                <span>{t(`正在查询${compactSourceLabel}...`, `Loading ${compactSourceLabel}...`)}</span>
+              </div>
+            </div>
+          ) : result && result.items.length === 0 ? (
+            <div className="rounded-2xl border border-dashed border-slate-300 bg-white px-6 py-16 text-center">
+              <p className="text-base font-bold text-slate-800">
+                {t('没有找到符合当前条件的美国本科院校', 'No U.S. institutions match these filters')}
+              </p>
+              <p className="mt-1 text-sm text-slate-500">
+                {t(
+                  '可以尝试移除部分已选筛选标签、放宽费用上限或切换地区/专业条件。',
+                  'Try removing one or more active filter chips, widening the COA cap, or adjusting region/major filters.'
+                )}
+              </p>
+              {hasAnyFilter && (
+                <button
+                  type="button"
+                  onClick={resetFilters}
+                  className="mt-4 inline-flex items-center gap-1.5 rounded-xl bg-blue-600 px-4 py-2 text-xs font-semibold text-white hover:bg-blue-700 cursor-pointer"
+                >
+                  <FilterX className="h-3.5 w-3.5" />
+                  {t('重置全部筛选', 'Reset filters')}
+                </button>
+              )}
+            </div>
+          ) : (
+            <div className={`grid grid-cols-1 gap-4 md:grid-cols-2 ${loading ? 'opacity-65 transition-opacity' : ''}`}>
+              {(result?.items ?? []).map((uni, index) => {
+                const shortlistedItem = getShortlistItem(uni.universityId);
+                return (
+                  <UniversityExploreCard
+                    key={uni.universityId}
+                    uni={uni}
+                    deferRender={index >= 6}
+                    language={language}
+                    aidPerspective={effectiveAidPerspective}
+                    activeRankingSource={activeSortInstitutionSource}
+                    activeMajorSource={majorRankingSourceParam || null}
+                    hasScores={hasScores}
+                    hasBudget={hasBudget}
+                    background={background}
+                    shortlisted={Boolean(shortlistedItem)}
+                    manualTier={shortlistedItem?.manualTier ?? null}
+                    onToggleShortlist={() => toggleShortlist(uni)}
+                  />
+                );
+              })}
+            </div>
+          )}
+
+          {pagination && pagination.totalPages > 1 && (
+            <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-slate-200 bg-white px-4 py-3 shadow-xs">
+              <span className="text-xs text-slate-500 tabular-nums">
+                {t(
+                  `第 ${pagination.page} / ${pagination.totalPages} 页 · 共 ${pagination.total.toLocaleString('en-US')} 所`,
+                  `Page ${pagination.page} of ${pagination.totalPages} · ${pagination.total.toLocaleString('en-US')} total`
+                )}
+              </span>
+              <div className="flex items-center gap-2">
+                <button
+                  type="button"
+                  disabled={pagination.page <= 1}
+                  onClick={() => {
+                    updateFilter('page', String(pagination.page - 1));
+                    window.scrollTo({ top: 0, behavior: 'smooth' });
+                  }}
+                  className="inline-flex items-center gap-1 rounded-xl border border-slate-200 bg-white px-3 py-1.5 text-xs font-semibold text-slate-700 transition-colors hover:bg-slate-50 disabled:cursor-not-allowed disabled:opacity-40 cursor-pointer"
+                >
+                  <ChevronLeft className="h-4 w-4" />
+                  {t('上一页', 'Previous')}
+                </button>
+                <button
+                  type="button"
+                  disabled={pagination.page >= pagination.totalPages}
+                  onClick={() => {
+                    updateFilter('page', String(pagination.page + 1));
+                    window.scrollTo({ top: 0, behavior: 'smooth' });
+                  }}
+                  className="inline-flex items-center gap-1 rounded-xl border border-slate-200 bg-white px-3 py-1.5 text-xs font-semibold text-slate-700 transition-colors hover:bg-slate-50 disabled:cursor-not-allowed disabled:opacity-40 cursor-pointer"
+                >
+                  {t('下一页', 'Next')}
+                  <ChevronRight className="h-4 w-4" />
+                </button>
+              </div>
+            </div>
           )}
         </div>
-      ) : (
-        <div className={`grid grid-cols-1 gap-4 md:grid-cols-2 xl:grid-cols-3 ${loading ? 'opacity-65 transition-opacity' : ''}`}>
-          {(result?.items ?? []).map((uni) => {
-            const shortlistedItem = getShortlistItem(uni.universityId);
-            return (
-              <UniversityExploreCard
-                key={uni.universityId}
-                uni={uni}
-                language={language}
-                hasScores={hasScores}
-                hasBudget={hasBudget}
-                background={background}
-                shortlisted={Boolean(shortlistedItem)}
-                manualTier={shortlistedItem?.manualTier ?? null}
-                onToggleShortlist={() => toggleShortlist(uni)}
-              />
-            );
-          })}
-        </div>
-      )}
-
-      {pagination && pagination.totalPages > 1 && (
-        <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-slate-200 bg-white px-4 py-3 shadow-xs">
-          <span className="text-xs text-slate-500 tabular-nums">
-            {t(
-              `第 ${pagination.page} / ${pagination.totalPages} 页 · 共 ${pagination.total.toLocaleString('en-US')} 所`,
-              `Page ${pagination.page} of ${pagination.totalPages} · ${pagination.total.toLocaleString('en-US')} total`
-            )}
-          </span>
-          <div className="flex items-center gap-2">
-            <button
-              type="button"
-              disabled={pagination.page <= 1}
-              onClick={() => {
-                updateFilter('page', String(pagination.page - 1));
-                window.scrollTo({ top: 0, behavior: 'smooth' });
-              }}
-              className="inline-flex items-center gap-1 rounded-xl border border-slate-200 bg-white px-3 py-1.5 text-xs font-semibold text-slate-700 transition-colors hover:bg-slate-50 disabled:cursor-not-allowed disabled:opacity-40 cursor-pointer"
-            >
-              <ChevronLeft className="h-4 w-4" />
-              {t('上一页', 'Previous')}
-            </button>
-            <button
-              type="button"
-              disabled={pagination.page >= pagination.totalPages}
-              onClick={() => {
-                updateFilter('page', String(pagination.page + 1));
-                window.scrollTo({ top: 0, behavior: 'smooth' });
-              }}
-              className="inline-flex items-center gap-1 rounded-xl border border-slate-200 bg-white px-3 py-1.5 text-xs font-semibold text-slate-700 transition-colors hover:bg-slate-50 disabled:cursor-not-allowed disabled:opacity-40 cursor-pointer"
-            >
-              {t('下一页', 'Next')}
-              <ChevronRight className="h-4 w-4" />
-            </button>
-          </div>
-        </div>
-      )}
+      </div>
     </div>
   );
 }
 
 interface UniversityExploreCardProps {
   uni: ExploreUniversityItem;
+  deferRender?: boolean;
   language: ExploreLanguage;
+  aidPerspective: AidPerspective;
+  activeRankingSource: OrdinalInstitutionRankingSource | null;
+  activeMajorSource: SubjectRankingSource | null;
   hasScores: boolean;
   hasBudget: boolean;
   background: ReturnType<typeof useExploreWorkspace>['background'];
@@ -714,7 +1383,11 @@ interface UniversityExploreCardProps {
 
 function UniversityExploreCard({
   uni,
+  deferRender = false,
   language,
+  aidPerspective,
+  activeRankingSource,
+  activeMajorSource,
   hasScores,
   hasBudget,
   background,
@@ -766,7 +1439,16 @@ function UniversityExploreCard({
     language === 'en' ? budgetAssessment.labelEn : localizeZhText(language, budgetAssessment.labelZh);
 
   return (
-    <article className="flex flex-col justify-between rounded-2xl border border-slate-200/90 bg-white p-5 shadow-xs transition-all hover:border-slate-300 hover:shadow-md">
+    <article
+      className={`flex flex-col justify-between rounded-2xl border border-slate-200/90 bg-white p-5 shadow-xs transition-all hover:border-slate-300 hover:shadow-md${
+        deferRender ? ' cf-deferred-card' : ''
+      }`}
+      style={
+        deferRender
+          ? ({ '--cf-intrinsic-height': '280px' } as CSSProperties)
+          : undefined
+      }
+    >
       <div>
         <div className="flex items-start justify-between gap-2">
           <div className="min-w-0 flex-1">
@@ -781,14 +1463,143 @@ function UniversityExploreCard({
             )}
           </div>
 
-          {uni.rankingUsNews != null && (
-            <span className="shrink-0 rounded-lg border border-amber-200 bg-amber-50 px-2 py-0.5 font-mono text-xs font-bold text-amber-800 tabular-nums">
-              #{uni.rankingUsNews}
-            </span>
-          )}
+          {activeMajorSource ? (
+            <RankingBadge
+              source={activeMajorSource}
+              snapshot={uni.matchedMajorRanking ?? null}
+              year={uni.matchedMajorRanking?.year}
+              category={uni.matchedMajorRanking?.category}
+              sourceSubjectName={uni.matchedMajorRanking?.sourceSubjectName}
+              degreeScope={uni.matchedMajorRanking?.degreeScope}
+              verificationId={uni.matchedMajorRanking?.verificationId}
+              language={language}
+              prominent
+              align="right"
+            />
+          ) : activeRankingSource ? (
+            <RankingBadge
+              source={activeRankingSource}
+              snapshot={
+                uni.rankingsSummary?.[activeRankingSource] ??
+                (activeRankingSource === 'US_NEWS' && uni.rankingUsNews != null
+                  ? { rankInteger: uni.rankingUsNews }
+                  : activeRankingSource === 'QS' && uni.rankingQs != null
+                    ? { rankInteger: uni.rankingQs }
+                    : activeRankingSource === 'THE' && uni.rankingThe != null
+                      ? { rankInteger: uni.rankingThe }
+                      : activeRankingSource === 'WSJ' && uni.rankingWsj != null
+                        ? { rankInteger: uni.rankingWsj }
+                        : activeRankingSource === 'NICHE' && (uni.rankingNiche != null || uni.nicheGrade)
+                          ? { rankInteger: uni.rankingNiche, letterGrade: uni.nicheGrade }
+                          : null)
+              }
+              year={uni.rankingsSummary?.[activeRankingSource]?.year}
+              category={uni.rankingsSummary?.[activeRankingSource]?.category}
+              verificationId={uni.rankingsSummary?.[activeRankingSource]?.verificationId}
+              language={language}
+              prominent
+              align="right"
+            />
+          ) : uni.rankingUsNews != null ? (
+            <RankingBadge
+              source="US_NEWS"
+              snapshot={uni.rankingsSummary?.US_NEWS ?? { rankInteger: uni.rankingUsNews }}
+              year={uni.rankingsSummary?.US_NEWS?.year}
+              category={uni.rankingsSummary?.US_NEWS?.category}
+              verificationId={uni.rankingsSummary?.US_NEWS?.verificationId}
+              language={language}
+              prominent
+              align="right"
+            />
+          ) : null}
         </div>
 
         <div className="mt-2 flex flex-wrap items-center gap-1.5 text-[11px]">
+          {activeRankingSource !== 'US_NEWS' &&
+            activeMajorSource &&
+            uni.rankingUsNews != null && (
+              <RankingBadge
+                source="US_NEWS"
+                snapshot={uni.rankingsSummary?.US_NEWS ?? { rankInteger: uni.rankingUsNews }}
+                year={uni.rankingsSummary?.US_NEWS?.year}
+                verificationId={uni.rankingsSummary?.US_NEWS?.verificationId}
+                language={language}
+              />
+            )}
+          {activeRankingSource !== 'QS' && uni.rankingQs != null && (
+            <RankingBadge
+              source="QS"
+              snapshot={uni.rankingsSummary?.QS ?? { rankInteger: uni.rankingQs }}
+              year={uni.rankingsSummary?.QS?.year}
+              verificationId={uni.rankingsSummary?.QS?.verificationId}
+              language={language}
+            />
+          )}
+          {activeRankingSource !== 'THE' && uni.rankingThe != null && (
+            <RankingBadge
+              source="THE"
+              snapshot={uni.rankingsSummary?.THE ?? { rankInteger: uni.rankingThe }}
+              year={uni.rankingsSummary?.THE?.year}
+              verificationId={uni.rankingsSummary?.THE?.verificationId}
+              language={language}
+            />
+          )}
+          {activeRankingSource !== 'WSJ' && uni.rankingWsj != null && (
+            <RankingBadge
+              source="WSJ"
+              snapshot={uni.rankingsSummary?.WSJ ?? { rankInteger: uni.rankingWsj }}
+              year={uni.rankingsSummary?.WSJ?.year}
+              verificationId={uni.rankingsSummary?.WSJ?.verificationId}
+              language={language}
+            />
+          )}
+          {activeRankingSource !== 'NICHE' && (uni.rankingNiche != null || uni.nicheGrade) && (
+            <RankingBadge
+              source="NICHE"
+              snapshot={
+                uni.rankingsSummary?.NICHE ?? {
+                  rankInteger: uni.rankingNiche,
+                  letterGrade: uni.nicheGrade,
+                }
+              }
+              year={uni.rankingsSummary?.NICHE?.year}
+              verificationId={uni.rankingsSummary?.NICHE?.verificationId}
+              language={language}
+            />
+          )}
+          {!activeMajorSource && uni.matchedMajorRanking && (
+            <RankingBadge
+              source={uni.matchedMajorRanking.source}
+              snapshot={uni.matchedMajorRanking}
+              year={uni.matchedMajorRanking.year}
+              sourceSubjectName={uni.matchedMajorRanking.sourceSubjectName}
+              degreeScope={uni.matchedMajorRanking.degreeScope}
+              verificationId={uni.matchedMajorRanking.verificationId}
+              language={language}
+              showScopeTag
+            />
+          )}
+          {uni.princetonReviewBadges && uni.princetonReviewBadges.length > 0 && (
+            <RankingBadge
+              source="PRINCETON_REVIEW"
+              snapshot={{ rankInteger: uni.princetonReviewBadges[0].rank }}
+              year={uni.princetonReviewBadges[0].year}
+              category={
+                language === 'en'
+                  ? uni.princetonReviewBadges[0].listLabelEn
+                  : localizeZhText(
+                      language,
+                      getPrincetonTopicLabel(
+                        uni.princetonReviewBadges[0].listKey,
+                        uni.princetonReviewBadges[0].listLabelEn,
+                        language
+                      )
+                    )
+              }
+              verificationId={uni.princetonReviewBadges[0].verificationId}
+              language={language}
+            />
+          )}
           {locationText && (
             <span className="inline-flex items-center gap-1 text-slate-500">
               <MapPin className="h-3 w-3 text-slate-400" />
@@ -808,6 +1619,12 @@ function UniversityExploreCard({
             </span>
           )}
         </div>
+
+        <FinancialAidBadges
+          financialAid={uni.financialAid}
+          perspective={aidPerspective}
+          language={language}
+        />
 
         {(showTierBadge || showTierGapBadge || hasBudget) && (
           <div className="mt-3 space-y-1.5">
@@ -943,6 +1760,21 @@ function UniversityExploreCard({
                 {k}: {v}
               </div>
             ))}
+            {uni.financialAid?.aidDataSources?.ipedsSfa && (
+              <div className="truncate font-mono">
+                aidSfa: {uni.financialAid.aidDataSources.ipedsSfa}
+              </div>
+            )}
+            {uni.financialAid?.aidDataSources?.cdsH && (
+              <div className="truncate font-mono">
+                aidCds: {uni.financialAid.aidDataSources.cdsH}
+              </div>
+            )}
+            {uni.financialAid?.aidDataSources?.policyAuditId && (
+              <div className="truncate font-mono">
+                policyAudit: {uni.financialAid.aidDataSources.policyAuditId}
+              </div>
+            )}
           </div>
         )}
 

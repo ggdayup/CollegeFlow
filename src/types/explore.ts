@@ -1,9 +1,69 @@
 /**
- * @intent Shared domain contracts for US undergrad exploration, soft tiering, shortlist, and conversational discovery (PRD-011, PRD-309).
- * @constraint Every statistical field maps strictly to verifiable IPEDS/CDS provenance; chat criteria stay 1:1 with /api/explore/universities filters.
- * @hard-gate Keep types aligned across server/exploreRoutes.ts, server/exploreChat.ts, and src/pages/* without fabricating metrics.
+ * @intent: Shared domain contracts for US undergrad exploration, soft tiering, shortlist, and conversational discovery (PRD-011, PRD-309).
+ * @hard-gate: Every statistical field maps strictly to verifiable IPEDS/CDS provenance; chat criteria stay 1:1 with `/api/explore/universities` filters; keep types aligned across `server/exploreRoutes.ts`, `server/exploreChat.ts`, and `src/pages/*` without fabricating metrics.
  */
 export type ControlType = 'PUBLIC' | 'PRIVATE_NONPROFIT';
+
+export type UsCensusRegion = 'NORTHEAST' | 'MIDWEST' | 'SOUTH' | 'WEST';
+
+export type UsNewsCategory = 'NATIONAL' | 'LIBERAL_ARTS';
+
+export type AcceptanceTierBucket = 'ultra' | 'selective' | 'moderate' | 'accessible';
+
+export type CampusSizeBucket = 'tiny' | 'small' | 'medium' | 'large';
+
+export type NicheGradeTier = 'A+' | 'A' | 'A-' | 'B+';
+
+export type AidPerspective = 'international' | 'domestic';
+
+export type AidPolicyFilter =
+  | 'intl_need_blind'
+  | 'intl_need_aid'
+  | 'intl_merit_aid'
+  | 'dom_need_blind'
+  | 'meets_full_need'
+  | 'no_loan';
+
+export interface ExploreAidCoverage {
+  netPriceCount: number;
+  cdsAidCount: number;
+  intlAidCount: number;
+  policyVerifiedCount: number;
+}
+
+export interface ExploreCoaHistogramBin {
+  min: number;
+  max: number;
+  count: number;
+}
+
+export interface ExploreCoaDistribution {
+  min: number | null;
+  max: number | null;
+  actualMin: number | null;
+  actualMax: number | null;
+  step: number;
+  bins: ExploreCoaHistogramBin[];
+}
+
+export interface ExploreLiveFacets {
+  control: Record<ControlType, number>;
+  usnCategory: Record<UsNewsCategory, number>;
+  acceptTier: Record<AcceptanceTierBucket, number>;
+  size: Record<CampusSizeBucket, number>;
+  region: Record<UsCensusRegion, number>;
+  states: Record<string, number>;
+  nicheGrade: Record<NicheGradeTier, number>;
+  gradRateMin: { '85': number; '75': number; '60': number };
+  retentionMin: { '90': number; '80': number };
+  rankMax: { '20': number; '50': number; '100': number };
+  coaMax: { '30000': number; '45000': number; '60000': number; '75000': number };
+  coaDistribution?: ExploreCoaDistribution;
+  princetonTopics: Record<string, number>;
+  aidPolicy: Record<AidPolicyFilter, number>;
+  meritAidCount: number;
+  aidCoverage: ExploreAidCoverage;
+}
 
 export type TieringSensitivity = 'CONSERVATIVE' | 'BALANCED' | 'AGGRESSIVE';
 
@@ -16,6 +76,121 @@ export type TierDataGap =
   | 'NO_ADMISSIONS_DATA';
 
 export type BudgetFit = 'WITHIN' | 'STRETCH' | 'OVER' | 'UNKNOWN';
+
+export type InstitutionRankingSource =
+  | 'US_NEWS'
+  | 'QS'
+  | 'THE'
+  | 'WSJ'
+  | 'NICHE'
+  | 'PRINCETON_REVIEW';
+
+export type OrdinalInstitutionRankingSource = Exclude<
+  InstitutionRankingSource,
+  'PRINCETON_REVIEW'
+>;
+
+export type SubjectRankingSource =
+  | 'USN_UNDERGRAD'
+  | 'QS_SUBJECT'
+  | 'CSRANKINGS'
+  | 'NICHE_MAJOR';
+
+export type DegreeScope = 'UNDERGRAD' | 'GLOBAL_SUBJECT' | 'RESEARCH' | 'GRADUATE';
+
+export interface RankingSnapshot {
+  source: InstitutionRankingSource;
+  category: string;
+  year: number;
+  rankInteger: number | null;
+  rankUpper?: number | null;
+  rankDisplay?: string | null;
+  letterGrade?: string | null;
+  score?: number | null;
+  totalRanked?: number | null;
+  tieCount?: number;
+  reviewCount?: number | null;
+  isGlobal?: boolean;
+  verificationId?: string | null;
+  metadataJson?: Record<string, unknown> | null;
+}
+
+export type UniversityRankingsSummary = Partial<
+  Record<OrdinalInstitutionRankingSource, RankingSnapshot>
+>;
+
+export interface PrincetonReviewBadge {
+  listKey: string;
+  listLabelEn: string;
+  listLabelZh: string;
+  rank: number;
+  year: number;
+  verificationId: string;
+}
+
+export interface MajorRankingItem {
+  source: SubjectRankingSource;
+  category: string;
+  sourceSubjectName: string;
+  degreeScope: DegreeScope;
+  cip2: string | null;
+  standardMajorId?: string | null;
+  rankInteger: number;
+  rankUpper?: number | null;
+  rankDisplay?: string | null;
+  tieCount?: number;
+  totalRanked?: number | null;
+  year: number;
+  snapshotDate?: string | null;
+  verificationId: string;
+}
+
+export type RankingDivergenceType = 'OVERALL_VS_MAJOR' | 'CROSS_SOURCE';
+
+export type RankingDivergenceSeverity = 'HIGH' | 'MODERATE';
+
+export interface RankingDivergenceCitation {
+  source: InstitutionRankingSource | SubjectRankingSource;
+  labelEn: string;
+  labelZh: string;
+  rankDisplay: string;
+  year: number;
+  percentile?: number | null;
+  verificationId?: string | null;
+}
+
+export interface RankingDivergenceInsight {
+  type: RankingDivergenceType;
+  severity: RankingDivergenceSeverity;
+  headlineEn: string;
+  headlineZh: string;
+  explanationEn: string;
+  explanationZh: string;
+  methodologyCueEn: string;
+  methodologyCueZh: string;
+  citations: RankingDivergenceCitation[];
+}
+
+export interface ExploreRankingSourceSummary {
+  source: InstitutionRankingSource;
+  count: number;
+  latestYear: number | null;
+}
+
+export interface ExplorePrincetonTopicOption {
+  listKey: string;
+  listLabelEn: string;
+  listLabelZh: string;
+  count: number;
+  latestYear: number | null;
+}
+
+export interface ExploreMajorRankingSourceSummary {
+  source: SubjectRankingSource;
+  count: number;
+  latestYear: number | null;
+  cipFamilies: string[];
+}
 
 export interface StudentBackground {
   sat?: number | null;
@@ -75,6 +250,34 @@ export interface ExploreUniversityCost {
   estimatedOutOfStateCoa: number | null;
 }
 
+export interface ExploreUniversityFinancialAidSources {
+  ipedsSfa?: string;
+  ipedsNetPrice?: string;
+  cdsH?: string;
+  policyAuditId?: string;
+}
+
+export interface ExploreUniversityFinancialAid {
+  avgNetPrice: number | null;
+  avgInstitutionalGrant: number | null;
+  pctReceivingGrant: number | null;
+  avgNeedBasedGrant: number | null;
+  avgFinancialAidPackage: number | null;
+  pctNeedMet: number | null;
+  offersMeritAid: boolean | null;
+  avgMeritAward: number | null;
+  intlNeedAidAvailable: boolean | null;
+  intlMeritAidAvailable: boolean | null;
+  intlAidNotAvailable: boolean | null;
+  intlAvgAward: number | null;
+  intlAidRecipients: number | null;
+  domesticNeedBlind: boolean | null;
+  intlNeedBlind: boolean | null;
+  meetsFullNeed: boolean | null;
+  noLoanPolicy: boolean | null;
+  aidDataSources?: ExploreUniversityFinancialAidSources | null;
+}
+
 export interface ExploreUniversityOutcomes {
   gradRate6yr: number | null;
   retentionRate: number | null;
@@ -115,9 +318,18 @@ export interface ExploreUniversityItem {
   state: string | null;
   controlType: ControlType;
   rankingUsNews: number | null;
+  rankingUsNewsCategory?: string | null;
   rankingQs: number | null;
+  rankingThe?: number | null;
+  rankingWsj?: number | null;
+  rankingNiche?: number | null;
+  nicheGrade?: string | null;
+  rankingsSummary?: UniversityRankingsSummary | null;
+  princetonReviewBadges?: PrincetonReviewBadge[];
+  matchedMajorRanking?: MajorRankingItem | null;
   admissions: ExploreUniversityAdmissions;
   cost: ExploreUniversityCost;
+  financialAid?: ExploreUniversityFinancialAid;
   outcomes: ExploreUniversityOutcomes;
   academics: ExploreUniversityAcademics;
   provenance: ExploreUniversityProvenance;
@@ -149,6 +361,8 @@ export interface CdsHighlight {
 export interface ExploreUniversityDetail extends ExploreUniversityItem {
   programs: ExploreProgramItem[];
   cdsHighlights: CdsHighlight[];
+  rankingLineages?: RankingSnapshot[];
+  majorRankings?: MajorRankingItem[];
 }
 
 export interface ExplorePagination {
@@ -161,6 +375,7 @@ export interface ExplorePagination {
 export interface ExploreUniversitiesResponse {
   items: ExploreUniversityItem[];
   pagination: ExplorePagination;
+  facets?: ExploreLiveFacets;
 }
 
 export interface ExploreFilterStateOption {
@@ -186,6 +401,9 @@ export interface ExploreFiltersResponse {
   cipFamilies: ExploreFilterCipOption[];
   controlCounts: Record<ControlType, number>;
   coaOptions: ExploreFilterCoaOption[];
+  rankingSources?: ExploreRankingSourceSummary[];
+  princetonTopics?: ExplorePrincetonTopicOption[];
+  majorRankingSources?: ExploreMajorRankingSourceSummary[];
   summary: {
     totalUniversities: number;
     rankedCount: number;
@@ -209,6 +427,8 @@ export interface ExploreFiltersResponse {
 
 export interface ExploreCompareItem extends ExploreUniversityItem {
   topPrograms: ExploreProgramItem[];
+  majorRankings?: MajorRankingItem[];
+  divergences?: RankingDivergenceInsight[];
 }
 
 export interface ExploreCompareResponse {
@@ -238,11 +458,50 @@ export interface ShortlistItem {
 export type ExploreSortKey =
   | 'default'
   | 'usnews_asc'
+  | 'qs_asc'
+  | 'the_asc'
+  | 'wsj_asc'
+  | 'niche_asc'
+  | 'niche_grade_asc'
+  | 'major_rank_asc'
   | 'accept_asc'
   | 'accept_desc'
   | 'coa_asc'
   | 'grad_desc'
-  | 'enrollment_desc';
+  | 'enrollment_desc'
+  | 'net_price_asc'
+  | 'avg_grant_desc'
+  | 'avg_intl_award_desc'
+  | 'avg_merit_award_desc'
+  | 'pct_need_met_desc';
+
+export type ExploreMultiSortField =
+  | 'usnews'
+  | 'qs'
+  | 'the'
+  | 'wsj'
+  | 'niche'
+  | 'nicheGrade'
+  | 'coa'
+  | 'acceptanceRate'
+  | 'sat'
+  | 'act'
+  | 'gradRate6yr'
+  | 'retentionRate'
+  | 'enrollment'
+  | 'majorRank'
+  | 'netPrice'
+  | 'avgGrant'
+  | 'avgIntlAward'
+  | 'avgMeritAward'
+  | 'pctNeedMet';
+
+export type SortDirection = 'asc' | 'desc';
+
+export interface ExploreMultiSortRule {
+  field: ExploreMultiSortField;
+  dir: SortDirection;
+}
 
 export type DiscoveryChatMode = 'llm' | 'guided';
 

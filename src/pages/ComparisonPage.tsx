@@ -1,14 +1,17 @@
 /**
- * @intent Open-access side-by-side US undergrad comparison matrix with print/PDF layout and family shortlist sharing (PRD-011, PRD-403).
- * @constraint Hydrate all displayed statistics strictly from /api/explore/compare with verifiable IPEDS provenance.
+ * @intent: Open-access side-by-side US undergrad comparison matrix with print/PDF layout and family shortlist sharing (PRD-011, PRD-403).
+ * @hard-gate: Hydrate all displayed statistics strictly from /api/explore/compare with verifiable IPEDS provenance.
  */
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useId, useMemo, useRef, useState } from 'react';
+import '../styles/modern-table.css';
 import { Link, useSearchParams } from 'react-router-dom';
 import {
   AlertTriangle,
   Bookmark,
   BookmarkCheck,
   Database,
+  Globe,
+  Home,
   Loader2,
   Plus,
   Printer,
@@ -20,8 +23,12 @@ import {
 } from 'lucide-react';
 import BackgroundBar from '../components/BackgroundBar';
 import DataSourceBadge from '../components/DataSourceBadge';
+import { formatAidPercent } from '../components/FinancialAidBadges';
+import RankingBadge from '../components/RankingBadge';
+import RankingDivergenceCallout from '../components/RankingDivergenceCallout';
 import ShareShortlistModal from '../components/ShareShortlistModal';
 import type {
+  AidPerspective,
   ExploreCompareItem,
   ExploreCompareResponse,
   ExploreUniversitiesResponse,
@@ -29,6 +36,7 @@ import type {
   SharedShortlistInputItem,
 } from '../types/explore';
 import { formatProgramDisplayName } from '../utils/cipDictionary';
+import { resolveAidPerspective } from '../utils/exploreFacets';
 import {
   BUDGET_META,
   deriveItemsAcademicYear,
@@ -51,6 +59,7 @@ import {
   type ExploreLanguage,
 } from '../utils/exploreDisplay';
 import { useExploreWorkspace } from '../utils/shortlistStore';
+import { getPrincetonTopicLabel } from '../utils/rankingEngine';
 import { evaluateBudgetFit, evaluateUniversityTier } from '../utils/tieringEngine';
 
 interface ComparisonPageProps {
@@ -58,6 +67,16 @@ interface ComparisonPageProps {
 }
 
 const MAX_COMPARE_SCHOOLS = 12;
+
+const TARGET_CIP_OPTIONS: ReadonlyArray<{ code: string; labelZh: string; labelEn: string }> = [
+  { code: '', labelZh: '不限目标专业', labelEn: 'All Subjects' },
+  { code: '11', labelZh: '计算机科学 (CIP 11)', labelEn: 'Computer Science (CIP 11)' },
+  { code: '14', labelZh: '工程学 (CIP 14)', labelEn: 'Engineering (CIP 14)' },
+  { code: '52', labelZh: '商科与管理 (CIP 52)', labelEn: 'Business (CIP 52)' },
+  { code: '27', labelZh: '数学与统计 (CIP 27)', labelEn: 'Math & Statistics (CIP 27)' },
+  { code: '26', labelZh: '生物科学 (CIP 26)', labelEn: 'Biological Sciences (CIP 26)' },
+  { code: '45', labelZh: '社会科学 (CIP 45)', labelEn: 'Social Sciences (CIP 45)' },
+];
 
 function parseIdsParam(raw: string | null): string[] {
   if (!raw) return [];
@@ -74,6 +93,7 @@ function parseIdsParam(raw: string | null): string[] {
 }
 
 export default function ComparisonPage({ language = 'zh' }: ComparisonPageProps) {
+  const tableCaptionId = useId();
   const [searchParams, setSearchParams] = useSearchParams();
   const { background, shortlist, toggleShortlist, getShortlistItem } = useExploreWorkspace();
   const t = (zh: string, en: string) => localize(language, zh, en);
@@ -123,6 +143,19 @@ export default function ComparisonPage({ language = 'zh' }: ComparisonPageProps)
   const [searching, setSearching] = useState(false);
   const [shareOpen, setShareOpen] = useState(false);
 
+  const initialCip = searchParams.get('intendedCip') ?? background.intendedCip ?? '';
+  const [intendedCip, setIntendedCip] = useState<string>(initialCip);
+
+  const aidPerspective: AidPerspective = resolveAidPerspective(
+    searchParams.get('aidPerspective'),
+    language
+  );
+  const setAidPerspective = (nextPerspective: AidPerspective) => {
+    const next = new URLSearchParams(searchParams);
+    next.set('aidPerspective', nextPerspective);
+    setSearchParams(next, { replace: true });
+  };
+
   const selectedIdsKey = selectedIds.join(',');
 
   useEffect(() => {
@@ -140,7 +173,10 @@ export default function ComparisonPage({ language = 'zh' }: ComparisonPageProps)
     fetch('/api/explore/compare', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ universityIds: selectedIds }),
+      body: JSON.stringify({
+        universityIds: selectedIds,
+        ...(intendedCip ? { intendedCip } : {}),
+      }),
       signal: controller.signal,
     })
       .then((res) => {
@@ -158,7 +194,7 @@ export default function ComparisonPage({ language = 'zh' }: ComparisonPageProps)
       });
 
     return () => controller.abort();
-  }, [selectedIdsKey]);
+  }, [selectedIdsKey, intendedCip]);
 
   useEffect(() => {
     const trimmed = searchQuery.trim();
@@ -227,6 +263,19 @@ export default function ComparisonPage({ language = 'zh' }: ComparisonPageProps)
   }, [shortlist, selectedIds]);
 
   const itemsAcademicYear = useMemo(() => deriveItemsAcademicYear(items), [items]);
+
+  const divergenceGroups = useMemo(
+    () =>
+      items
+        .filter((uni) => (uni.divergences?.length ?? 0) > 0)
+        .map((uni) => ({
+          schoolName: formatUniversityPrimaryName(uni, language),
+          divergences: uni.divergences ?? [],
+        })),
+    [items, language]
+  );
+
+  const notRankedLabel = t('未上榜', 'Not ranked');
 
   const shareItems = useMemo<SharedShortlistInputItem[]>(
     () =>
@@ -447,11 +496,99 @@ export default function ComparisonPage({ language = 'zh' }: ComparisonPageProps)
           </Link>
         </div>
       ) : (
-        <div className="overflow-x-auto rounded-2xl border border-slate-200 bg-white shadow-xs print:overflow-visible print:rounded-none print:border-slate-300 print:shadow-none">
+        <div className="space-y-4">
+          <div className="flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-slate-200 bg-white px-4 py-2.5 text-xs shadow-xs print:hidden">
+            <div className="flex flex-wrap items-center gap-2">
+              <span className="font-semibold text-slate-600">
+                {t('对比目标专业（用于综排 vs 专排分歧检测）：', 'Target subject (for Overall vs. Subject divergence):')}
+              </span>
+              <select
+                aria-label={t('目标专业大类', 'Target Subject Family')}
+                value={intendedCip}
+                onChange={(e) => {
+                  const val = e.target.value;
+                  setIntendedCip(val);
+                  const next = new URLSearchParams(searchParams);
+                  if (val) {
+                    next.set('intendedCip', val);
+                  } else {
+                    next.delete('intendedCip');
+                  }
+                  setSearchParams(next, { replace: true });
+                }}
+                className="rounded-xl border border-slate-200 bg-slate-50 px-2.5 py-1 font-semibold text-slate-800 focus:border-blue-500 focus:bg-white focus:outline-none"
+              >
+                {TARGET_CIP_OPTIONS.map((opt) => (
+                  <option key={opt.code || 'all'} value={opt.code}>
+                    {t(opt.labelZh, opt.labelEn)}
+                  </option>
+                ))}
+              </select>
+            </div>
+            <div className="flex flex-wrap items-center gap-3">
+              <div className="flex items-center gap-1.5">
+                <span className="font-semibold text-slate-600">
+                  {t('资助视角：', 'Aid Perspective:')}
+                </span>
+                <div
+                  role="group"
+                  aria-label={t('奖助学金申请身份视角', 'Financial aid applicant perspective')}
+                  className="inline-flex rounded-xl border border-slate-200 bg-slate-100/80 p-0.5"
+                >
+                  <button
+                    type="button"
+                    onClick={() => setAidPerspective('international')}
+                    aria-pressed={aidPerspective === 'international'}
+                    className={`inline-flex items-center gap-1 rounded-lg px-2.5 py-1 text-[11px] font-semibold transition-colors cursor-pointer ${
+                      aidPerspective === 'international'
+                        ? 'bg-white text-blue-700 shadow-2xs'
+                        : 'text-slate-600 hover:text-slate-900'
+                    }`}
+                  >
+                    <Globe className="h-3 w-3 shrink-0" />
+                    <span>{t('国际生', 'International')}</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setAidPerspective('domestic')}
+                    aria-pressed={aidPerspective === 'domestic'}
+                    className={`inline-flex items-center gap-1 rounded-lg px-2.5 py-1 text-[11px] font-semibold transition-colors cursor-pointer ${
+                      aidPerspective === 'domestic'
+                        ? 'bg-white text-blue-700 shadow-2xs'
+                        : 'text-slate-600 hover:text-slate-900'
+                    }`}
+                  >
+                    <Home className="h-3 w-3 shrink-0" />
+                    <span>{t('本土/绿卡', 'Domestic')}</span>
+                  </button>
+                </div>
+              </div>
+              <span className="hidden text-[11px] text-slate-400 xl:inline">
+                {t('多榜单独立呈现，不做跨榜单平均名次计算', 'Each ranking source is shown independently; never averaged across sources')}
+              </span>
+            </div>
+          </div>
+
+          {divergenceGroups.length > 0 && (
+            <RankingDivergenceCallout schoolGroups={divergenceGroups} language={language} />
+          )}
+
+          <div
+            tabIndex={0}
+            role="region"
+            aria-labelledby={tableCaptionId}
+            className="cf-table-scroll-region overflow-x-auto rounded-2xl border border-slate-200 bg-white shadow-xs print:overflow-visible print:rounded-none print:border-slate-300 print:shadow-none"
+          >
           <table className="w-full min-w-[680px] border-collapse text-left text-xs sm:text-sm">
+            <caption id={tableCaptionId} className="sr-only">
+              {t('院校横向对比矩阵', 'Side-by-Side University Comparison Matrix')}
+            </caption>
             <thead>
-              <tr className="border-b border-slate-200 bg-slate-50/90">
-                <th className="sticky left-0 z-10 w-44 min-w-[160px] border-r border-slate-200 bg-slate-50 px-4 py-3.5 text-xs font-bold uppercase tracking-wide text-slate-500 print:static">
+              <tr className="border-b border-slate-200 bg-slate-50">
+                <th
+                  scope="col"
+                  className="sticky left-0 z-30 w-44 min-w-[160px] border-r border-slate-200 bg-slate-50 px-4 py-3.5 text-xs font-bold uppercase tracking-wide text-slate-500 print:static"
+                >
                   {t('核心对比维度', 'Comparison Dimension')}
                 </th>
                 {items.map((uni) => {
@@ -459,7 +596,8 @@ export default function ComparisonPage({ language = 'zh' }: ComparisonPageProps)
                   return (
                     <th
                       key={uni.universityId}
-                      className="min-w-[200px] border-r border-slate-200/80 px-4 py-3.5 align-top last:border-r-0"
+                      scope="col"
+                      className="min-w-[200px] border-r border-slate-200/80 bg-slate-50 px-4 py-3.5 align-top last:border-r-0"
                     >
                       <div className="flex items-start justify-between gap-2">
                         <div className="min-w-0">
@@ -516,11 +654,209 @@ export default function ComparisonPage({ language = 'zh' }: ComparisonPageProps)
 
             <tbody className="divide-y divide-slate-100">
               <CompareRow label={t('U.S. News 排名', 'U.S. News Rank')}>
-                {items.map((uni) => (
-                  <td key={uni.universityId} className="border-r border-slate-100 px-4 py-3 font-mono font-bold text-slate-900 tabular-nums last:border-r-0">
-                    {uni.rankingUsNews != null ? `#${uni.rankingUsNews}` : <span className="font-sans text-xs font-normal text-slate-400">—</span>}
-                  </td>
-                ))}
+                {items.map((uni) => {
+                  const snap = uni.rankingsSummary?.US_NEWS;
+                  const hasRank = snap?.rankInteger != null || uni.rankingUsNews != null;
+                  return (
+                    <td key={uni.universityId} className="border-r border-slate-100 px-4 py-3 last:border-r-0">
+                      {hasRank ? (
+                        <RankingBadge
+                          source="US_NEWS"
+                          snapshot={snap ?? { rankInteger: uni.rankingUsNews }}
+                          year={snap?.year}
+                          category={snap?.category ?? uni.rankingUsNewsCategory}
+                          verificationId={snap?.verificationId}
+                          language={language}
+                        />
+                      ) : (
+                        <span className="text-xs text-slate-400">{notRankedLabel}</span>
+                      )}
+                    </td>
+                  );
+                })}
+              </CompareRow>
+
+              <CompareRow label={t('QS 世界排名', 'QS World Rank')}>
+                {items.map((uni) => {
+                  const snap = uni.rankingsSummary?.QS;
+                  const hasRank = snap?.rankInteger != null || uni.rankingQs != null;
+                  return (
+                    <td key={uni.universityId} className="border-r border-slate-100 px-4 py-3 last:border-r-0">
+                      {hasRank ? (
+                        <RankingBadge
+                          source="QS"
+                          snapshot={snap ?? { rankInteger: uni.rankingQs }}
+                          year={snap?.year}
+                          category={snap?.category}
+                          verificationId={snap?.verificationId}
+                          language={language}
+                        />
+                      ) : (
+                        <span className="text-xs text-slate-400">{notRankedLabel}</span>
+                      )}
+                    </td>
+                  );
+                })}
+              </CompareRow>
+
+              <CompareRow label={t('THE 世界排名', 'THE World Rank')}>
+                {items.map((uni) => {
+                  const snap = uni.rankingsSummary?.THE;
+                  const hasRank = snap?.rankInteger != null || uni.rankingThe != null;
+                  return (
+                    <td key={uni.universityId} className="border-r border-slate-100 px-4 py-3 last:border-r-0">
+                      {hasRank ? (
+                        <RankingBadge
+                          source="THE"
+                          snapshot={snap ?? { rankInteger: uni.rankingThe }}
+                          year={snap?.year}
+                          category={snap?.category}
+                          verificationId={snap?.verificationId}
+                          language={language}
+                        />
+                      ) : (
+                        <span className="text-xs text-slate-400">{notRankedLabel}</span>
+                      )}
+                    </td>
+                  );
+                })}
+              </CompareRow>
+
+              <CompareRow label={t('WSJ / College Pulse', 'WSJ / College Pulse')}>
+                {items.map((uni) => {
+                  const snap = uni.rankingsSummary?.WSJ;
+                  const hasRank = snap?.rankInteger != null || uni.rankingWsj != null;
+                  return (
+                    <td key={uni.universityId} className="border-r border-slate-100 px-4 py-3 last:border-r-0">
+                      {hasRank ? (
+                        <RankingBadge
+                          source="WSJ"
+                          snapshot={snap ?? { rankInteger: uni.rankingWsj }}
+                          year={snap?.year}
+                          category={snap?.category}
+                          verificationId={snap?.verificationId}
+                          language={language}
+                        />
+                      ) : (
+                        <span className="text-xs text-slate-400">{notRankedLabel}</span>
+                      )}
+                    </td>
+                  );
+                })}
+              </CompareRow>
+
+              <CompareRow label={t('Niche 综合评级', 'Niche Grade & Rank')}>
+                {items.map((uni) => {
+                  const snap = uni.rankingsSummary?.NICHE;
+                  const hasRank =
+                    snap?.rankInteger != null ||
+                    Boolean(snap?.letterGrade) ||
+                    uni.rankingNiche != null ||
+                    Boolean(uni.nicheGrade);
+                  return (
+                    <td key={uni.universityId} className="border-r border-slate-100 px-4 py-3 last:border-r-0">
+                      {hasRank ? (
+                        <div className="space-y-1">
+                          <RankingBadge
+                            source="NICHE"
+                            snapshot={
+                              snap ?? {
+                                rankInteger: uni.rankingNiche,
+                                letterGrade: uni.nicheGrade,
+                              }
+                            }
+                            year={snap?.year}
+                            verificationId={snap?.verificationId}
+                            language={language}
+                          />
+                          {snap?.reviewCount != null && snap.reviewCount > 0 && (
+                            <div className="text-[10px] text-slate-400 tabular-nums">
+                              {t(
+                                `${snap.reviewCount.toLocaleString('en-US')} 条学生评价`,
+                                `${snap.reviewCount.toLocaleString('en-US')} reviews`
+                              )}
+                            </div>
+                          )}
+                        </div>
+                      ) : (
+                        <span className="text-xs text-slate-400">{notRankedLabel}</span>
+                      )}
+                    </td>
+                  );
+                })}
+              </CompareRow>
+
+              <CompareRow label={t('普林斯顿评论特色榜', 'Princeton Review Top-20')}>
+                {items.map((uni) => {
+                  const badges = uni.princetonReviewBadges ?? [];
+                  return (
+                    <td key={uni.universityId} className="border-r border-slate-100 px-4 py-3 align-top last:border-r-0">
+                      {badges.length === 0 ? (
+                        <span className="text-xs text-slate-400">{notRankedLabel}</span>
+                      ) : (
+                        <div className="flex flex-wrap gap-1">
+                          {badges.slice(0, 3).map((b) => (
+                            <RankingBadge
+                              key={`${b.listKey}-${b.year}`}
+                              source="PRINCETON_REVIEW"
+                              snapshot={{ rankInteger: b.rank }}
+                              year={b.year}
+                              category={
+                                language === 'en'
+                                  ? b.listLabelEn
+                                  : localizeZhText(
+                                      language,
+                                      getPrincetonTopicLabel(b.listKey, b.listLabelEn, language)
+                                    )
+                              }
+                              verificationId={b.verificationId}
+                              language={language}
+                            />
+                          ))}
+                        </div>
+                      )}
+                    </td>
+                  );
+                })}
+              </CompareRow>
+
+              <CompareRow label={t('专业 / 学科排名', 'Subject / Major Rankings')}>
+                {items.map((uni) => {
+                  const allMajor = uni.majorRankings ?? [];
+                  const filtered = intendedCip
+                    ? allMajor.filter((m) => m.cip2 === intendedCip)
+                    : allMajor;
+                  const visible = filtered.filter((m) => m.category === 'OVERALL').slice(0, 3);
+                  const toRender = visible.length > 0 ? visible : filtered.slice(0, 3);
+                  return (
+                    <td key={uni.universityId} className="border-r border-slate-100 px-4 py-3 align-top last:border-r-0">
+                      {toRender.length === 0 ? (
+                        <span className="text-xs text-slate-400">{notRankedLabel}</span>
+                      ) : (
+                        <div className="flex flex-col gap-1.5">
+                          {toRender.map((mr) => (
+                            <div key={`${mr.source}-${mr.category}-${mr.sourceSubjectName}-${mr.year}`}>
+                              <RankingBadge
+                                source={mr.source}
+                                snapshot={mr}
+                                year={mr.year}
+                                category={mr.category}
+                                sourceSubjectName={mr.sourceSubjectName}
+                                degreeScope={mr.degreeScope}
+                                verificationId={mr.verificationId}
+                                language={language}
+                                showScopeTag
+                              />
+                              <div className="mt-0.5 text-[10px] text-slate-500">
+                                {mr.sourceSubjectName}
+                              </div>
+                            </div>
+                          ))}
+                        </div>
+                      )}
+                    </td>
+                  );
+                })}
               </CompareRow>
 
               <CompareRow label={t('参考分档与依据', 'Tier & Rationale')}>
@@ -655,6 +991,303 @@ export default function ComparisonPage({ language = 'zh' }: ComparisonPageProps)
                 })}
               </CompareRow>
 
+              <tr className="border-y border-emerald-200/80 bg-emerald-50/50">
+                <td
+                  colSpan={items.length + 1}
+                  className="px-4 py-2 text-xs font-bold text-emerald-900"
+                >
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <span>{t('奖学金与助学金 (Financial Aid & Scholarships)', 'Financial Aid & Scholarships')}</span>
+                    <span className="rounded-md bg-white/80 px-2 py-0.5 text-[10.5px] font-semibold text-emerald-700">
+                      {aidPerspective === 'international'
+                        ? t('当前视角：国际生', 'Perspective: International')
+                        : t('当前视角：本土/绿卡', 'Perspective: Domestic')}
+                    </span>
+                  </div>
+                </td>
+              </tr>
+
+              <CompareRow label={t('Need-Blind 录取政策', 'Need-Blind Policy')}>
+                {items.map((uni) => {
+                  const fa = uni.financialAid;
+                  const unverifiedLabel = t('暂无核验数据', 'Not verified');
+                  const renderPolicyValue = (val: boolean | null | undefined) => {
+                    if (val === true) {
+                      return (
+                        <span className="inline-flex rounded bg-emerald-50 px-1.5 py-0.5 text-[11px] font-bold text-emerald-800 border border-emerald-200">
+                          Need-Blind
+                        </span>
+                      );
+                    }
+                    if (val === false) {
+                      return (
+                        <span className="inline-flex rounded bg-slate-100 px-1.5 py-0.5 text-[11px] font-medium text-slate-600 border border-slate-200">
+                          Need-Aware
+                        </span>
+                      );
+                    }
+                    return <span className="text-[11px] text-slate-400">{unverifiedLabel}</span>;
+                  };
+
+                  const rows =
+                    aidPerspective === 'international'
+                      ? [
+                          { key: 'intl', label: t('国际生', 'Intl'), val: fa?.intlNeedBlind },
+                          { key: 'dom', label: t('本土生', 'Dom.'), val: fa?.domesticNeedBlind },
+                        ]
+                      : [
+                          { key: 'dom', label: t('本土生', 'Dom.'), val: fa?.domesticNeedBlind },
+                          { key: 'intl', label: t('国际生', 'Intl'), val: fa?.intlNeedBlind },
+                        ];
+
+                  return (
+                    <td key={uni.universityId} className="border-r border-slate-100 px-4 py-3 align-top last:border-r-0">
+                      <div className="space-y-1">
+                        {rows.map((r) => (
+                          <div key={r.key} className="flex items-center gap-1.5 text-xs">
+                            <span className="w-11 shrink-0 text-[11px] font-medium text-slate-500">
+                              {r.label}:
+                            </span>
+                            {renderPolicyValue(r.val)}
+                          </div>
+                        ))}
+                      </div>
+                      {fa?.aidDataSources?.policyAuditId && (
+                        <div className="mt-1.5 font-mono text-[10px] text-slate-400">
+                          {fa.aidDataSources.policyAuditId}
+                        </div>
+                      )}
+                    </td>
+                  );
+                })}
+              </CompareRow>
+
+              <CompareRow label={t('需求满足比例 (CDS H2)', 'Meets 100% Need & % Met')}>
+                {items.map((uni) => {
+                  const fa = uni.financialAid;
+                  const pctStr = formatAidPercent(fa?.pctNeedMet);
+                  const hasData = fa?.meetsFullNeed != null || pctStr != null;
+                  return (
+                    <td key={uni.universityId} className="border-r border-slate-100 px-4 py-3 align-top last:border-r-0">
+                      {!hasData ? (
+                        <span className="text-xs text-slate-400">{missingLabel}</span>
+                      ) : (
+                        <div className="space-y-1">
+                          {fa?.meetsFullNeed === true && (
+                            <span className="inline-flex rounded border border-indigo-200 bg-indigo-50 px-1.5 py-0.5 text-[11px] font-bold text-indigo-800">
+                              {t('满足 100% 需求', 'Meets 100% Need')}
+                            </span>
+                          )}
+                          {pctStr && (
+                            <div className="font-mono text-sm font-bold text-slate-900 tabular-nums">
+                              {pctStr}
+                            </div>
+                          )}
+                          <div className="font-mono text-[10px] text-slate-400">
+                            {fa?.aidDataSources?.cdsH ?? fa?.aidDataSources?.policyAuditId ?? 'CDS H2'}
+                          </div>
+                        </div>
+                      )}
+                    </td>
+                  );
+                })}
+              </CompareRow>
+
+              <CompareRow label={t('无贷款政策 (No-Loan)', 'No-Loan Policy')}>
+                {items.map((uni) => {
+                  const fa = uni.financialAid;
+                  return (
+                    <td key={uni.universityId} className="border-r border-slate-100 px-4 py-3 align-top last:border-r-0">
+                      {fa?.noLoanPolicy === true ? (
+                        <div className="space-y-1">
+                          <span className="inline-flex rounded border border-teal-200 bg-teal-50 px-1.5 py-0.5 text-[11px] font-bold text-teal-800">
+                            {t('无贷款政策 (No-Loan)', 'No-Loan Policy')}
+                          </span>
+                          {fa.aidDataSources?.policyAuditId && (
+                            <div className="font-mono text-[10px] text-slate-400">
+                              {fa.aidDataSources.policyAuditId}
+                            </div>
+                          )}
+                        </div>
+                      ) : fa?.noLoanPolicy === false ? (
+                        <div className="space-y-1">
+                          <span className="text-xs text-slate-600">
+                            {t('含助学贷款', 'Includes Loans')}
+                          </span>
+                          {fa.aidDataSources?.policyAuditId && (
+                            <div className="font-mono text-[10px] text-slate-400">
+                              {fa.aidDataSources.policyAuditId}
+                            </div>
+                          )}
+                        </div>
+                      ) : (
+                        <span className="text-xs text-slate-400">{t('暂无核验数据', 'Not verified')}</span>
+                      )}
+                    </td>
+                  );
+                })}
+              </CompareRow>
+
+              <CompareRow
+                label={t('平均净费用 (Net Price)', 'Average Net Price')}
+                highlight={aidPerspective === 'domestic'}
+              >
+                {items.map((uni) => {
+                  const fa = uni.financialAid;
+                  const netPrice = formatUsd(fa?.avgNetPrice);
+                  return (
+                    <td key={uni.universityId} className="border-r border-slate-100 px-4 py-3 align-top last:border-r-0">
+                      {netPrice ? (
+                        <div className="space-y-0.5">
+                          <div className="font-mono text-sm font-bold text-slate-900 tabular-nums">
+                            {netPrice}/{t('年', 'yr')}
+                          </div>
+                          {aidPerspective === 'international' && (
+                            <div className="text-[10.5px] text-slate-500">
+                              {t('本土生口径', 'Domestic cohort')}
+                            </div>
+                          )}
+                          <div className="font-mono text-[10px] text-slate-400">
+                            {fa?.aidDataSources?.ipedsSfa ?? 'IPEDS SFA'}
+                          </div>
+                        </div>
+                      ) : (
+                        <span className="text-xs text-slate-400">{missingLabel}</span>
+                      )}
+                    </td>
+                  );
+                })}
+              </CompareRow>
+
+              <CompareRow label={t('平均助学金 (Grant)', 'Avg Need-Based / Inst. Grant')}>
+                {items.map((uni) => {
+                  const fa = uni.financialAid;
+                  const needGrant = formatUsd(fa?.avgNeedBasedGrant);
+                  const instGrant = formatUsd(fa?.avgInstitutionalGrant);
+                  const pctGrant = formatAidPercent(fa?.pctReceivingGrant);
+                  const primaryGrant = needGrant ?? instGrant;
+                  return (
+                    <td key={uni.universityId} className="border-r border-slate-100 px-4 py-3 align-top last:border-r-0">
+                      {primaryGrant ? (
+                        <div className="space-y-0.5">
+                          <div className="font-mono text-sm font-bold text-slate-900 tabular-nums">
+                            {primaryGrant}/{t('年', 'yr')}
+                          </div>
+                          <div className="text-[10.5px] text-slate-500">
+                            {needGrant
+                              ? t('按需助学金 (CDS H2)', 'Need-based (CDS H2)')
+                              : t('校内助学金 (IPEDS)', 'Institutional (IPEDS)')}
+                            {pctGrant ? ` · ${pctGrant} ${t('获助', 'receiving')}` : ''}
+                          </div>
+                          <div className="font-mono text-[10px] text-slate-400">
+                            {needGrant
+                              ? fa?.aidDataSources?.cdsH ?? 'CDS H2'
+                              : fa?.aidDataSources?.ipedsSfa ?? 'IPEDS SFA'}
+                          </div>
+                        </div>
+                      ) : (
+                        <span className="text-xs text-slate-400">{missingLabel}</span>
+                      )}
+                    </td>
+                  );
+                })}
+              </CompareRow>
+
+              <CompareRow label={t('Merit 奖学金 (CDS H2A)', 'Merit Scholarships')}>
+                {items.map((uni) => {
+                  const fa = uni.financialAid;
+                  const avgMerit = formatUsd(fa?.avgMeritAward);
+                  const hasMeritInfo = fa?.offersMeritAid != null || avgMerit != null;
+                  return (
+                    <td key={uni.universityId} className="border-r border-slate-100 px-4 py-3 align-top last:border-r-0">
+                      {!hasMeritInfo ? (
+                        <span className="text-xs text-slate-400">{missingLabel}</span>
+                      ) : (
+                        <div className="space-y-1">
+                          <div>
+                            {fa?.offersMeritAid === true ? (
+                              <span className="inline-flex rounded border border-amber-200 bg-amber-50 px-1.5 py-0.5 text-[11px] font-bold text-amber-800">
+                                {t('提供 Merit 奖学金', 'Offered')}
+                              </span>
+                            ) : fa?.offersMeritAid === false ? (
+                              <span className="inline-flex rounded border border-slate-200 bg-slate-100 px-1.5 py-0.5 text-[11px] font-medium text-slate-600">
+                                {t('不提供 Merit', 'Not Offered')}
+                              </span>
+                            ) : null}
+                          </div>
+                          {avgMerit && (
+                            <div className="font-mono text-xs font-bold text-slate-800 tabular-nums">
+                              {t(`均奖 ${avgMerit}`, `Avg ${avgMerit}`)}
+                            </div>
+                          )}
+                          <div className="font-mono text-[10px] text-slate-400">
+                            {fa?.aidDataSources?.cdsH ?? 'CDS H2A'}
+                          </div>
+                        </div>
+                      )}
+                    </td>
+                  );
+                })}
+              </CompareRow>
+
+              <CompareRow
+                label={t('国际生资助 (CDS H6)', 'International Student Aid')}
+                highlight={aidPerspective === 'international'}
+              >
+                {items.map((uni) => {
+                  const fa = uni.financialAid;
+                  const intlAvg = formatUsd(fa?.intlAvgAward);
+                  const recipients = formatCount(fa?.intlAidRecipients);
+                  const hasIntlInfo =
+                    fa?.intlNeedAidAvailable != null ||
+                    fa?.intlMeritAidAvailable != null ||
+                    fa?.intlAidNotAvailable != null ||
+                    intlAvg != null;
+                  return (
+                    <td key={uni.universityId} className="border-r border-slate-100 px-4 py-3 align-top last:border-r-0">
+                      {!hasIntlInfo ? (
+                        <span className="text-xs text-slate-400">{missingLabel}</span>
+                      ) : (
+                        <div className="space-y-1">
+                          <div className="flex flex-wrap gap-1">
+                            {fa?.intlNeedAidAvailable === true && (
+                              <span className="inline-flex rounded border border-teal-200 bg-teal-50 px-1.5 py-0.5 text-[10.5px] font-bold text-teal-800">
+                                {t('按需助学金', 'Need-Based')}
+                              </span>
+                            )}
+                            {fa?.intlMeritAidAvailable === true && (
+                              <span className="inline-flex rounded border border-amber-200 bg-amber-50 px-1.5 py-0.5 text-[10.5px] font-bold text-amber-800">
+                                {t('Merit 奖学金', 'Merit')}
+                              </span>
+                            )}
+                            {fa?.intlAidNotAvailable === true &&
+                              fa.intlNeedAidAvailable !== true &&
+                              fa.intlMeritAidAvailable !== true && (
+                                <span className="inline-flex rounded border border-slate-200 bg-slate-100 px-1.5 py-0.5 text-[10.5px] font-medium text-slate-600">
+                                  {t('不提供国际生资助', 'Not Available')}
+                                </span>
+                              )}
+                          </div>
+                          {intlAvg && (
+                            <div className="font-mono text-sm font-bold text-slate-900 tabular-nums">
+                              {t(`人均 ${intlAvg}`, `Avg ${intlAvg}`)}
+                            </div>
+                          )}
+                          {recipients && (
+                            <div className="text-[10.5px] text-slate-500 tabular-nums">
+                              {t(`${recipients} 名国际生获助`, `${recipients} intl recipients`)}
+                            </div>
+                          )}
+                          <div className="font-mono text-[10px] text-slate-400">
+                            {fa?.aidDataSources?.cdsH ?? 'CDS H6'}
+                          </div>
+                        </div>
+                      )}
+                    </td>
+                  );
+                })}
+              </CompareRow>
+
               <CompareRow label={t('6年毕业率', '6-Yr Grad Rate')}>
                 {items.map((uni) => (
                   <td key={uni.universityId} className="border-r border-slate-100 px-4 py-3 font-mono font-semibold text-slate-800 tabular-nums last:border-r-0">
@@ -763,6 +1396,7 @@ export default function ComparisonPage({ language = 'zh' }: ComparisonPageProps)
             </tbody>
           </table>
         </div>
+        </div>
       )}
 
       <ShareShortlistModal
@@ -791,7 +1425,7 @@ function CompareRow({
       <th
         scope="row"
         className={`sticky left-0 z-10 border-r border-slate-200 px-4 py-3 text-left text-xs font-semibold text-slate-600 print:static ${
-          highlight ? 'bg-blue-50/80 text-slate-900' : 'bg-white'
+          highlight ? 'bg-blue-50 text-slate-900' : 'bg-white'
         }`}
       >
         {label}

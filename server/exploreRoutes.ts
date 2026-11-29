@@ -10,6 +10,7 @@ import type pg from 'pg';
 import type { PrismaClient } from '@prisma/client';
 import type {
   AdmissionTier,
+  AidPerspective,
   CdsHighlight,
   ControlType,
   CreateSharedShortlistRequest,
@@ -32,6 +33,7 @@ import type {
   ExploreProgramItem,
   ExploreRankingSourceSummary,
   ExploreUniversityDetail,
+  ExploreUniversityFinancialAidSources,
   ExploreUniversityItem,
   ExtractedExploreCriteria,
   InstitutionRankingSource,
@@ -103,6 +105,24 @@ interface ProfileDbRow {
   roomAndBoard: number | null;
   otherExpenses: number | null;
   estimatedOutOfStateCoa: number | null;
+  avgNetPrice: number | null;
+  avgInstitutionalGrant: number | null;
+  pctReceivingGrant: number | null;
+  avgNeedBasedGrant: number | null;
+  avgFinancialAidPackage: number | null;
+  pctNeedMet: number | null;
+  offersMeritAid: boolean | null;
+  avgMeritAward: number | null;
+  intlNeedAidAvailable: boolean | null;
+  intlMeritAidAvailable: boolean | null;
+  intlAidNotAvailable: boolean | null;
+  intlAvgAward: number | null;
+  intlAidRecipients: number | null;
+  domesticNeedBlind: boolean | null;
+  intlNeedBlind: boolean | null;
+  meetsFullNeed: boolean | null;
+  noLoanPolicy: boolean | null;
+  aidDataSources: ExploreUniversityFinancialAidSources | null;
   gradRate6yr: number | null;
   retentionRate: number | null;
   undergradEnrollment: number | null;
@@ -238,6 +258,11 @@ const SORT_SQL: Record<string, string> = {
   coa_desc: 'p."estimatedOutOfStateCoa" DESC NULLS LAST, p."nameEn" ASC',
   grad_desc: 'p."gradRate6yr" DESC NULLS LAST, p."rankingUsNews" ASC NULLS LAST, p."nameEn" ASC',
   enrollment_desc: 'p."undergradEnrollment" DESC NULLS LAST, p."nameEn" ASC',
+  net_price_asc: 'p."avgNetPrice" ASC NULLS LAST, p."nameEn" ASC',
+  avg_grant_desc: 'COALESCE(p."avgNeedBasedGrant", p."avgInstitutionalGrant") DESC NULLS LAST, p."nameEn" ASC',
+  avg_intl_award_desc: 'p."intlAvgAward" DESC NULLS LAST, p."nameEn" ASC',
+  avg_merit_award_desc: 'p."avgMeritAward" DESC NULLS LAST, p."nameEn" ASC',
+  pct_need_met_desc: 'p."pctNeedMet" DESC NULLS LAST, p."nameEn" ASC',
 };
 
 const VALID_MAJOR_RANKING_SOURCES = new Set<SubjectRankingSource>([
@@ -528,6 +553,10 @@ function mapProfileRow(
   const princetonReviewBadges = Array.isArray(row.princetonReviewBadges)
     ? (row.princetonReviewBadges as PrincetonReviewBadge[])
     : [];
+  const aidDataSources =
+    row.aidDataSources && typeof row.aidDataSources === 'object'
+      ? (row.aidDataSources as ExploreUniversityFinancialAidSources)
+      : null;
 
   const item: ExploreUniversityItem = {
     universityId: row.universityId,
@@ -568,6 +597,26 @@ function mapProfileRow(
       roomAndBoard: row.roomAndBoard,
       otherExpenses: row.otherExpenses,
       estimatedOutOfStateCoa: row.estimatedOutOfStateCoa,
+    },
+    financialAid: {
+      avgNetPrice: row.avgNetPrice ?? null,
+      avgInstitutionalGrant: row.avgInstitutionalGrant ?? null,
+      pctReceivingGrant: row.pctReceivingGrant ?? null,
+      avgNeedBasedGrant: row.avgNeedBasedGrant ?? null,
+      avgFinancialAidPackage: row.avgFinancialAidPackage ?? null,
+      pctNeedMet: row.pctNeedMet ?? null,
+      offersMeritAid: row.offersMeritAid ?? null,
+      avgMeritAward: row.avgMeritAward ?? null,
+      intlNeedAidAvailable: row.intlNeedAidAvailable ?? null,
+      intlMeritAidAvailable: row.intlMeritAidAvailable ?? null,
+      intlAidNotAvailable: row.intlAidNotAvailable ?? null,
+      intlAvgAward: row.intlAvgAward ?? null,
+      intlAidRecipients: row.intlAidRecipients ?? null,
+      domesticNeedBlind: row.domesticNeedBlind ?? null,
+      intlNeedBlind: row.intlNeedBlind ?? null,
+      meetsFullNeed: row.meetsFullNeed ?? null,
+      noLoanPolicy: row.noLoanPolicy ?? null,
+      aidDataSources,
     },
     outcomes: {
       gradRate6yr: row.gradRate6yr,
@@ -638,6 +687,13 @@ const PROFILE_SELECT_COLS = `
   p."satReading25", p."satReading75", p."satMath25", p."satMath75", p."satTotal25", p."satTotal75",
   p."actComposite25", p."actComposite75",
   p."tuitionInState", p."tuitionOutOfState", p."roomAndBoard", p."otherExpenses", p."estimatedOutOfStateCoa",
+  p."avgNetPrice", p."avgInstitutionalGrant", p."pctReceivingGrant",
+  p."avgNeedBasedGrant", p."avgFinancialAidPackage", p."pctNeedMet",
+  p."offersMeritAid", p."avgMeritAward",
+  p."intlNeedAidAvailable", p."intlMeritAidAvailable", p."intlAidNotAvailable",
+  p."intlAvgAward", p."intlAidRecipients",
+  p."domesticNeedBlind", p."intlNeedBlind", p."meetsFullNeed", p."noLoanPolicy",
+  p."aidDataSources",
   p."gradRate6yr", p."retentionRate", p."undergradEnrollment",
   p."bachelorMajorCount", p."topCipFamilies", p."hasCdsData", p."sourceRelease", p."verificationIds"
 `;
@@ -673,6 +729,12 @@ export interface ExploreWhereFilters {
   rankColumn?: string | null;
   onlyRanked?: boolean | null;
   princetonTopic?: string | string[] | null;
+  aidPerspective?: AidPerspective | null;
+  aidPolicy?: string | string[] | null;
+  meritAid?: boolean | null;
+  minNetPrice?: number | null;
+  maxNetPrice?: number | null;
+  minAvgAid?: number | null;
 }
 
 const VALID_RANK_COLUMNS = new Set([
@@ -733,6 +795,11 @@ const MULTI_SORT_SQL_COL: Readonly<Record<Exclude<ExploreMultiSortField, 'majorR
   gradRate6yr: 'p."gradRate6yr"',
   retentionRate: 'p."retentionRate"',
   enrollment: 'p."undergradEnrollment"',
+  netPrice: 'p."avgNetPrice"',
+  avgGrant: 'COALESCE(p."avgNeedBasedGrant", p."avgInstitutionalGrant")',
+  avgIntlAward: 'p."intlAvgAward"',
+  avgMeritAward: 'p."avgMeritAward"',
+  pctNeedMet: 'p."pctNeedMet"',
 };
 
 function buildMultiSortOrderBySql(
@@ -784,6 +851,21 @@ function createEmptyLiveFacets(): ExploreLiveFacets {
     rankMax: { '20': 0, '50': 0, '100': 0 },
     coaMax: { '30000': 0, '45000': 0, '60000': 0, '75000': 0 },
     princetonTopics: {},
+    aidPolicy: {
+      intl_need_blind: 0,
+      intl_need_aid: 0,
+      intl_merit_aid: 0,
+      dom_need_blind: 0,
+      meets_full_need: 0,
+      no_loan: 0,
+    },
+    meritAidCount: 0,
+    aidCoverage: {
+      netPriceCount: 0,
+      cdsAidCount: 0,
+      intlAidCount: 0,
+      policyVerifiedCount: 0,
+    },
   };
 }
 
@@ -1014,6 +1096,67 @@ export async function buildExploreWhereClause(
   if (princetonTopics.length > 0) {
     const idx = params.push(princetonTopics);
     conditions.push(`p."princetonTopicKeys" && $${idx}::text[]`);
+  }
+
+  const aidPolicies = splitStringList(filters.aidPolicy).map((v) => v.toLowerCase());
+  const aidPolicyClauses: string[] = [];
+  if (aidPolicies.includes('intl_need_blind')) {
+    aidPolicyClauses.push(`p."intlNeedBlind" = true`);
+  }
+  if (aidPolicies.includes('intl_need_aid')) {
+    aidPolicyClauses.push(`p."intlNeedAidAvailable" = true`);
+  }
+  if (aidPolicies.includes('intl_merit_aid')) {
+    aidPolicyClauses.push(`p."intlMeritAidAvailable" = true`);
+  }
+  if (aidPolicies.includes('dom_need_blind')) {
+    aidPolicyClauses.push(`p."domesticNeedBlind" = true`);
+  }
+  if (aidPolicies.includes('meets_full_need')) {
+    aidPolicyClauses.push(`p."meetsFullNeed" = true`);
+  }
+  if (aidPolicies.includes('no_loan')) {
+    aidPolicyClauses.push(`p."noLoanPolicy" = true`);
+  }
+  if (aidPolicyClauses.length > 0) {
+    conditions.push(`(${aidPolicyClauses.join(' OR ')})`);
+  }
+
+  if (filters.meritAid === true) {
+    conditions.push(`p."offersMeritAid" = true`);
+  }
+
+  if (
+    typeof filters.minNetPrice === 'number' &&
+    Number.isFinite(filters.minNetPrice) &&
+    filters.minNetPrice > 0
+  ) {
+    const idx = params.push(Math.round(filters.minNetPrice));
+    conditions.push(`p."avgNetPrice" IS NOT NULL AND p."avgNetPrice" >= $${idx}`);
+  }
+
+  if (
+    typeof filters.maxNetPrice === 'number' &&
+    Number.isFinite(filters.maxNetPrice) &&
+    filters.maxNetPrice > 0
+  ) {
+    const idx = params.push(Math.round(filters.maxNetPrice));
+    conditions.push(`p."avgNetPrice" IS NOT NULL AND p."avgNetPrice" <= $${idx}`);
+  }
+
+  if (
+    typeof filters.minAvgAid === 'number' &&
+    Number.isFinite(filters.minAvgAid) &&
+    filters.minAvgAid > 0
+  ) {
+    const idx = params.push(Math.round(filters.minAvgAid));
+    if (filters.aidPerspective === 'international') {
+      conditions.push(`p."intlAvgAward" IS NOT NULL AND p."intlAvgAward" >= $${idx}`);
+    } else {
+      conditions.push(
+        `COALESCE(p."avgNeedBasedGrant", p."avgInstitutionalGrant") IS NOT NULL AND COALESCE(p."avgNeedBasedGrant", p."avgInstitutionalGrant") >= $${idx}`
+      );
+    }
   }
 
   return {
@@ -1473,7 +1616,9 @@ export function createExploreRouter(
   async function computeLiveFacets(
     whereSql: string,
     params: unknown[],
-    rankColumn: string
+    rankColumn: string,
+    aidPolicyBaseWhere?: ExploreWhereResult | null,
+    aidCoverageBaseWhere?: ExploreWhereResult | null
   ): Promise<ExploreLiveFacets> {
     const safeRankCol = VALID_RANK_COLUMNS.has(rankColumn) ? rankColumn : 'rankingUsNews';
     const neStates = REGION_TO_STATES.NORTHEAST;
@@ -1487,7 +1632,30 @@ export function createExploreRouter(
     const sIdx = params.length + 3;
     const wIdx = params.length + 4;
 
-    const [scalarRes, stateRes, prRes] = await Promise.all([
+    const aidPolicySelectSql = `
+      COUNT(*) FILTER (WHERE p."intlNeedBlind" = true)::text AS ap_intl_nb,
+      COUNT(*) FILTER (WHERE p."intlNeedAidAvailable" = true)::text AS ap_intl_need,
+      COUNT(*) FILTER (WHERE p."intlMeritAidAvailable" = true)::text AS ap_intl_merit,
+      COUNT(*) FILTER (WHERE p."domesticNeedBlind" = true)::text AS ap_dom_nb,
+      COUNT(*) FILTER (WHERE p."meetsFullNeed" = true)::text AS ap_full_need,
+      COUNT(*) FILTER (WHERE p."noLoanPolicy" = true)::text AS ap_no_loan
+    `;
+
+    const aidCoverageSelectSql = `
+      COUNT(*) FILTER (WHERE p."avgNetPrice" IS NOT NULL)::text AS cov_net_price,
+      COUNT(*) FILTER (WHERE p."avgNeedBasedGrant" IS NOT NULL OR p."pctNeedMet" IS NOT NULL OR p."offersMeritAid" IS NOT NULL)::text AS cov_cds_aid,
+      COUNT(*) FILTER (WHERE p."intlNeedAidAvailable" IS NOT NULL OR p."intlMeritAidAvailable" IS NOT NULL OR p."intlAidNotAvailable" IS NOT NULL OR p."intlAvgAward" IS NOT NULL)::text AS cov_intl_aid,
+      COUNT(*) FILTER (WHERE p."intlNeedBlind" IS NOT NULL OR p."domesticNeedBlind" IS NOT NULL OR p."meetsFullNeed" IS NOT NULL OR p."noLoanPolicy" IS NOT NULL)::text AS cov_policy_verified
+    `;
+
+    const hasSeparateAidPolicyBase = Boolean(
+      aidPolicyBaseWhere && !aidPolicyBaseWhere.emptyShortCircuit && aidPolicyBaseWhere.whereSql !== whereSql
+    );
+    const hasSeparateAidCoverageBase = Boolean(
+      aidCoverageBaseWhere && !aidCoverageBaseWhere.emptyShortCircuit && aidCoverageBaseWhere.whereSql !== whereSql
+    );
+
+    const [scalarRes, stateRes, prRes, aidPolicyDisjRes, aidCoverageDisjRes] = await Promise.all([
       pool.query<Record<string, string>>(
         `SELECT
           COUNT(*) FILTER (WHERE p."controlType" = 'PUBLIC')::text AS c_public,
@@ -1521,7 +1689,10 @@ export function createExploreRouter(
           COUNT(*) FILTER (WHERE p."estimatedOutOfStateCoa" IS NOT NULL AND p."estimatedOutOfStateCoa" <= 30000)::text AS coa_30k,
           COUNT(*) FILTER (WHERE p."estimatedOutOfStateCoa" IS NOT NULL AND p."estimatedOutOfStateCoa" <= 45000)::text AS coa_45k,
           COUNT(*) FILTER (WHERE p."estimatedOutOfStateCoa" IS NOT NULL AND p."estimatedOutOfStateCoa" <= 60000)::text AS coa_60k,
-          COUNT(*) FILTER (WHERE p."estimatedOutOfStateCoa" IS NOT NULL AND p."estimatedOutOfStateCoa" <= 75000)::text AS coa_75k
+          COUNT(*) FILTER (WHERE p."estimatedOutOfStateCoa" IS NOT NULL AND p."estimatedOutOfStateCoa" <= 75000)::text AS coa_75k,
+          COUNT(*) FILTER (WHERE p."offersMeritAid" = true)::text AS f_merit_aid,
+          ${aidPolicySelectSql},
+          ${aidCoverageSelectSql}
         FROM "UniversityUndergradProfile" p
         WHERE ${whereSql}`,
         scalarParams
@@ -1541,9 +1712,27 @@ export function createExploreRouter(
          GROUP BY topic`,
         params
       ),
+      hasSeparateAidPolicyBase && aidPolicyBaseWhere
+        ? pool.query<Record<string, string>>(
+            `SELECT ${aidPolicySelectSql}
+             FROM "UniversityUndergradProfile" p
+             WHERE ${aidPolicyBaseWhere.whereSql}`,
+            aidPolicyBaseWhere.params
+          )
+        : Promise.resolve(null),
+      hasSeparateAidCoverageBase && aidCoverageBaseWhere
+        ? pool.query<Record<string, string>>(
+            `SELECT ${aidCoverageSelectSql}
+             FROM "UniversityUndergradProfile" p
+             WHERE ${aidCoverageBaseWhere.whereSql}`,
+            aidCoverageBaseWhere.params
+          )
+        : Promise.resolve(null),
     ]);
 
     const s = scalarRes.rows[0] ?? {};
+    const ap = aidPolicyDisjRes?.rows[0] ?? s;
+    const cov = aidCoverageDisjRes?.rows[0] ?? s;
     const states: Record<string, number> = {};
     for (const row of stateRes.rows) {
       states[row.state] = Number(row.cnt);
@@ -1608,6 +1797,21 @@ export function createExploreRouter(
         '75000': Number(s.coa_75k ?? 0),
       },
       princetonTopics,
+      aidPolicy: {
+        intl_need_blind: Number(ap.ap_intl_nb ?? 0),
+        intl_need_aid: Number(ap.ap_intl_need ?? 0),
+        intl_merit_aid: Number(ap.ap_intl_merit ?? 0),
+        dom_need_blind: Number(ap.ap_dom_nb ?? 0),
+        meets_full_need: Number(ap.ap_full_need ?? 0),
+        no_loan: Number(ap.ap_no_loan ?? 0),
+      },
+      meritAidCount: Number(s.f_merit_aid ?? 0),
+      aidCoverage: {
+        netPriceCount: Number(cov.cov_net_price ?? 0),
+        cdsAidCount: Number(cov.cov_cds_aid ?? 0),
+        intlAidCount: Number(cov.cov_intl_aid ?? 0),
+        policyVerifiedCount: Number(cov.cov_policy_verified ?? 0),
+      },
     };
   }
 
@@ -1708,6 +1912,24 @@ export function createExploreRouter(
       const princetonTopicRaw =
         typeof req.query.princetonTopic === 'string' ? req.query.princetonTopic.trim() : '';
       const princetonTopicList = splitStringList(princetonTopicRaw);
+      const aidPerspectiveRaw =
+        typeof req.query.aidPerspective === 'string'
+          ? req.query.aidPerspective.trim().toLowerCase()
+          : '';
+      const aidPerspective: AidPerspective | null =
+        aidPerspectiveRaw === 'international' || aidPerspectiveRaw === 'domestic'
+          ? aidPerspectiveRaw
+          : null;
+      const aidPolicyRaw = Array.isArray(req.query.aidPolicy)
+        ? req.query.aidPolicy.map((v) => String(v))
+        : typeof req.query.aidPolicy === 'string'
+          ? req.query.aidPolicy.trim()
+          : '';
+      const aidPolicyList = splitStringList(aidPolicyRaw);
+      const meritAid = req.query.meritAid === '1' || req.query.meritAid === 'true';
+      const minNetPrice = parseOptionalNumber(req.query.minNetPrice);
+      const maxNetPrice = parseOptionalNumber(req.query.maxNetPrice);
+      const minAvgAid = parseOptionalNumber(req.query.minAvgAid);
       const majorRankingSourceRaw =
         typeof req.query.majorRankingSource === 'string'
           ? req.query.majorRankingSource.trim().toUpperCase()
@@ -1770,6 +1992,12 @@ export function createExploreRouter(
         rankColumn: activeRankColumn,
         onlyRanked,
         princetonTopic: princetonTopicList.length > 0 ? princetonTopicList : null,
+        aidPerspective,
+        aidPolicy: aidPolicyList.length > 0 ? aidPolicyList : null,
+        meritAid: meritAid ? true : null,
+        minNetPrice,
+        maxNetPrice,
+        minAvgAid,
       };
 
       const where = await buildExploreWhereClause(filterInput, getCip2UnitMap);
@@ -1782,13 +2010,35 @@ export function createExploreRouter(
         });
       }
 
-      const coaBaseWhere =
+      const hasAnyAidFilter = Boolean(
+        aidPolicyList.length > 0 ||
+          meritAid ||
+          minNetPrice !== null ||
+          maxNetPrice !== null ||
+          minAvgAid !== null
+      );
+
+      const [coaBaseWhere, aidPolicyBaseWhere, aidCoverageBaseWhere] = await Promise.all([
         minCoa !== null || maxCoa !== null
-          ? await buildExploreWhereClause(
-              { ...filterInput, minCoa: null, maxCoa: null },
+          ? buildExploreWhereClause({ ...filterInput, minCoa: null, maxCoa: null }, getCip2UnitMap)
+          : Promise.resolve(where),
+        aidPolicyList.length > 0
+          ? buildExploreWhereClause({ ...filterInput, aidPolicy: null }, getCip2UnitMap)
+          : Promise.resolve(where),
+        hasAnyAidFilter
+          ? buildExploreWhereClause(
+              {
+                ...filterInput,
+                aidPolicy: null,
+                meritAid: null,
+                minNetPrice: null,
+                maxNetPrice: null,
+                minAvgAid: null,
+              },
               getCip2UnitMap
             )
-          : where;
+          : Promise.resolve(where),
+      ]);
 
       const { whereSql, params } = where;
       const offset = (page - 1) * pageSize;
@@ -1798,7 +2048,7 @@ export function createExploreRouter(
           `SELECT COUNT(*)::text AS total FROM "UniversityUndergradProfile" p WHERE ${whereSql}`,
           params
         ),
-        computeLiveFacets(whereSql, params, activeRankColumn),
+        computeLiveFacets(whereSql, params, activeRankColumn, aidPolicyBaseWhere, aidCoverageBaseWhere),
         coaBaseWhere.emptyShortCircuit
           ? Promise.resolve({
               min: null,

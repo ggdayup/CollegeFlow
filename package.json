@@ -5,15 +5,16 @@
   "type": "module",
   "scripts": {
     "dev": "vite --port=38030 --host=0.0.0.0",
-    "dev:bff": "tsx watch server/server.ts",
-    "dev:bff:log": "mkdir -p scratch && tsx watch server/server.ts 2>&1 | tee -a scratch/bff.log",
+    "dev:bff": "mkdir -p scratch && tsx watch server/server.ts 2>&1 | tee -a scratch/bff.log",
+    "dev:bff:log": "npm run dev:bff",
     "build": "vite build",
     "preview": "vite preview",
     "start": "NODE_ENV=production tsx server/server.ts",
     "clean": "rm -rf dist server.js",
     "lint": "tsc --noEmit",
     "test": "tsx scripts/run-tests.ts",
-    "check:data": "tsx scripts/ipeds/repair_unitid_identity.ts --dry-run && tsx scripts/rankings/verify-rankings.ts"
+    "check:data": "tsx scripts/ipeds/repair_unitid_identity.ts --dry-run && tsx scripts/rankings/verify-rankings.ts",
+    "check:splits": "tsx scripts/eval/verify-guided-split-parity.ts"
   },
   "dependencies": {
     "@google/genai": "^2.4.0",

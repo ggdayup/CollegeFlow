@@ -9,7 +9,7 @@
 
 ## Code & Architecture Discovery
 
-- **Symbol lookup, call sites, and file APIs**: Use `graft` (`graft ask`, `graft grep`, `graft skeleton`, `graft callers`).
+- **Symbol lookup, call sites, and file APIs**: Use `graft` (`graft ask`, `graft grep`, `graft skeleton`, `graft callers`). For files `>500` lines, run `graft skeleton <file>` or `graft ask "<symbol>" --source` first and read only the target edit span.
 - **Cross-module topology, god nodes, and PRD relationships**: Use `graphify` (`graphify query` / `explain` / `path`), or run `python3 ~/.gemini/scripts/stigmergy_sense.py --radar` for in-code `@hard-gate` / `@adr-decision` invariants. When calling the shared `graphify` MCP (`127.0.0.1:8769`), always pass `project_path="/Users/ggdayup/ggdayup-syncthing/code/CollegeFlow"`.
 - `graphify-out/` is local and gitignored; a post-commit hook rebuilds it automatically.
 
@@ -33,7 +33,8 @@
 - **Native Python PG & pgvector**: Strip Prisma `?schema=public` query params before `psycopg2.connect`; create the `vector` extension before registering pgvector adapters (`register=False` on initial migration).
 - **Wikidata SPARQL**: Use small batches, strict HTTP timeouts, exponential backoff, and exact English labels (avoid broad `skos:altLabel` or short acronyms).
 - **Localization & static blends**: Complete DB-only lookup entries in `src/utils/chineseLocalization.ts`; re-run `npx prisma db seed` after static university changes if serving blended endpoints.
-- **Playwright E2E**: Probe port `38030` before `3000`; use `force=True` on `.click()` when elements sit under `sticky top-0` headers or visual lock overlays.
+- **Playwright / `ego-browser` E2E**: Probe port `38030` before `3000`; batch multi-step flows (`goto -> click -> wait -> screenshot`) into 1–2 scripts; use `force=True` on `.click()` when elements sit under `sticky top-0` headers or visual lock overlays.
+- **ALTCHA on `/api/explore/chat`**: Direct HTTP probes fail with `403` without `X-Altcha-Payload`; in local verification scripts, set `ALTCHA_ENABLED=false` or invoke `handleDiscoveryChat` / `createExploreRouter` directly.
 - **Self-contained skills**: Copy all helper/config/schema dependencies inside `.agents/skills/<skill>/` and point `SKILL.md` commands to those local copies.
 
 ## Maintenance

@@ -165,6 +165,7 @@ model User {
   studentWorkspaces     StudentWorkspace[]    @relation("StudentWorkspace")
   subscriptionHistories SubscriptionHistory[]
   stripeSubscriptions   StripeSubscription[]
+  billingSubscriptions  BillingSubscription[]
 }
 
 model SavedItem {
@@ -496,6 +497,37 @@ model StripeSubscription {
 
   @@index([userId])
   @@index([status])
+}
+
+model BillingSubscription {
+  id                     String    @id @default(uuid())
+  userId                 String
+  provider               String
+  providerCustomerId     String
+  providerSubscriptionId String?
+  planType               String
+  billingMode            String
+  status                 String
+  currentPeriodEnd       DateTime?
+  cancelAtPeriodEnd      Boolean   @default(false)
+  createdAt              DateTime  @default(now())
+  updatedAt              DateTime  @updatedAt
+  user                   User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, provider])
+  @@unique([provider, providerSubscriptionId])
+  @@index([userId])
+  @@index([status])
+}
+
+model BillingWebhookEvent {
+  id              String   @id @default(uuid())
+  provider        String
+  providerEventId String
+  eventType       String
+  processedAt     DateTime @default(now())
+
+  @@unique([provider, providerEventId])
 }
 
 model UniversityUndergradProfile {

@@ -14,7 +14,15 @@ import { PrismaPg } from '@prisma/adapter-pg';
 import { PrismaClient } from '@prisma/client';
 import { betterAuth } from 'better-auth';
 import { createTransporter, sendVerificationEmail, sendResetPasswordEmail } from './email';
-import { createCheckoutSession, createBillingPortalSession, handleWebhookEvent, setPrisma } from './stripe';
+import {
+  setBillingPrisma,
+  getBillingPublicConfig,
+  createCheckout,
+  createPortal,
+  getSubscriptionStatus,
+  processWebhook,
+} from './billing/service';
+import { isBillingProviderId, normalizePlanId } from './billing/types';
 import { generateComparisonPdf } from './pdfGenerator';
 import { createExploreRouter } from './exploreRoutes';
 import { expressProxyMiddleware } from '../src/utils/apiProxy.ts';
@@ -61,16 +69,28 @@ const explorePool = process.env.DATABASE_EXPLORE_URL
 const adapter = new PrismaPg(pool);
 const prisma = new PrismaClient({ adapter });
 
-// Share Prisma client with Stripe & RLS modules
-setPrisma(prisma);
+setBillingPrisma(prisma);
 setRlsPrisma(prisma);
 
-// ─── Stripe: Webhook (mounted BEFORE global express.json() so raw body is preserved for signature verification) ───
-app.post('/api/stripe/webhook', express.raw({ type: 'application/json' }), async (req, res) => {
-  const sig = req.headers['stripe-signature'] as string;
+// Mounted before express.json() so raw request bodies are preserved for webhook HMAC verification
+app.post('/api/billing/webhook/:provider', express.raw({ type: 'application/json' }), async (req, res) => {
+  const provider = String(req.params.provider || '').toLowerCase();
+  if (!isBillingProviderId(provider)) {
+    return res.status(400).json({ error: 'UNSUPPORTED_BILLING_PROVIDER' });
+  }
   try {
-    await handleWebhookEvent(req.body, sig);
-    res.json({ received: true });
+    const result = await processWebhook(provider, req.body as Buffer, req.headers);
+    res.json(result);
+  } catch (err: unknown) {
+    console.error(`[BFF] Billing webhook error (${provider}):`, err);
+    res.status(400).json({ error: 'Webhook signature verification failed' });
+  }
+});
+
+app.post('/api/stripe/webhook', express.raw({ type: 'application/json' }), async (req, res) => {
+  try {
+    const result = await processWebhook('stripe', req.body as Buffer, req.headers);
+    res.json(result);
   } catch (err: unknown) {
     console.error('[BFF] Stripe webhook error:', err);
     res.status(400).json({ error: 'Webhook signature verification failed' });
@@ -2442,58 +2462,53 @@ app.post('/api/student/workspace/create', requireSession, requireStudent, async 
   }
 });
 
-// ─── Stripe: Checkout Session ───
+app.get('/api/billing/config', (_req, res) => {
+  res.json(getBillingPublicConfig());
+});
 
 app.post('/api/subscription/checkout', requireSession, async (req, res) => {
   try {
     const { user } = req as express.Request & { user: { id: string; email: string } };
-    const { planType } = req.body;
-    if (!['pro', 'counselor'].includes(planType)) {
+    const { planType } = req.body as { planType?: string };
+    const normalizedPlan = planType ? normalizePlanId(planType) : null;
+    if (!normalizedPlan) {
       return res.status(400).json({ error: 'INVALID_PLAN' });
     }
     const frontendUrl = process.env.FRONTEND_URL || 'http://localhost:38030';
-    const checkoutUrl = await createCheckoutSession(
+    const { checkoutUrl, provider } = await createCheckout(
       user.id,
       user.email,
-      planType as 'pro' | 'counselor',
+      normalizedPlan,
       `${frontendUrl}/subscription/success?session_id={CHECKOUT_SESSION_ID}`,
       `${frontendUrl}/subscription/cancel`,
     );
-    res.json({ checkoutUrl });
+    res.json({ checkoutUrl, provider });
   } catch (e: unknown) {
     console.error('[BFF] Error creating checkout session:', e);
     res.status(500).json({ error: 'Internal Server Error' });
   }
 });
 
-// ─── Stripe: Billing Portal ───
-
 app.post('/api/subscription/manage', requireSession, async (req, res) => {
   try {
     const { user } = req as express.Request & { user: { id: string } };
-    const sub = await prisma.stripeSubscription.findUnique({ where: { userId: user.id } });
-    if (!sub?.stripeCustomerId) {
-      return res.status(404).json({ error: 'NO_SUBSCRIPTION' });
-    }
-    const manageUrl = await createBillingPortalSession(sub.stripeCustomerId);
+    const frontendUrl = process.env.FRONTEND_URL || 'http://localhost:38030';
+    const manageUrl = await createPortal(user.id, `${frontendUrl}/subscription`);
     res.json({ manageUrl });
   } catch (e: unknown) {
+    if (e instanceof Error && e.message === 'NO_SUBSCRIPTION') {
+      return res.status(404).json({ error: 'NO_SUBSCRIPTION' });
+    }
     console.error('[BFF] Error creating billing portal session:', e);
     res.status(500).json({ error: 'Internal Server Error' });
   }
 });
 
-// ─── Stripe: Subscription Status ───
-
 app.get('/api/subscription/status', requireSession, async (req, res) => {
   try {
     const { user } = req as express.Request & { user: { id: string } };
-    const sub = await prisma.stripeSubscription.findUnique({ where: { userId: user.id } });
-    res.json({
-      status: sub?.status || 'none',
-      planType: sub?.planType || null,
-      currentPeriodEnd: sub?.currentPeriodEnd?.toISOString() || null,
-    });
+    const status = await getSubscriptionStatus(user.id);
+    res.json(status);
   } catch (e: unknown) {
     console.error('[BFF] Error fetching subscription status:', e);
     res.status(500).json({ error: 'Internal Server Error' });

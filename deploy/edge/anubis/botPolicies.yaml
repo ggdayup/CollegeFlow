@@ -28,10 +28,14 @@ bots:
   # -------------------------------------------------------------------------
   # 2. Defense-in-Depth Webhook & Health Exclusions
   # -------------------------------------------------------------------------
-  # Nginx bypasses Anubis for /api/stripe/webhook directly; this rule guarantees
-  # Stripe webhook delivery even if routed through Anubis in staging.
+  # Nginx bypasses Anubis for billing webhooks directly; these rules guarantee
+  # webhook delivery even if routed through Anubis in staging.
   - name: allow-stripe-webhook
     path_regex: ^/api/stripe/webhook$
+    action: ALLOW
+
+  - name: allow-billing-webhooks
+    path_regex: ^/api/billing/webhook/(stripe|dodo|paddle)$
     action: ALLOW
 
   # -------------------------------------------------------------------------

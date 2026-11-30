@@ -49,6 +49,7 @@ const SharedShortlistPage = lazy(() => import('./pages/SharedShortlistPage'));
 const UniversityDetailPage = lazy(() => import('./pages/UniversityDetailPage'));
 const ExploreSchoolsPage = lazy(() => import('./pages/ExploreSchoolsPage'));
 const SubscriptionPage = lazy(() => import('./pages/SubscriptionPage'));
+const LegalPage = lazy(() => import('./pages/LegalPage'));
 const SearchResultsPage = lazy(() => import('./pages/SearchResultsPage'));
 const StudentDashboardPage = lazy(() => import('./pages/StudentDashboardPage'));
 const LoggedInSearchView = lazy(() => import('./components/LoggedInSearchView'));
@@ -207,6 +208,26 @@ function ExploreShell({
           {children}
         </Suspense>
       </main>
+
+      <footer className="mt-12 border-t border-slate-200 bg-white/80 print:hidden">
+        <div className="mx-auto flex max-w-7xl flex-col sm:flex-row items-center justify-between gap-3 px-4 py-5 text-xs text-slate-500 sm:px-6 lg:px-8">
+          <span>© {new Date().getFullYear()} CollegeFlow</span>
+          <nav className="flex flex-wrap items-center gap-4 font-medium" aria-label="Legal">
+            <Link to="/subscription" className="hover:text-slate-900 transition-colors">
+              {t('方案与定价', 'Pricing')}
+            </Link>
+            <Link to="/terms" className="hover:text-slate-900 transition-colors">
+              {t('服务条款', 'Terms')}
+            </Link>
+            <Link to="/privacy" className="hover:text-slate-900 transition-colors">
+              {t('隐私政策', 'Privacy')}
+            </Link>
+            <Link to="/refund" className="hover:text-slate-900 transition-colors">
+              {t('退款政策', 'Refund Policy')}
+            </Link>
+          </nav>
+        </div>
+      </footer>
 
       <ShortlistDrawer
         open={shortlistOpen}
@@ -711,7 +732,21 @@ export default function App() {
         <Route path="/forgot-password" element={<ForgotPasswordPage />} />
         <Route path="/reset-password" element={<ResetPasswordPage />} />
         <Route path="/join" element={<JoinPage />} />
-        <Route path="/subscription" element={<SubscriptionPage />} />
+        <Route
+          path="/subscription"
+          element={wrapShell(<SubscriptionPage language={language} view="pricing" />)}
+        />
+        <Route
+          path="/subscription/success"
+          element={wrapShell(<SubscriptionPage language={language} view="success" />)}
+        />
+        <Route
+          path="/subscription/cancel"
+          element={wrapShell(<SubscriptionPage language={language} view="cancel" />)}
+        />
+        <Route path="/terms" element={wrapShell(<LegalPage doc="terms" language={language} />)} />
+        <Route path="/privacy" element={wrapShell(<LegalPage doc="privacy" language={language} />)} />
+        <Route path="/refund" element={wrapShell(<LegalPage doc="refund" language={language} />)} />
 
         <Route
           path="/admin/users"

@@ -1,8 +1,8 @@
 /**
- * @intent: Zero-barrier US undergraduate data workbench (/explore) backed by IPEDS with progressive soft tiering and chat handoff banner (PRD-011, PRD-309).
+ * @intent: Zero-barrier US undergraduate data workbench (/explore) backed by IPEDS with progressive soft tiering and conversational filter sync (PRD-011, PRD-309, PRD-312).
  * @hard-gate: All statistics come from /api/explore/* with verifiable provenance; no external links or login walls.
  */
-import { useEffect, useMemo, useState, type CSSProperties } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import '../styles/modern-rendering.css';
 import {
@@ -17,7 +17,6 @@ import {
   Info,
   Loader2,
   MapPin,
-  MessageSquare,
   Search,
   ShieldCheck,
   SlidersHorizontal,
@@ -25,6 +24,7 @@ import {
 } from 'lucide-react';
 import BackgroundBar, { fetchExploreFiltersOnce } from '../components/BackgroundBar';
 import DataSourceBadge from '../components/DataSourceBadge';
+import ExploreChatAssistant from '../components/ExploreChatAssistant';
 import ExploreFilterSidebar from '../components/ExploreFilterSidebar';
 import ExploreMultiSortBar from '../components/ExploreMultiSortBar';
 import FinancialAidBadges from '../components/FinancialAidBadges';
@@ -207,7 +207,8 @@ export default function ExploreSchoolsPage({ language }: ExploreSchoolsPageProps
   const pageParam = Math.max(1, Number(searchParams.get('page') ?? '1') || 1);
   const fromChatParam = searchParams.get('from') === 'chat';
 
-  const [chatBannerDismissed, setChatBannerDismissed] = useState(false);
+  const [highlightedFilterKeys, setHighlightedFilterKeys] = useState<Set<string>>(() => new Set());
+  const highlightTimerRef = useRef<number | null>(null);
   const [searchDraft, setSearchDraft] = useState(queryParam);
   const [princetonPanelOpen, setPrincetonPanelOpen] = useState(Boolean(princetonTopicParam));
   const [mobileFiltersOpen, setMobileFiltersOpen] = useState(false);
@@ -217,10 +218,33 @@ export default function ExploreSchoolsPage({ language }: ExploreSchoolsPageProps
   const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
-    if (fromChatParam) {
-      setChatBannerDismissed(false);
+    return () => {
+      if (highlightTimerRef.current != null) {
+        window.clearTimeout(highlightTimerRef.current);
+      }
+    };
+  }, []);
+
+  const handleChatCriteriaApplied = useCallback((changedKeys: string[]) => {
+    if (highlightTimerRef.current != null) {
+      window.clearTimeout(highlightTimerRef.current);
+      highlightTimerRef.current = null;
     }
-  }, [fromChatParam]);
+    if (changedKeys.length === 0) {
+      setHighlightedFilterKeys(new Set());
+      return;
+    }
+    setHighlightedFilterKeys(new Set(changedKeys));
+    highlightTimerRef.current = window.setTimeout(() => {
+      setHighlightedFilterKeys(new Set());
+      highlightTimerRef.current = null;
+    }, 2400);
+  }, []);
+
+  const visibleUniversityIds = useMemo(
+    () => (result?.items ?? []).slice(0, 6).map((item) => item.universityId),
+    [result]
+  );
 
   useEffect(() => {
     setSearchDraft(queryParam);
@@ -474,7 +498,7 @@ export default function ExploreSchoolsPage({ language }: ExploreSchoolsPageProps
     Boolean(stateParam) && !(filters?.states ?? []).some((st) => st.code === stateParam);
 
   const activeFilterChips = useMemo(() => {
-    const chips: Array<{ key: string; label: string; onRemove: () => void }> = [];
+    const chips: Array<{ key: string; paramKeys: string[]; label: string; onRemove: () => void }> = [];
     const removeSingle = (k: string) => () => updateFilter(k, null);
     const removeMulti = (k: string, val: string) => () =>
       setSearchParams(toggleMultiParam(searchParams, k, val));
@@ -482,6 +506,7 @@ export default function ExploreSchoolsPage({ language }: ExploreSchoolsPageProps
     if (queryParam) {
       chips.push({
         key: `q-${queryParam}`,
+        paramKeys: ['q'],
         label: `${t('搜索', 'Search')}: ${queryParam}`,
         onRemove: () => {
           setSearchDraft('');
@@ -493,6 +518,7 @@ export default function ExploreSchoolsPage({ language }: ExploreSchoolsPageProps
       const cipInfo = getCip2Label(cipParam);
       chips.push({
         key: `cip-${cipParam}`,
+        paramKeys: ['cip'],
         label: `${t('专业', 'Major')}: ${
           language === 'en' ? cipInfo.nameEn : localizeZhText(language, cipInfo.nameZh)
         }`,
@@ -502,6 +528,7 @@ export default function ExploreSchoolsPage({ language }: ExploreSchoolsPageProps
     for (const ctrl of parseMultiParam(controlParam)) {
       chips.push({
         key: `control-${ctrl}`,
+        paramKeys: ['control'],
         label: formatControlLabel(ctrl === 'PUBLIC' ? 'PUBLIC' : 'PRIVATE_NONPROFIT', language),
         onRemove: removeMulti('control', ctrl),
       });
@@ -511,6 +538,7 @@ export default function ExploreSchoolsPage({ language }: ExploreSchoolsPageProps
       if (meta) {
         chips.push({
           key: `usnCat-${cat}`,
+          paramKeys: ['usnCategory', 'usnCategories'],
           label: t(meta.labelZh, meta.labelEn),
           onRemove: removeMulti('usnCategory', cat),
         });
@@ -519,6 +547,7 @@ export default function ExploreSchoolsPage({ language }: ExploreSchoolsPageProps
     if (minCoaParam && maxCoaParam) {
       chips.push({
         key: `coa-${minCoaParam}-${maxCoaParam}`,
+        paramKeys: ['minCoa', 'maxCoa'],
         label: t(
           `费用 $${Number(minCoaParam).toLocaleString('en-US')} – $${Number(maxCoaParam).toLocaleString('en-US')} / 年`,
           `COA $${Number(minCoaParam).toLocaleString('en-US')} – $${Number(maxCoaParam).toLocaleString('en-US')} / yr`
@@ -534,12 +563,14 @@ export default function ExploreSchoolsPage({ language }: ExploreSchoolsPageProps
     } else if (minCoaParam) {
       chips.push({
         key: `minCoa-${minCoaParam}`,
+        paramKeys: ['minCoa'],
         label: `${t('费用', 'COA')} ≥ $${Number(minCoaParam).toLocaleString('en-US')}`,
         onRemove: removeSingle('minCoa'),
       });
     } else if (maxCoaParam) {
       chips.push({
         key: `maxCoa-${maxCoaParam}`,
+        paramKeys: ['maxCoa'],
         label: `${t('费用', 'COA')} ≤ $${Number(maxCoaParam).toLocaleString('en-US')}`,
         onRemove: removeSingle('maxCoa'),
       });
@@ -549,6 +580,7 @@ export default function ExploreSchoolsPage({ language }: ExploreSchoolsPageProps
       if (meta) {
         chips.push({
           key: `accept-${tier}`,
+          paramKeys: ['acceptTier', 'acceptTiers'],
           label: t(meta.labelZh, meta.labelEn),
           onRemove: removeMulti('acceptTier', tier),
         });
@@ -557,6 +589,7 @@ export default function ExploreSchoolsPage({ language }: ExploreSchoolsPageProps
     if (satMinParam || satMaxParam) {
       chips.push({
         key: `sat-${satMinParam}-${satMaxParam}`,
+        paramKeys: ['satMin', 'satMax'],
         label: `SAT ${satMinParam || '400'}–${satMaxParam || '1600'}`,
         onRemove: () => {
           const next = new URLSearchParams(searchParams);
@@ -570,6 +603,7 @@ export default function ExploreSchoolsPage({ language }: ExploreSchoolsPageProps
     if (actMinParam || actMaxParam) {
       chips.push({
         key: `act-${actMinParam}-${actMaxParam}`,
+        paramKeys: ['actMin', 'actMax'],
         label: `ACT ${actMinParam || '1'}–${actMaxParam || '36'}`,
         onRemove: () => {
           const next = new URLSearchParams(searchParams);
@@ -585,6 +619,7 @@ export default function ExploreSchoolsPage({ language }: ExploreSchoolsPageProps
       if (meta) {
         chips.push({
           key: `size-${sz}`,
+          paramKeys: ['size', 'sizes'],
           label: t(meta.labelZh, meta.labelEn),
           onRemove: removeMulti('size', sz),
         });
@@ -595,6 +630,7 @@ export default function ExploreSchoolsPage({ language }: ExploreSchoolsPageProps
       if (meta) {
         chips.push({
           key: `region-${reg}`,
+          paramKeys: ['region', 'regions'],
           label: t(meta.labelZh, meta.labelEn),
           onRemove: removeMulti('region', reg),
         });
@@ -603,6 +639,7 @@ export default function ExploreSchoolsPage({ language }: ExploreSchoolsPageProps
     for (const st of parseMultiParam(stateParam)) {
       chips.push({
         key: `state-${st}`,
+        paramKeys: ['state', 'states'],
         label: localizeZhText(language, formatStateLabel(st, language)),
         onRemove: removeMulti('state', st),
       });
@@ -610,6 +647,7 @@ export default function ExploreSchoolsPage({ language }: ExploreSchoolsPageProps
     if (rankMaxParam) {
       chips.push({
         key: `rankMax-${rankMaxParam}`,
+        paramKeys: ['rankMax'],
         label: t(`榜单 Top ${rankMaxParam}`, `Top ${rankMaxParam}`),
         onRemove: removeSingle('rankMax'),
       });
@@ -617,6 +655,7 @@ export default function ExploreSchoolsPage({ language }: ExploreSchoolsPageProps
     for (const grade of parseMultiParam(nicheGradeParam)) {
       chips.push({
         key: `niche-${grade}`,
+        paramKeys: ['nicheGrade', 'nicheGrades'],
         label: `Niche ${grade}`,
         onRemove: removeMulti('nicheGrade', grade),
       });
@@ -625,6 +664,7 @@ export default function ExploreSchoolsPage({ language }: ExploreSchoolsPageProps
       const pct = Math.round(Number(gradRateMinParam) * 100);
       chips.push({
         key: `grad-${gradRateMinParam}`,
+        paramKeys: ['gradRateMin'],
         label: t(`6 年毕业率 ≥ ${pct}%`, `6-Yr Grad ≥ ${pct}%`),
         onRemove: removeSingle('gradRateMin'),
       });
@@ -633,6 +673,7 @@ export default function ExploreSchoolsPage({ language }: ExploreSchoolsPageProps
       const pct = Math.round(Number(retentionMinParam) * 100);
       chips.push({
         key: `ret-${retentionMinParam}`,
+        paramKeys: ['retentionMin'],
         label: t(`大一留存率 ≥ ${pct}%`, `Retention ≥ ${pct}%`),
         onRemove: removeSingle('retentionMin'),
       });
@@ -640,6 +681,7 @@ export default function ExploreSchoolsPage({ language }: ExploreSchoolsPageProps
     if (onlyRankedParam) {
       chips.push({
         key: 'onlyRanked',
+        paramKeys: ['onlyRanked'],
         label: t('仅看有排名院校', 'Ranked Only'),
         onRemove: removeSingle('onlyRanked'),
       });
@@ -655,6 +697,7 @@ export default function ExploreSchoolsPage({ language }: ExploreSchoolsPageProps
             );
       chips.push({
         key: `pr-${tp}`,
+        paramKeys: ['princetonTopic', 'princetonTopics'],
         label: `${t('普林斯顿评论', 'PR')}: ${label}`,
         onRemove: removeMulti('princetonTopic', tp),
       });
@@ -663,6 +706,7 @@ export default function ExploreSchoolsPage({ language }: ExploreSchoolsPageProps
       const meta = SUBJECT_RANKING_SOURCE_META[majorRankingSourceParam];
       chips.push({
         key: `majorSrc-${majorRankingSourceParam}`,
+        paramKeys: ['majorRankingSource'],
         label:
           language === 'en'
             ? meta.shortLabelEn
@@ -675,6 +719,7 @@ export default function ExploreSchoolsPage({ language }: ExploreSchoolsPageProps
       if (meta) {
         chips.push({
           key: `aidPolicy-${pol}`,
+          paramKeys: ['aidPolicy', 'aidPolicies', 'aidPerspective'],
           label: t(meta.labelZh, meta.labelEn),
           onRemove: removeMulti('aidPolicy', pol),
         });
@@ -683,6 +728,7 @@ export default function ExploreSchoolsPage({ language }: ExploreSchoolsPageProps
     if (meritAidParam === '1') {
       chips.push({
         key: 'meritAid-1',
+        paramKeys: ['meritAid'],
         label: t('提供 Merit 奖学金', 'Offers Merit Scholarships'),
         onRemove: removeSingle('meritAid'),
       });
@@ -690,6 +736,7 @@ export default function ExploreSchoolsPage({ language }: ExploreSchoolsPageProps
     if (minNetPriceParam && maxNetPriceParam) {
       chips.push({
         key: `netPrice-${minNetPriceParam}-${maxNetPriceParam}`,
+        paramKeys: ['minNetPrice', 'maxNetPrice'],
         label: t(
           `净费用 $${Number(minNetPriceParam).toLocaleString('en-US')} – $${Number(maxNetPriceParam).toLocaleString('en-US')}`,
           `Net Price $${Number(minNetPriceParam).toLocaleString('en-US')} – $${Number(maxNetPriceParam).toLocaleString('en-US')}`
@@ -705,12 +752,14 @@ export default function ExploreSchoolsPage({ language }: ExploreSchoolsPageProps
     } else if (minNetPriceParam) {
       chips.push({
         key: `minNetPrice-${minNetPriceParam}`,
+        paramKeys: ['minNetPrice'],
         label: `${t('净费用', 'Net Price')} ≥ $${Number(minNetPriceParam).toLocaleString('en-US')}`,
         onRemove: removeSingle('minNetPrice'),
       });
     } else if (maxNetPriceParam) {
       chips.push({
         key: `maxNetPrice-${maxNetPriceParam}`,
+        paramKeys: ['maxNetPrice'],
         label: `${t('净费用', 'Net Price')} ≤ $${Number(maxNetPriceParam).toLocaleString('en-US')}`,
         onRemove: removeSingle('maxNetPrice'),
       });
@@ -722,6 +771,7 @@ export default function ExploreSchoolsPage({ language }: ExploreSchoolsPageProps
           : t('均助学金', 'Avg Grant');
       chips.push({
         key: `minAvgAid-${minAvgAidParam}`,
+        paramKeys: ['minAvgAid', 'aidPerspective'],
         label: `${aidLabel} ≥ $${Number(minAvgAidParam).toLocaleString('en-US')}`,
         onRemove: removeSingle('minAvgAid'),
       });
@@ -762,34 +812,6 @@ export default function ExploreSchoolsPage({ language }: ExploreSchoolsPageProps
 
   return (
     <div className="mx-auto max-w-7xl space-y-5 px-4 py-6 sm:px-6 lg:px-8">
-      {fromChatParam && !chatBannerDismissed && (
-        <div className="flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-blue-200/90 bg-blue-50/90 px-4 py-2.5 text-xs text-blue-900">
-          <div className="flex flex-wrap items-center gap-2">
-            <MessageSquare className="h-3.5 w-3.5 shrink-0 text-blue-600" />
-            <span className="font-medium">
-              {t(
-                '已自动带入刚才对话整理的选校条件',
-                'Filters from your discovery conversation have been applied'
-              )}
-            </span>
-            <Link
-              to="/"
-              className="inline-flex items-center font-bold text-blue-700 underline decoration-blue-300 underline-offset-2 transition-colors hover:text-blue-900"
-            >
-              {t('返回继续聊', 'Back to chat')}
-            </Link>
-          </div>
-          <button
-            type="button"
-            onClick={() => setChatBannerDismissed(true)}
-            aria-label={t('关闭提示', 'Dismiss notice')}
-            className="rounded-lg p-1 text-blue-600 transition-colors hover:bg-blue-100 hover:text-blue-900 cursor-pointer"
-          >
-            <X className="h-3.5 w-3.5" />
-          </button>
-        </div>
-      )}
-
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div className="flex flex-wrap items-center gap-2">
           <div className="inline-flex items-center gap-2 rounded-xl border border-blue-200 bg-blue-600 px-3.5 py-2 text-xs font-bold text-white shadow-xs">
@@ -839,6 +861,18 @@ export default function ExploreSchoolsPage({ language }: ExploreSchoolsPageProps
           />
         </div>
       </div>
+
+      <ExploreChatAssistant
+        language={language}
+        searchParams={searchParams}
+        setSearchParams={setSearchParams}
+        visibleUniversityIds={visibleUniversityIds}
+        matchTotal={result?.pagination.total ?? null}
+        loadingResults={loading}
+        activeFilterCount={activeFilterChips.length}
+        fromChat={fromChatParam}
+        onCriteriaApplied={handleChatCriteriaApplied}
+      />
 
       <BackgroundBar
         language={language}
@@ -931,7 +965,11 @@ export default function ExploreSchoolsPage({ language }: ExploreSchoolsPageProps
               aria-label={t('排序方式', 'Sort by')}
               value={sortParam}
               onChange={(e) => updateFilter('sort', e.target.value === 'default' ? null : e.target.value)}
-              className="w-full rounded-xl border border-slate-200 bg-slate-50/70 px-3 py-2 text-sm text-slate-800 focus:border-blue-500 focus:bg-white focus:outline-none"
+              className={`w-full rounded-xl border px-3 py-2 text-sm text-slate-800 transition-all focus:border-blue-500 focus:bg-white focus:outline-none ${
+                highlightedFilterKeys.has('sort')
+                  ? 'cf-chip-highlight border-blue-500 bg-blue-50/70 ring-2 ring-blue-400/70'
+                  : 'border-slate-200 bg-slate-50/70'
+              }`}
             >
               {majorRankingSourceParam && (
                 <option value="major_rank_asc">
@@ -1234,22 +1272,30 @@ export default function ExploreSchoolsPage({ language }: ExploreSchoolsPageProps
               <span className="mr-1 text-[11px] font-semibold text-slate-500">
                 {t('已选条件：', 'Active filters:')}
               </span>
-              {activeFilterChips.map((chip) => (
-                <span
-                  key={chip.key}
-                  className="inline-flex items-center gap-1 rounded-lg border border-blue-200 bg-blue-50 px-2.5 py-1 text-xs font-semibold text-blue-800"
-                >
-                  <span>{chip.label}</span>
-                  <button
-                    type="button"
-                    onClick={chip.onRemove}
-                    aria-label={`${t('移除', 'Remove')} ${chip.label}`}
-                    className="rounded p-0.5 text-blue-600 transition-colors hover:bg-blue-200/70 hover:text-blue-900 cursor-pointer"
+              {activeFilterChips.map((chip) => {
+                const isHighlighted = chip.paramKeys.some((k) => highlightedFilterKeys.has(k));
+                return (
+                  <span
+                    key={chip.key}
+                    data-highlighted={isHighlighted ? 'true' : undefined}
+                    className={`inline-flex items-center gap-1 rounded-lg border px-2.5 py-1 text-xs font-semibold transition-all ${
+                      isHighlighted
+                        ? 'cf-chip-highlight border-blue-500 bg-blue-100 text-blue-900 ring-2 ring-blue-400/70 shadow-xs'
+                        : 'border-blue-200 bg-blue-50 text-blue-800'
+                    }`}
                   >
-                    <X className="h-3 w-3" />
-                  </button>
-                </span>
-              ))}
+                    <span>{chip.label}</span>
+                    <button
+                      type="button"
+                      onClick={chip.onRemove}
+                      aria-label={`${t('移除', 'Remove')} ${chip.label}`}
+                      className="rounded p-0.5 text-blue-600 transition-colors hover:bg-blue-200/70 hover:text-blue-900 cursor-pointer"
+                    >
+                      <X className="h-3 w-3" />
+                    </button>
+                  </span>
+                );
+              })}
               <button
                 type="button"
                 onClick={resetFilters}

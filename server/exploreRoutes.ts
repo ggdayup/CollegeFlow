@@ -58,6 +58,7 @@ import {
   handleDiscoveryChat,
   sanitizeCriteria,
   type ExploreCatalogProvenanceContext,
+  type HydratedVisibleSchool,
 } from './exploreChat.ts';
 import {
   exploreCatalogRateLimiter,
@@ -1567,15 +1568,59 @@ export function createExploreRouter(
   async function previewCriteriaMatches(
     criteria: ExtractedExploreCriteria
   ): Promise<DiscoveryPreviewResponse> {
+    const sortByRules = parseSortByParam(criteria.sortBy);
+    const rawSort = typeof criteria.sort === 'string' ? criteria.sort.trim() : 'default';
+    const sortKey =
+      rawSort === 'major_rank_asc'
+        ? 'major_rank_asc'
+        : SORT_SQL[rawSort]
+          ? rawSort
+          : 'default';
+    const activeRankColumn = resolveActiveRankColumn(sortKey, sortByRules);
+    const princetonTopicList = criteria.princetonTopics ?? [];
+
     const where = await buildExploreWhereClause(
       {
         country: 'US',
         q: criteria.q ?? undefined,
         state: criteria.states && criteria.states.length > 0 ? criteria.states : undefined,
+        region: criteria.regions && criteria.regions.length > 0 ? criteria.regions : undefined,
         control: criteria.control ?? undefined,
+        usnCategory:
+          criteria.usnCategories && criteria.usnCategories.length > 0
+            ? criteria.usnCategories
+            : undefined,
         cip: criteria.cip ?? undefined,
+        minCoa: criteria.minCoa ?? undefined,
         maxCoa: criteria.maxCoa ?? undefined,
+        acceptTier:
+          criteria.acceptTiers && criteria.acceptTiers.length > 0
+            ? criteria.acceptTiers
+            : undefined,
+        satMin: criteria.satMin ?? undefined,
+        satMax: criteria.satMax ?? undefined,
+        actMin: criteria.actMin ?? undefined,
+        actMax: criteria.actMax ?? undefined,
+        size: criteria.sizes && criteria.sizes.length > 0 ? criteria.sizes : undefined,
+        nicheGrade:
+          criteria.nicheGrades && criteria.nicheGrades.length > 0
+            ? criteria.nicheGrades
+            : undefined,
+        gradRateMin: criteria.gradRateMin ?? undefined,
+        retentionMin: criteria.retentionMin ?? undefined,
+        rankMax: criteria.rankMax ?? undefined,
+        rankColumn: activeRankColumn,
         onlyRanked: criteria.onlyRanked ?? undefined,
+        princetonTopic: princetonTopicList.length > 0 ? princetonTopicList : undefined,
+        aidPerspective: criteria.aidPerspective ?? undefined,
+        aidPolicy:
+          criteria.aidPolicies && criteria.aidPolicies.length > 0
+            ? criteria.aidPolicies
+            : undefined,
+        meritAid: criteria.meritAid ?? undefined,
+        minNetPrice: criteria.minNetPrice ?? undefined,
+        maxNetPrice: criteria.maxNetPrice ?? undefined,
+        minAvgAid: criteria.minAvgAid ?? undefined,
       },
       getCip2UnitMap
     );
@@ -1584,7 +1629,64 @@ export function createExploreRouter(
       return { matchCount: 0, sampleSchools: [] };
     }
 
-    const sortKey = criteria.sort && SORT_SQL[criteria.sort] ? criteria.sort : 'default';
+    const cip2ForMajorJoin =
+      typeof criteria.cip === 'string' && /^\d{2}$/.test(criteria.cip.trim())
+        ? criteria.cip.trim()
+        : null;
+    const majorRankingSource =
+      criteria.majorRankingSource && VALID_MAJOR_RANKING_SOURCES.has(criteria.majorRankingSource)
+        ? criteria.majorRankingSource
+        : null;
+    const sortByRequestsMajor = sortByRules.some((r) => r.field === 'majorRank');
+    const shouldJoinMajor = Boolean(
+      majorRankingSource || ((sortKey === 'major_rank_asc' || sortByRequestsMajor) && cip2ForMajorJoin)
+    );
+
+    const sampleParams: unknown[] = [...where.params];
+    let majorJoinSql = '';
+    if (shouldJoinMajor) {
+      const mrConditions: string[] = [];
+      if (majorRankingSource) {
+        const srcIdx = sampleParams.push(majorRankingSource);
+        mrConditions.push(`mr_sub."source" = $${srcIdx}`);
+      }
+      if (cip2ForMajorJoin) {
+        const cipIdx = sampleParams.push(cip2ForMajorJoin);
+        mrConditions.push(`mr_sub."cip2" = $${cipIdx}`);
+      }
+      const catIdx = sampleParams.push('OVERALL');
+      mrConditions.push(`mr_sub."category" = $${catIdx}`);
+
+      majorJoinSql = `
+        LEFT JOIN (
+          SELECT DISTINCT ON (mr_sub."universityId")
+            mr_sub."universityId",
+            mr_sub."rankInteger"
+          FROM "MajorRanking" mr_sub
+          WHERE ${mrConditions.join(' AND ')}
+          ORDER BY mr_sub."universityId", mr_sub."year" DESC, mr_sub."rankInteger" ASC
+        ) mr ON mr."universityId" = p."universityId"
+      `;
+    }
+
+    let orderBySql: string;
+    const multiSortSql =
+      sortByRules.length > 0 ? buildMultiSortOrderBySql(sortByRules, shouldJoinMajor) : null;
+    if (multiSortSql) {
+      orderBySql = multiSortSql;
+    } else if (sortKey === 'major_rank_asc' && shouldJoinMajor) {
+      orderBySql = 'mr."rankInteger" ASC NULLS LAST, p."rankingUsNews" ASC NULLS LAST, p."nameEn" ASC';
+    } else if (princetonTopicList.length > 0 && sortKey === 'default') {
+      const topicOrderIdx = sampleParams.push(princetonTopicList);
+      orderBySql = `(
+        SELECT MIN((elem->>'rank')::int)
+        FROM jsonb_array_elements(COALESCE(p."princetonReviewBadges", '[]'::jsonb)) elem
+        WHERE elem->>'listKey' = ANY($${topicOrderIdx}::text[])
+      ) ASC NULLS LAST, p."rankingUsNews" ASC NULLS LAST, p."nameEn" ASC`;
+    } else {
+      orderBySql = SORT_SQL[sortKey] ?? SORT_SQL.default;
+    }
+
     const [countRes, sampleRes] = await Promise.all([
       pool.query<{ total: string }>(
         `SELECT COUNT(*)::text AS total FROM "UniversityUndergradProfile" p WHERE ${where.whereSql}`,
@@ -1594,10 +1696,11 @@ export function createExploreRouter(
         `SELECT p."universityId", p."nameEn", p."nameZh", p."state", p."controlType",
                 p."rankingUsNews", p."acceptanceRate", p."estimatedOutOfStateCoa"
          FROM "UniversityUndergradProfile" p
+         ${majorJoinSql}
          WHERE ${where.whereSql}
-         ORDER BY ${SORT_SQL[sortKey]}
+         ORDER BY ${orderBySql}
          LIMIT 3`,
-        where.params
+        sampleParams
       ),
     ]);
 
@@ -1611,6 +1714,49 @@ export function createExploreRouter(
             : null,
       })),
     };
+  }
+
+  async function hydrateVisibleSchools(ids: string[]): Promise<HydratedVisibleSchool[]> {
+    if (ids.length === 0) return [];
+    const safeIds = Array.from(
+      new Set(
+        ids
+          .filter((id): id is string => typeof id === 'string')
+          .map((id) => id.trim().slice(0, 80))
+          .filter((id) => id.length > 0)
+      )
+    ).slice(0, 6);
+    if (safeIds.length === 0) return [];
+
+    const res = await pool.query<HydratedVisibleSchool>(
+      `SELECT
+        p."universityId", p."nameEn", p."nameZh", p."city", p."state", p."controlType",
+        p."rankingUsNews", p."rankingUsNewsCategory", p."rankingQs", p."rankingThe",
+        p."rankingWsj", p."rankingNiche", p."nicheGrade",
+        p."acceptanceRate", p."satTotal25", p."satTotal75", p."actComposite25", p."actComposite75",
+        p."tuitionOutOfState", p."estimatedOutOfStateCoa",
+        p."avgNetPrice", p."avgInstitutionalGrant", p."avgNeedBasedGrant", p."pctNeedMet",
+        p."offersMeritAid", p."avgMeritAward",
+        p."intlNeedAidAvailable", p."intlMeritAidAvailable", p."intlAidNotAvailable", p."intlAvgAward",
+        p."domesticNeedBlind", p."intlNeedBlind", p."meetsFullNeed", p."noLoanPolicy",
+        p."gradRate6yr", p."retentionRate", p."undergradEnrollment", p."bachelorMajorCount"
+       FROM "UniversityUndergradProfile" p
+       WHERE p."universityId" = ANY($1::text[])
+         AND p."countryCode" = 'US'`,
+      [safeIds]
+    );
+
+    const byId = new Map(res.rows.map((r) => [r.universityId, r]));
+    const ordered: HydratedVisibleSchool[] = [];
+    for (const id of safeIds) {
+      const row = byId.get(id);
+      if (!row) continue;
+      ordered.push({
+        ...row,
+        controlType: row.controlType === 'PUBLIC' ? 'PUBLIC' : 'PRIVATE_NONPROFIT',
+      });
+    }
+    return ordered;
   }
 
   async function computeLiveFacets(
@@ -2778,6 +2924,17 @@ export function createExploreRouter(
         body.language === 'zh' || body.language === 'zht' || body.language === 'en'
           ? body.language
           : undefined;
+      const surface = body.surface === 'explore' ? 'explore' : 'home';
+      const visibleUniversityIds = Array.isArray(body.visibleUniversityIds)
+        ? Array.from(
+            new Set(
+              body.visibleUniversityIds
+                .filter((id): id is string => typeof id === 'string')
+                .map((id) => id.trim().slice(0, 80))
+                .filter((id) => id.length > 0)
+            )
+          ).slice(0, 6)
+        : [];
       const currentCriteria = sanitizeCriteria(body.currentCriteria);
       const rawPrevMatchCount = parseOptionalNumber(body.previousMatchCount);
       const previousMatchCount =
@@ -2785,12 +2942,25 @@ export function createExploreRouter(
           ? Math.round(rawPrevMatchCount)
           : null;
 
-      const catalogContext = await getCatalogProvenanceContext();
+      const [catalogContext, visibleSchools] = await Promise.all([
+        getCatalogProvenanceContext(),
+        visibleUniversityIds.length > 0
+          ? hydrateVisibleSchools(visibleUniversityIds)
+          : Promise.resolve([]),
+      ]);
       const response = await llmConcurrencyLimit(() =>
         handleDiscoveryChat(
-          { messages, currentCriteria, previousMatchCount, language },
+          {
+            messages,
+            currentCriteria,
+            previousMatchCount,
+            language,
+            surface,
+            ...(visibleUniversityIds.length > 0 ? { visibleUniversityIds } : {}),
+          },
           previewCriteriaMatches,
-          catalogContext
+          catalogContext,
+          visibleSchools
         )
       );
       res.json(response);

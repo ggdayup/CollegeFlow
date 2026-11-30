@@ -54,6 +54,15 @@ import {
   localizeZhText,
   type ExploreLanguage,
 } from '../utils/exploreDisplay';
+import {
+  ACCEPT_TIER_OPTIONS,
+  ALL_AID_POLICY_OPTIONS,
+  CAMPUS_SIZE_OPTIONS,
+  formatStateLabel,
+  US_CENSUS_REGIONS,
+  USN_CATEGORY_OPTIONS,
+} from '../utils/exploreFacets';
+import { SUBJECT_RANKING_SOURCE_META } from '../utils/rankingEngine';
 import { updateBackground } from '../utils/shortlistStore';
 
 interface HomeDiscoveryPageProps {
@@ -105,12 +114,34 @@ function formatSortChipLabel(sort: ExploreSortKey, language: ExploreLanguage): s
   switch (sort) {
     case 'usnews_asc':
       return localize(language, '按 U.S. News 排名', 'Sort: U.S. News Rank');
+    case 'qs_asc':
+      return localize(language, '按 QS 世界排名', 'Sort: QS World Rank');
+    case 'the_asc':
+      return localize(language, '按 THE 世界排名', 'Sort: THE World Rank');
+    case 'wsj_asc':
+      return localize(language, '按 WSJ 排名', 'Sort: WSJ Rank');
+    case 'niche_asc':
+      return localize(language, '按 Niche 排名', 'Sort: Niche Rank');
+    case 'niche_grade_asc':
+      return localize(language, '按 Niche 评级', 'Sort: Niche Grade');
+    case 'major_rank_asc':
+      return localize(language, '按专业排名', 'Sort: Subject Rank');
     case 'accept_asc':
       return localize(language, '按录取率由低到高', 'Sort: Acceptance Low–High');
     case 'accept_desc':
       return localize(language, '按录取率由高到低', 'Sort: Acceptance High–Low');
     case 'coa_asc':
       return localize(language, '按费用由低到高', 'Sort: Est. COA Low–High');
+    case 'net_price_asc':
+      return localize(language, '按平均净费用由低到高', 'Sort: Avg Net Price Low–High');
+    case 'avg_intl_award_desc':
+      return localize(language, '按国际生平均资助由高到低', 'Sort: Avg Intl Award High–Low');
+    case 'avg_grant_desc':
+      return localize(language, '按平均助学金由高到低', 'Sort: Avg Grant High–Low');
+    case 'avg_merit_award_desc':
+      return localize(language, '按 Merit 奖学金由高到低', 'Sort: Avg Merit Aid High–Low');
+    case 'pct_need_met_desc':
+      return localize(language, '按需求满足比例由高到低', 'Sort: % Need Met High–Low');
     case 'grad_desc':
       return localize(language, '按 6 年毕业率由高到低', 'Sort: 6-Yr Grad Rate');
     case 'enrollment_desc':
@@ -143,10 +174,27 @@ function buildCriteriaChips(
     });
   }
 
+  if (Array.isArray(criteria.regions) && criteria.regions.length > 0) {
+    const labels = criteria.regions
+      .map((code) => {
+        const meta = US_CENSUS_REGIONS.find((r) => r.code === code);
+        return meta ? localize(language, meta.labelZh, meta.labelEn) : code;
+      })
+      .join(' / ');
+    chips.push({
+      key: 'regions',
+      label: `${localize(language, '区域', 'Region')}: ${labels}`,
+      kind: 'filter',
+    });
+  }
+
   if (Array.isArray(criteria.states) && criteria.states.length > 0) {
+    const labels = criteria.states
+      .map((st) => localizeZhText(language, formatStateLabel(st, language)))
+      .join(', ');
     chips.push({
       key: 'states',
-      label: `${localize(language, '地区', 'States')}: ${criteria.states.join(', ')}`,
+      label: `${localize(language, '地区', 'States')}: ${labels}`,
       kind: 'filter',
     });
   }
@@ -155,6 +203,29 @@ function buildCriteriaChips(
     chips.push({
       key: 'control',
       label: formatControlLabel(criteria.control, language),
+      kind: 'filter',
+    });
+  }
+
+  if (Array.isArray(criteria.usnCategories) && criteria.usnCategories.length > 0) {
+    const labels = criteria.usnCategories
+      .map((cat) => {
+        const meta = USN_CATEGORY_OPTIONS.find((o) => o.value === cat);
+        return meta ? localize(language, meta.labelZh, meta.labelEn) : cat;
+      })
+      .join(' / ');
+    chips.push({
+      key: 'usnCategories',
+      label: labels,
+      kind: 'filter',
+    });
+  }
+
+  if (typeof criteria.minCoa === 'number' && Number.isFinite(criteria.minCoa) && criteria.minCoa > 0) {
+    const formatted = formatUsd(criteria.minCoa) ?? `$${criteria.minCoa}`;
+    chips.push({
+      key: 'minCoa',
+      label: `${localize(language, '费用', 'COA')} ≥ ${formatted}${localize(language, '/年', '/yr')}`,
       kind: 'filter',
     });
   }
@@ -168,10 +239,181 @@ function buildCriteriaChips(
     });
   }
 
+  if (Array.isArray(criteria.acceptTiers) && criteria.acceptTiers.length > 0) {
+    const labels = criteria.acceptTiers
+      .map((tier) => {
+        const meta = ACCEPT_TIER_OPTIONS.find((o) => o.value === tier);
+        return meta ? localize(language, meta.labelZh, meta.labelEn) : tier;
+      })
+      .join(' / ');
+    chips.push({
+      key: 'acceptTiers',
+      label: labels,
+      kind: 'filter',
+    });
+  }
+
+  if (criteria.satMin != null) {
+    chips.push({
+      key: 'satMin',
+      label: `SAT ≥ ${criteria.satMin}`,
+      kind: 'filter',
+    });
+  }
+
+  if (criteria.satMax != null) {
+    chips.push({
+      key: 'satMax',
+      label: `SAT ≤ ${criteria.satMax}`,
+      kind: 'filter',
+    });
+  }
+
+  if (criteria.actMin != null) {
+    chips.push({
+      key: 'actMin',
+      label: `ACT ≥ ${criteria.actMin}`,
+      kind: 'filter',
+    });
+  }
+
+  if (criteria.actMax != null) {
+    chips.push({
+      key: 'actMax',
+      label: `ACT ≤ ${criteria.actMax}`,
+      kind: 'filter',
+    });
+  }
+
+  if (Array.isArray(criteria.sizes) && criteria.sizes.length > 0) {
+    const labels = criteria.sizes
+      .map((sz) => {
+        const meta = CAMPUS_SIZE_OPTIONS.find((o) => o.value === sz);
+        return meta ? localize(language, meta.labelZh, meta.labelEn) : sz;
+      })
+      .join(' / ');
+    chips.push({
+      key: 'sizes',
+      label: labels,
+      kind: 'filter',
+    });
+  }
+
+  if (Array.isArray(criteria.nicheGrades) && criteria.nicheGrades.length > 0) {
+    chips.push({
+      key: 'nicheGrades',
+      label: `Niche ${criteria.nicheGrades.join(' / ')}`,
+      kind: 'filter',
+    });
+  }
+
+  if (typeof criteria.gradRateMin === 'number' && Number.isFinite(criteria.gradRateMin) && criteria.gradRateMin > 0) {
+    const pct = Math.round((criteria.gradRateMin <= 1 ? criteria.gradRateMin * 100 : criteria.gradRateMin));
+    chips.push({
+      key: 'gradRateMin',
+      label: localize(language, `6 年毕业率 ≥ ${pct}%`, `6-Yr Grad ≥ ${pct}%`),
+      kind: 'filter',
+    });
+  }
+
+  if (typeof criteria.retentionMin === 'number' && Number.isFinite(criteria.retentionMin) && criteria.retentionMin > 0) {
+    const pct = Math.round((criteria.retentionMin <= 1 ? criteria.retentionMin * 100 : criteria.retentionMin));
+    chips.push({
+      key: 'retentionMin',
+      label: localize(language, `大一留存率 ≥ ${pct}%`, `Retention ≥ ${pct}%`),
+      kind: 'filter',
+    });
+  }
+
+  if (typeof criteria.rankMax === 'number' && Number.isFinite(criteria.rankMax) && criteria.rankMax > 0) {
+    chips.push({
+      key: 'rankMax',
+      label: localize(language, `榜单 Top ${criteria.rankMax}`, `Top ${criteria.rankMax}`),
+      kind: 'filter',
+    });
+  }
+
   if (criteria.onlyRanked === true) {
     chips.push({
       key: 'onlyRanked',
-      label: localize(language, '仅看 Top 50', 'Top 50 Only'),
+      label: localize(language, '仅看有排名院校', 'Ranked Only'),
+      kind: 'filter',
+    });
+  }
+
+  if (Array.isArray(criteria.aidPolicies) && criteria.aidPolicies.length > 0) {
+    const labels = criteria.aidPolicies
+      .map((pol) => {
+        const meta = ALL_AID_POLICY_OPTIONS.find((o) => o.value === pol);
+        return meta ? localize(language, meta.labelZh, meta.labelEn) : pol;
+      })
+      .join(' / ');
+    chips.push({
+      key: 'aidPolicies',
+      label: labels,
+      kind: 'filter',
+    });
+  }
+
+  if (criteria.meritAid === true) {
+    chips.push({
+      key: 'meritAid',
+      label: localize(language, '提供 Merit 奖学金', 'Offers Merit Aid'),
+      kind: 'filter',
+    });
+  }
+
+  if (typeof criteria.minNetPrice === 'number' && Number.isFinite(criteria.minNetPrice) && criteria.minNetPrice > 0) {
+    const formatted = formatUsd(criteria.minNetPrice) ?? `$${criteria.minNetPrice}`;
+    chips.push({
+      key: 'minNetPrice',
+      label: `${localize(language, '净费用', 'Net Price')} ≥ ${formatted}`,
+      kind: 'filter',
+    });
+  }
+
+  if (typeof criteria.maxNetPrice === 'number' && Number.isFinite(criteria.maxNetPrice) && criteria.maxNetPrice > 0) {
+    const formatted = formatUsd(criteria.maxNetPrice) ?? `$${criteria.maxNetPrice}`;
+    chips.push({
+      key: 'maxNetPrice',
+      label: `${localize(language, '净费用', 'Net Price')} ≤ ${formatted}`,
+      kind: 'filter',
+    });
+  }
+
+  if (typeof criteria.minAvgAid === 'number' && Number.isFinite(criteria.minAvgAid) && criteria.minAvgAid > 0) {
+    const formatted = formatUsd(criteria.minAvgAid) ?? `$${criteria.minAvgAid}`;
+    const aidLabel =
+      criteria.aidPerspective === 'domestic'
+        ? localize(language, '平均助学金', 'Avg Grant')
+        : localize(language, '平均资助', 'Avg Aid');
+    chips.push({
+      key: 'minAvgAid',
+      label: `${aidLabel} ≥ ${formatted}`,
+      kind: 'filter',
+    });
+  }
+
+  if (criteria.majorRankingSource) {
+    const meta = SUBJECT_RANKING_SOURCE_META[criteria.majorRankingSource];
+    if (meta) {
+      chips.push({
+        key: 'majorRankingSource',
+        label:
+          language === 'en' ? meta.shortLabelEn : localizeZhText(language, meta.shortLabelZh),
+        kind: 'filter',
+      });
+    }
+  }
+
+  if (Array.isArray(criteria.princetonTopics) && criteria.princetonTopics.length > 0) {
+    chips.push({
+      key: 'princetonTopics',
+      label: localize(
+        language,
+        `普林斯顿评论特色榜 (${criteria.princetonTopics.length})`,
+        `Princeton Review (${criteria.princetonTopics.length})`
+      ),
       kind: 'filter',
     });
   }
@@ -188,6 +430,14 @@ function buildCriteriaChips(
     chips.push({
       key: 'sort',
       label: formatSortChipLabel(criteria.sort, language),
+      kind: 'filter',
+    });
+  }
+
+  if (criteria.sortBy?.trim()) {
+    chips.push({
+      key: 'sortBy',
+      label: localize(language, '多级自定义排序', 'Multi-level Sort'),
       kind: 'filter',
     });
   }

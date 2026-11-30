@@ -1,5 +1,5 @@
 /**
- * @intent: Shared domain contracts for US undergrad exploration, soft tiering, shortlist, and conversational discovery (PRD-011, PRD-309).
+ * @intent: Shared domain contracts for US undergrad exploration, soft tiering, shortlist, and conversational discovery (PRD-011, PRD-309, PRD-312).
  * @hard-gate: Every statistical field maps strictly to verifiable IPEDS/CDS provenance; chat criteria stay 1:1 with `/api/explore/universities` filters; keep types aligned across `server/exploreRoutes.ts`, `server/exploreChat.ts`, and `src/pages/*` without fabricating metrics.
  */
 export type ControlType = 'PUBLIC' | 'PRIVATE_NONPROFIT';
@@ -505,14 +505,38 @@ export interface ExploreMultiSortRule {
 
 export type DiscoveryChatMode = 'llm' | 'guided';
 
+export type DiscoveryChatSurface = 'home' | 'explore';
+
 export interface ExtractedExploreCriteria {
   q?: string | null;
   cip?: string | null;
   states?: string[];
+  regions?: UsCensusRegion[];
   control?: ControlType | null;
+  usnCategories?: UsNewsCategory[];
+  minCoa?: number | null;
   maxCoa?: number | null;
+  acceptTiers?: AcceptanceTierBucket[];
+  satMin?: number | null;
+  satMax?: number | null;
+  actMin?: number | null;
+  actMax?: number | null;
+  sizes?: CampusSizeBucket[];
+  nicheGrades?: NicheGradeTier[];
+  gradRateMin?: number | null;
+  retentionMin?: number | null;
+  rankMax?: number | null;
   onlyRanked?: boolean | null;
+  majorRankingSource?: SubjectRankingSource | null;
+  princetonTopics?: string[];
+  aidPerspective?: AidPerspective | null;
+  aidPolicies?: AidPolicyFilter[];
+  meritAid?: boolean | null;
+  minNetPrice?: number | null;
+  maxNetPrice?: number | null;
+  minAvgAid?: number | null;
   sort?: ExploreSortKey | null;
+  sortBy?: string | null;
   background?: {
     sat?: number | null;
     act?: number | null;
@@ -527,6 +551,7 @@ export interface DiscoveryCriteriaDelta {
   added: string[];
   updated: string[];
   removed: string[];
+  changedKeys?: string[];
   previousMatchCount: number | null;
   currentMatchCount: number;
 }
@@ -558,6 +583,8 @@ export interface DiscoveryChatRequest {
   currentCriteria?: ExtractedExploreCriteria;
   previousMatchCount?: number | null;
   language?: 'zh' | 'zht' | 'en';
+  surface?: DiscoveryChatSurface;
+  visibleUniversityIds?: string[];
 }
 
 export interface DiscoveryChatResponse {

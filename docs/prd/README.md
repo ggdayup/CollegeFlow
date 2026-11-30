@@ -14,6 +14,7 @@ Start here for current product decisions:
 - **[PRD-309: Conversational Discovery Entry (`/`)](30-user-experience/PRD-309-conversational-discovery-entry.md)**
 - **[PRD-310: Booking-Style Faceted School Filtering (`/explore`)](30-user-experience/PRD-310-faceted-school-filtering.md)**
 - **[PRD-311: Financial Aid & Scholarship Filtering, Sorting & Comparison](30-user-experience/PRD-311-financial-aid-and-scholarship-filtering.md)**
+- **[PRD-312: `/explore` Conversational Filter Sync & Plain-Language Q&A](30-user-experience/PRD-312-explore-conversational-filter-sync.md)**
 - **[PRD-403: Family Shortlist Share View (`/share/:token`)](40-collaboration/PRD-403-family-shortlist-share.md)**
 - **[PRD-206: School / Program Comparison](20-intelligence-products/PRD-206-school-program-comparison.md)** & **[PRD-303: Program Comparison](30-user-experience/PRD-303-program-comparison.md)**
 - **[PRD Glossary](PRD-GLOSSARY.md)**

@@ -141,8 +141,28 @@ export function scrubSecretFromMessage(message: string, secret?: string): string
   return cleaned;
 }
 
+export interface DecisionRuntimeConfig {
+  configured: boolean;
+  enabledFlag: boolean;
+  apiKeyPresent: boolean;
+  model: string;
+  timeoutMs: number;
+}
+
 export function isDecisionApiConfigured(): boolean {
   return isEnabledFlag() && readApiKey().length > 0;
+}
+
+export function getDecisionRuntimeConfig(): DecisionRuntimeConfig {
+  const enabledFlag = isEnabledFlag();
+  const apiKeyPresent = readApiKey().length > 0;
+  return {
+    configured: enabledFlag && apiKeyPresent,
+    enabledFlag,
+    apiKeyPresent,
+    model: resolveModel(),
+    timeoutMs: resolveDefaultTimeoutMs(),
+  };
 }
 
 function isRetryableStatus(status: number): boolean {

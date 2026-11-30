@@ -38,9 +38,17 @@ import {
   helmetMiddleware,
 } from './security';
 import { setRlsPrisma } from './prismaRls';
+import { getDecisionRuntimeConfig, isDecisionApiConfigured } from './decisionClient';
 
 dotenv.config({ path: '.env.local' });
 dotenv.config();
+
+const SERVER_STARTED_AT = new Date().toISOString();
+
+function isExploreFastFilterBypassEnabled(): boolean {
+  const raw = (process.env.EXPLORE_FAST_FILTER_BYPASS ?? 'true').trim().toLowerCase();
+  return raw !== 'false' && raw !== '0' && raw !== 'off';
+}
 
 const IS_PROD = process.env.NODE_ENV === 'production';
 const BETTER_AUTH_SECRET = process.env.BETTER_AUTH_SECRET?.trim();
@@ -107,6 +115,17 @@ app.use('/api', checkIpBlockMiddleware);
 
 // Self-hosted invisible ALTCHA Proof-of-Work challenge endpoint
 app.get('/api/security/altcha-challenge', altchaChallengeRateLimiter, altchaChallengeHandler);
+
+app.get('/api/health', (_req, res) => {
+  const decisionConfig = getDecisionRuntimeConfig();
+  res.json({
+    status: 'ok',
+    startedAt: SERVER_STARTED_AT,
+    decisionApiConfigured: isDecisionApiConfigured(),
+    decisionTimeoutMs: decisionConfig.timeoutMs,
+    exploreFastFilterBypass: isExploreFastFilterBypassEnabled(),
+  });
+});
 
 // Global API rate limiter
 app.use('/api', globalApiRateLimiter);
@@ -2608,7 +2627,18 @@ app.get('*', (req, res, next) => {
 
 // Run server
 app.listen(PORT, () => {
+  const decisionConfig = getDecisionRuntimeConfig();
+  const fastSync = isExploreFastFilterBypassEnabled();
+  const decisionReasons: string[] = [];
+  if (!decisionConfig.enabledFlag) decisionReasons.push('DECISION_API_ENABLED=false');
+  if (!decisionConfig.apiKeyPresent) decisionReasons.push('GEMINI_API_KEY not set');
+
   console.log(`BFF Standalone Express Server running at http://localhost:${PORT}`);
   console.log(`Production Mode: ${process.env.NODE_ENV === 'production' ? 'ON' : 'OFF'}`);
   console.log(`Static Assets Serving Path: ${distPath}`);
+  console.log(
+    decisionConfig.configured
+      ? `Decision 1: enabled (timeout=${decisionConfig.timeoutMs}ms, fastSync=${fastSync})`
+      : `Decision 1: disabled (${decisionReasons.join(', ')})`
+  );
 });

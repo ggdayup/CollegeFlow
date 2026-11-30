@@ -1,5 +1,10 @@
+/**
+ * @intent Idempotently ingest verified multi-source institution and subject ranking manifests into PostgreSQL.
+ * @hard-gate Skip non-manifest metadata files (aliases, CIP map, ZH name cache) and never guess unmatched institutions.
+ */
 import fs from 'node:fs/promises';
 import path from 'node:path';
+import { fileURLToPath } from 'node:url';
 import type { Prisma } from '@prisma/client';
 import { createRankingsDb } from './db.ts';
 import { validateRankingManifest, type RankingManifest } from './schema.ts';
@@ -7,6 +12,12 @@ import { validateRankingManifest, type RankingManifest } from './schema.ts';
 const DATA_DIR = path.resolve(process.cwd(), 'data/rankings');
 const ALIAS_FILE = path.join(DATA_DIR, 'institution-aliases.json');
 const UNMATCHED_OUT = path.resolve(process.cwd(), 'scratch/unmatched-rankings.json');
+
+export const NON_MANIFEST_FILES: ReadonlySet<string> = new Set([
+  'institution-aliases.json',
+  'subject-cip-map.json',
+  'university-zh-names.json',
+]);
 
 interface UnmatchedRecord {
   file: string;
@@ -19,7 +30,7 @@ interface UnmatchedRecord {
   verificationId: string;
 }
 
-async function collectManifestFiles(dir: string): Promise<string[]> {
+export async function collectManifestFiles(dir: string): Promise<string[]> {
   const results: string[] = [];
   const entries = await fs.readdir(dir, { withFileTypes: true });
   for (const entry of entries) {
@@ -30,8 +41,7 @@ async function collectManifestFiles(dir: string): Promise<string[]> {
     } else if (
       entry.isFile() &&
       entry.name.endsWith('.json') &&
-      entry.name !== 'institution-aliases.json' &&
-      entry.name !== 'subject-cip-map.json'
+      !NON_MANIFEST_FILES.has(entry.name)
     ) {
       results.push(fullPath);
     }
@@ -343,7 +353,15 @@ async function main() {
   }
 }
 
-main().catch((err) => {
-  console.error('[Ingest] Fatal error:', err);
-  process.exit(1);
-});
+const isDirectExecution =
+  typeof process !== 'undefined' &&
+  Array.isArray(process.argv) &&
+  process.argv[1] !== undefined &&
+  path.resolve(process.argv[1]) === path.resolve(fileURLToPath(import.meta.url));
+
+if (isDirectExecution) {
+  main().catch((err) => {
+    console.error('[Ingest] Fatal error:', err);
+    process.exit(1);
+  });
+}

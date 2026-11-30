@@ -117,7 +117,7 @@ const CDS_CODE_TO_UNIT_ID: Record<string, string> = {
   texas_am: '228723',
   william_and_mary: '231624',
   northeastern: '167358',
-  umn: '456490', // University of Minnesota-Rochester (explicitly named in CDS)
+  umn: '456959', // University of Minnesota-Rochester (explicitly named in CDS)
   villanova: '216597',
   umass: '166629',
   ncsu: '199193',

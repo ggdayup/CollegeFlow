@@ -30,6 +30,7 @@ npm-debug.log*
 
 # Local large data artifacts & raw database dumps
 data/ipeds/
+data/rankings/raw/
 *.accdb
 *.mdb
 *.csv

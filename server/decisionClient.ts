@@ -9,7 +9,7 @@
 export const DECISIONS_API_ENDPOINT =
   'https://generativelanguage.googleapis.com/v1beta/decisions';
 export const DEFAULT_DECISION_MODEL = 'gemini-decision-1';
-export const DEFAULT_DECISION_TIMEOUT_MS = 2_500;
+export const DEFAULT_DECISION_TIMEOUT_MS = 4_000;
 
 export interface NoulQuestion {
   type: 'noul';

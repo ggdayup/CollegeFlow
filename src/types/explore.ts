@@ -1,6 +1,6 @@
 /**
- * @intent: Shared domain contracts for US undergrad exploration, soft tiering, shortlist, and conversational discovery (PRD-011, PRD-309, PRD-312).
- * @hard-gate: Every statistical field maps strictly to verifiable IPEDS/CDS provenance; chat criteria stay 1:1 with `/api/explore/universities` filters; keep types aligned across `server/exploreRoutes.ts`, `server/exploreChat.ts`, and `src/pages/*` without fabricating metrics.
+ * @intent: Shared domain contracts for US undergrad exploration, soft tiering, shortlist, conversational discovery, and adaptive guided discovery tree (PRD-011, PRD-309, PRD-312, PRD-313).
+ * @hard-gate: Every statistical field maps strictly to verifiable IPEDS/CDS provenance; chat criteria stay 1:1 with `/api/explore/universities` filters; keep types aligned across `server/exploreRoutes.ts`, `server/exploreChat.ts`, `server/exploreGuidedTree.ts`, and `src/pages/*` without fabricating metrics.
  */
 export type ControlType = 'PUBLIC' | 'PRIVATE_NONPROFIT';
 
@@ -507,6 +507,66 @@ export type DiscoveryChatMode = 'llm' | 'guided';
 
 export type DiscoveryChatSurface = 'home' | 'explore';
 
+export type GuidedSplitAxis =
+  | 'budget'
+  | 'school_type'
+  | 'selectivity_outcomes'
+  | 'major_cluster'
+  | 'financial_aid'
+  | 'ranking_tier'
+  | 'region';
+
+export type DiscoveryPillKind =
+  | 'split'
+  | 'proxy_split'
+  | 'skip'
+  | 'explain'
+  | 'action'
+  | 'relax';
+
+export type ParentClarityStage =
+  | 'blank_slate'
+  | 'vague_anxiety'
+  | 'partial_criteria'
+  | 'targeted_refinement';
+
+export type QualitativeAnxietyTag =
+  | 'cost_roi'
+  | 'nurturing_small_env'
+  | 'undecided_major'
+  | 'admission_pressure'
+  | 'prestige_vs_fit'
+  | 'safety_location';
+
+export type DiscoveryGuidanceStage =
+  | 'exploring'
+  | 'converged'
+  | 'compare'
+  | 'zero_match';
+
+export interface DiscoveryActionPill {
+  id: string;
+  label: string;
+  kind: DiscoveryPillKind;
+  axis?: GuidedSplitAxis;
+  count?: number | null;
+  actionPatch?: ExtractedExploreCriteria;
+  clearFields?: string[];
+  skipAxis?: GuidedSplitAxis;
+  explainAxis?: GuidedSplitAxis;
+  navigateToExplore?: boolean;
+}
+
+export interface DiscoveryPillActionPayload {
+  id?: string;
+  kind: DiscoveryPillKind;
+  axis?: GuidedSplitAxis;
+  actionPatch?: ExtractedExploreCriteria;
+  clearFields?: string[];
+  skipAxis?: GuidedSplitAxis;
+  explainAxis?: GuidedSplitAxis;
+}
+
 export interface ExtractedExploreCriteria {
   q?: string | null;
   cip?: string | null;
@@ -562,6 +622,7 @@ export interface DiscoveryChatMessage {
   content: string;
   createdAt: string;
   suggestedReplies?: string[];
+  actionPills?: DiscoveryActionPill[];
   mode?: DiscoveryChatMode;
   model?: string | null;
   criteriaDelta?: DiscoveryCriteriaDelta | null;
@@ -585,11 +646,20 @@ export interface DiscoveryChatRequest {
   language?: 'zh' | 'zht' | 'en';
   surface?: DiscoveryChatSurface;
   visibleUniversityIds?: string[];
+  skippedAxes?: GuidedSplitAxis[];
+  activeSplitAxis?: GuidedSplitAxis | null;
+  pillAction?: DiscoveryPillActionPayload | null;
+  effectiveSplitTurns?: number;
 }
 
 export interface DiscoveryChatResponse {
   reply: string;
   suggestedReplies: string[];
+  actionPills?: DiscoveryActionPill[];
+  activeSplitAxis?: GuidedSplitAxis | null;
+  skippedAxes?: GuidedSplitAxis[];
+  effectiveSplitTurns?: number;
+  guidanceStage?: DiscoveryGuidanceStage;
   extractedCriteria: ExtractedExploreCriteria;
   criteriaDelta?: DiscoveryCriteriaDelta;
   readyToExplore: boolean;

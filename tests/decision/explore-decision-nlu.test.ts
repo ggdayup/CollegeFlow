@@ -66,7 +66,35 @@ function makeDecisionResult(overrides: Partial<ExploreDecisionResult>): ExploreD
 test('buildExploreDecisionQuestions includes all 38 CIP codes and closed-set schema', () => {
   const questions = buildExploreDecisionQuestions();
   const keys = Object.keys(questions);
-  assert.ok(keys.length >= 55 && keys.length <= 65, `Expected 55-65 questions, got ${keys.length}`);
+
+  const requiredKeys = [
+    'turn_intent',
+    'parent_clarity_stage',
+    'implied_family_context',
+    'anxiety_cost_roi',
+    'anxiety_nurturing_small_env',
+    'anxiety_undecided_major',
+    'anxiety_admission_pressure',
+    'anxiety_prestige_vs_fit',
+    'anxiety_safety_location',
+    'expresses_axis_indifference',
+    'needs_concept_explanation',
+    'axis_relevance_budget',
+    'axis_relevance_school_type',
+    'axis_relevance_selectivity_outcomes',
+    'axis_relevance_major_cluster',
+    'axis_relevance_financial_aid',
+    'axis_relevance_ranking_tier',
+    'axis_relevance_region',
+  ] as const;
+
+  for (const key of requiredKeys) {
+    assert.ok(key in questions, `Missing required Decision 1 question key: ${key}`);
+  }
+  assert.ok(
+    keys.length <= 150,
+    `Expected Decision 1 single-prefill question budget <= 150, got ${keys.length}`
+  );
 
   const cipQ = questions.cip_major;
   assert.equal(cipQ.type, 'choice');
@@ -77,7 +105,7 @@ test('buildExploreDecisionQuestions includes all 38 CIP codes and closed-set sch
 
   const sortQ = questions.sort_key;
   assert.equal(sortQ.type, 'choice');
-  assert.equal(Object.keys(sortQ.criteria).length, 19); // unchanged + clear + 17 non-default sorts
+  assert.equal(Object.keys(sortQ.criteria).length, 19);
 });
 
 test('parseExploreDecisionAnswers extracts colloquial multi-facet filters accurately', () => {

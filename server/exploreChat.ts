@@ -1,15 +1,21 @@
 /**
- * @intent: Conversational admissions discovery & `/explore` filter-sync engine for POST /api/explore/chat (Gemini Decision 1 pre-router/closed-set NLU + OpenAI-compatible LLM + guided bilingual fallback, PRD-309, PRD-312, PRD-603).
- * @hard-gate: Sanitize all extracted criteria at the boundary and verify counts strictly against PostgreSQL; never fabricate university stats; block prompt-injection/off-topic abuse before generative LLM; keep pure terminology/school-comparison Q&A non-mutating; fail open to deterministic rules & bilingual guided discovery if Decision 1 or generative LLM fails or times out.
- * @rejected: Never return unverified LLM school counts or throw unhandled LLM/Decision API errors to block exploration.
+ * @intent: Conversational admissions discovery, `/explore` filter-sync, and PRD-313 Adaptive Guided Discovery Tree orchestrator for POST /api/explore/chat (Gemini Decision 1 pre-router/closed-set NLU + live-DB 7-axis split engine + OpenAI-compatible LLM + guided bilingual fallback, PRD-309, PRD-312, PRD-313, PRD-603).
+ * @hard-gate: Sanitize all extracted criteria at the boundary and verify counts strictly against PostgreSQL; never fabricate university stats; block prompt-injection/off-topic abuse before generative LLM; keep pure terminology/school-comparison/concept-explanation Q&A and qualitative-anxiety probes strictly non-mutating; execute structured `pillAction` clicks deterministically with zero drift; fail open to deterministic rules & bilingual guided discovery if Decision 1 or generative LLM fails or times out.
+ * @rejected: Never return unverified LLM school counts, never auto-mutate filters from qualitative anxiety probes, and never throw unhandled LLM/Decision API errors to block exploration.
  */
 import type {
+  AidPerspective,
+  DiscoveryActionPill,
   DiscoveryChatRequest,
   DiscoveryChatResponse,
   DiscoveryChatSurface,
   DiscoveryCriteriaDelta,
+  DiscoveryGuidanceStage,
+  DiscoveryPillActionPayload,
   DiscoveryPreviewResponse,
   ExtractedExploreCriteria,
+  GuidedSplitAxis,
+  QualitativeAnxietyTag,
 } from '../src/types/explore.ts';
 import {
   DECISION_NLU_THRESHOLDS,
@@ -42,12 +48,27 @@ import {
   computeCriteriaDelta,
   ensureNonDeadEndReply,
 } from './exploreChatCopy.ts';
+import {
+  ALL_GUIDED_SPLIT_AXES,
+  buildDeterministicGuidedSplitReply,
+  buildGuidedActionPills,
+  detectActiveAxes,
+  determineGuidanceStage,
+  inferAnxietyHeuristically,
+  inferConceptExplanationHeuristically,
+  inferIndifferenceHeuristically,
+  resolveEffectiveAidPerspective,
+  scoreAndSelectNextSplitAxis,
+  type GuidedSplitStats,
+  type ScoredGuidedAxis,
+} from './exploreGuidedTree.ts';
 
 export * from './exploreDeterministicNlu.ts';
 export * from './exploreChatCopy.ts';
 
 const DEFAULT_LLM_TIMEOUT_MS = 45_000;
 const DEFAULT_LLM_MODEL = 'ggdayup/free/good';
+const VALID_GUIDED_AXIS_SET = new Set<GuidedSplitAxis>(ALL_GUIDED_SPLIT_AXES);
 
 function resolveLlmTimeoutMs(): number {
   const raw = Number(process.env.LLM_TIMEOUT_MS);
@@ -232,7 +253,8 @@ async function callOpenAiCompatibleLlm(
   language: ChatLanguage,
   catalogContext: ExploreCatalogProvenanceContext,
   surface: DiscoveryChatSurface,
-  visibleSchools?: HydratedVisibleSchool[]
+  visibleSchools?: HydratedVisibleSchool[],
+  guidedPromptAddon?: string
 ): Promise<{ payload: ParsedLlmPayload; model: string } | null> {
   const baseUrl = process.env.LLM_BASE_URL?.trim();
   const apiKey = process.env.LLM_API_KEY?.trim();
@@ -240,7 +262,8 @@ async function callOpenAiCompatibleLlm(
 
   const model = process.env.LLM_MODEL?.trim() || DEFAULT_LLM_MODEL;
   const endpoint = `${baseUrl.replace(/\/$/, '')}/chat/completions`;
-  const systemPrompt = buildSystemPrompt(currentCriteria, language, catalogContext, surface, visibleSchools);
+  const basePrompt = buildSystemPrompt(currentCriteria, language, catalogContext, surface, visibleSchools);
+  const systemPrompt = guidedPromptAddon ? `${basePrompt}\n\n${guidedPromptAddon}` : basePrompt;
   const recentMessages = messages.slice(-12).map((m) => ({ role: m.role, content: m.content.slice(0, 1500) }));
   const controller = new AbortController();
   const timeoutId = setTimeout(() => controller.abort(), resolveLlmTimeoutMs());
@@ -281,9 +304,12 @@ async function callOpenAiCompatibleLlm(
   }
 }
 
+export type SplitStatsFn = (criteria: ExtractedExploreCriteria) => Promise<GuidedSplitStats>;
+
 export interface HandleDiscoveryChatOptions {
   decisionNluFn?: (input: ExploreDecisionNluInput) => Promise<ExploreDecisionResult>;
   llmCallFn?: typeof callOpenAiCompatibleLlm;
+  splitStatsFn?: SplitStatsFn;
 }
 
 function isExploreFastFilterBypassEnabled(): boolean {
@@ -294,6 +320,494 @@ function isExploreFastFilterBypassEnabled(): boolean {
 function mergeUniqueArray<T extends string>(a?: T[], b?: T[]): T[] | undefined {
   const merged = Array.from(new Set([...(a ?? []), ...(b ?? [])]));
   return merged.length > 0 ? merged : undefined;
+}
+
+function sanitizeGuidedAxis(raw: unknown): GuidedSplitAxis | null {
+  return typeof raw === 'string' && VALID_GUIDED_AXIS_SET.has(raw as GuidedSplitAxis)
+    ? (raw as GuidedSplitAxis)
+    : null;
+}
+
+function sanitizeSkippedAxes(raw: unknown): GuidedSplitAxis[] {
+  if (!Array.isArray(raw)) return [];
+  const out: GuidedSplitAxis[] = [];
+  const seen = new Set<GuidedSplitAxis>();
+  for (const item of raw) {
+    const axis = sanitizeGuidedAxis(item);
+    if (!axis || seen.has(axis)) continue;
+    seen.add(axis);
+    out.push(axis);
+  }
+  return out;
+}
+
+function removeResolvedAxesFromSkipped(
+  skippedAxes: readonly GuidedSplitAxis[],
+  criteria: ExtractedExploreCriteria,
+  explicitResolvedAxis?: GuidedSplitAxis | null
+): GuidedSplitAxis[] {
+  const activeSet = new Set<GuidedSplitAxis>(detectActiveAxes(criteria));
+  if (explicitResolvedAxis) activeSet.add(explicitResolvedAxis);
+  return skippedAxes.filter((axis) => !activeSet.has(axis));
+}
+
+function tightenSplitPatchMonotonically(
+  base: ExtractedExploreCriteria,
+  patch: ExtractedExploreCriteria
+): ExtractedExploreCriteria {
+  const adjusted: ExtractedExploreCriteria = { ...patch };
+  if (typeof base.maxCoa === 'number' && typeof adjusted.maxCoa === 'number') {
+    adjusted.maxCoa = Math.min(base.maxCoa, adjusted.maxCoa);
+  }
+  if (typeof base.minCoa === 'number' && typeof adjusted.minCoa === 'number') {
+    adjusted.minCoa = Math.max(base.minCoa, adjusted.minCoa);
+  }
+  if (typeof base.maxNetPrice === 'number' && typeof adjusted.maxNetPrice === 'number') {
+    adjusted.maxNetPrice = Math.min(base.maxNetPrice, adjusted.maxNetPrice);
+  }
+  if (typeof base.minNetPrice === 'number' && typeof adjusted.minNetPrice === 'number') {
+    adjusted.minNetPrice = Math.max(base.minNetPrice, adjusted.minNetPrice);
+  }
+  if (typeof base.gradRateMin === 'number' && typeof adjusted.gradRateMin === 'number') {
+    adjusted.gradRateMin = Math.max(base.gradRateMin, adjusted.gradRateMin);
+  }
+  if (typeof base.retentionMin === 'number' && typeof adjusted.retentionMin === 'number') {
+    adjusted.retentionMin = Math.max(base.retentionMin, adjusted.retentionMin);
+  }
+  return adjusted;
+}
+
+const HARD_FILTER_PATCH_KEYS: ReadonlyArray<keyof ExtractedExploreCriteria> = [
+  'q',
+  'cip',
+  'states',
+  'regions',
+  'control',
+  'usnCategories',
+  'minCoa',
+  'maxCoa',
+  'acceptTiers',
+  'satMin',
+  'satMax',
+  'actMin',
+  'actMax',
+  'sizes',
+  'nicheGrades',
+  'gradRateMin',
+  'retentionMin',
+  'rankMax',
+  'onlyRanked',
+  'majorRankingSource',
+  'princetonTopics',
+  'aidPolicies',
+  'meritAid',
+  'minNetPrice',
+  'maxNetPrice',
+  'minAvgAid',
+  'sort',
+  'sortBy',
+];
+
+function hasAnyHardFilterPatch(patch: ExtractedExploreCriteria): boolean {
+  const rec = patch as Record<string, unknown>;
+  return HARD_FILTER_PATCH_KEYS.some((key) => {
+    const val = rec[key];
+    if (val === undefined || val === null) return false;
+    if (Array.isArray(val)) return val.length > 0;
+    return true;
+  });
+}
+
+function hasExplicitHardFilterCommand(text: string): boolean {
+  return /帮我筛|幫我篩|给我筛|給我篩|筛选|篩選|过滤|過濾|只要|只看|加上|去掉|取消|清空|重置|排序|以内|以內|以下|以上|不超过|不超過|低于|低於|高于|高於|至少|每年预算|每年預算|一年预算|一年預算|\bfilter\s+by\b|\bshow\s+me\s+(?:only|schools|universities)\b|\bonly\s+show\b|\bsort\s+by\b|\bunder\s+\$|\bbelow\s+\$|\bmax\s+\$|\btop\s+\d+/i.test(
+    text
+  );
+}
+
+function hasExplicitNumericOrLocationFilter(patch: ExtractedExploreCriteria, text: string): boolean {
+  if (
+    patch.states?.length ||
+    patch.regions?.length ||
+    patch.rankMax != null ||
+    patch.satMin != null ||
+    patch.satMax != null ||
+    patch.actMin != null ||
+    patch.actMax != null ||
+    patch.background?.sat != null ||
+    patch.background?.act != null ||
+    patch.maxNetPrice != null ||
+    patch.minNetPrice != null ||
+    patch.minAvgAid != null ||
+    patch.aidPolicies?.length ||
+    patch.q
+  ) {
+    return true;
+  }
+  if (
+    (patch.maxCoa != null || patch.minCoa != null) &&
+    /每年|一年|年预算|年預算|annual|per\s+year|\/yr|以内|以內|以下|不超过|不超過|under\s+\$|below\s+\$/i.test(
+      text
+    )
+  ) {
+    return true;
+  }
+  return false;
+}
+
+function isPureQualitativeAnxietyTurn(params: {
+  primaryAnxiety: QualitativeAnxietyTag | null;
+  decisionNlu: ExploreDecisionResult;
+  detNlu: DeterministicExtraction;
+  latestUserMsg: string;
+}): boolean {
+  const { primaryAnxiety, decisionNlu, detNlu, latestUserMsg } = params;
+  if (!primaryAnxiety) return false;
+
+  if (decisionNlu.ok) {
+    if (hasAnyHardFilterPatch(decisionNlu.patch) || decisionNlu.clearFields.length > 0) {
+      return false;
+    }
+    if (hasExplicitNumericOrLocationFilter(detNlu.patch, latestUserMsg)) {
+      return false;
+    }
+    if (
+      decisionNlu.parentClarityStage === 'vague_anxiety' ||
+      decisionNlu.turnIntent === 'general_admissions_chat' ||
+      (!hasExplicitHardFilterCommand(latestUserMsg) &&
+        decisionNlu.turnIntent !== 'filter_mutate' &&
+        decisionNlu.turnIntent !== 'mixed_qa_and_filter')
+    ) {
+      return true;
+    }
+    return false;
+  }
+
+  // Fail-open heuristic mode when Decision 1 is unavailable
+  if (hasExplicitHardFilterCommand(latestUserMsg)) return false;
+  if (hasExplicitNumericOrLocationFilter(detNlu.patch, latestUserMsg)) return false;
+  if (detNlu.patch.cip && primaryAnxiety !== 'undecided_major') return false;
+  return true;
+}
+
+function didTurnApplyStructuredSplit(
+  before: ExtractedExploreCriteria,
+  after: ExtractedExploreCriteria
+): boolean {
+  const beforeAxes = detectActiveAxes(before);
+  const afterAxes = detectActiveAxes(after);
+  if (afterAxes.length > beforeAxes.length) return true;
+  const splitKeys: ReadonlyArray<keyof ExtractedExploreCriteria> = [
+    'cip',
+    'states',
+    'regions',
+    'control',
+    'usnCategories',
+    'minCoa',
+    'maxCoa',
+    'acceptTiers',
+    'sizes',
+    'gradRateMin',
+    'retentionMin',
+    'rankMax',
+    'onlyRanked',
+    'aidPolicies',
+    'meritAid',
+    'minNetPrice',
+    'maxNetPrice',
+    'minAvgAid',
+  ];
+  return splitKeys.some(
+    (key) => JSON.stringify(before[key] ?? null) !== JSON.stringify(after[key] ?? null)
+  );
+}
+
+function computeReadyToExplore(params: {
+  surface: DiscoveryChatSurface;
+  matchCount: number;
+  effectiveSplitTurns: number;
+  guidanceStage: DiscoveryGuidanceStage;
+  criteria: ExtractedExploreCriteria;
+  userTurnCount: number;
+  llmReadyFlag?: boolean;
+  hasSplitStats: boolean;
+}): boolean {
+  const {
+    surface,
+    matchCount,
+    effectiveSplitTurns,
+    guidanceStage,
+    criteria,
+    userTurnCount,
+    llmReadyFlag = false,
+    hasSplitStats,
+  } = params;
+  if (matchCount <= 0) return false;
+  if (surface === 'home') {
+    if (hasSplitStats) {
+      return matchCount <= 50 || effectiveSplitTurns >= 3 || guidanceStage === 'converged';
+    }
+    const activeCount = countActiveDimensions(criteria);
+    return (
+      matchCount <= 50 ||
+      effectiveSplitTurns >= 3 ||
+      (llmReadyFlag && (activeCount >= 1 || userTurnCount >= 2)) ||
+      activeCount >= 2
+    );
+  }
+  return (
+    countActiveDimensions(criteria) >= 1 ||
+    effectiveSplitTurns >= 1 ||
+    userTurnCount >= 2 ||
+    llmReadyFlag
+  );
+}
+
+function resolveActiveSplitAxisFromPills(params: {
+  actionPills: readonly DiscoveryActionPill[];
+  selectedAxis: ScoredGuidedAxis | null;
+  explainAxis?: GuidedSplitAxis | null;
+  guidanceStage: DiscoveryGuidanceStage;
+}): GuidedSplitAxis | null {
+  const { actionPills, selectedAxis, explainAxis, guidanceStage } = params;
+  if (explainAxis) return explainAxis;
+  if (guidanceStage === 'zero_match' || guidanceStage === 'compare') return null;
+
+  const proxySkipAxis = actionPills.find((p) => p.kind === 'proxy_split')
+    ? (actionPills.find((p) => p.kind === 'skip')?.skipAxis ??
+      actionPills.find((p) => p.kind === 'proxy_split')?.axis ??
+      null)
+    : null;
+  if (proxySkipAxis) return proxySkipAxis;
+
+  if (guidanceStage === 'exploring' && selectedAxis) {
+    return selectedAxis.axis;
+  }
+  if (guidanceStage === 'converged') {
+    return actionPills.find((p) => p.kind === 'split')?.axis ?? null;
+  }
+  return selectedAxis?.axis ?? null;
+}
+
+function buildGuidedPromptAddon(params: {
+  language: ChatLanguage;
+  surface: DiscoveryChatSurface;
+  matchCount: number;
+  guidanceStage: DiscoveryGuidanceStage;
+  selectedAxis: ScoredGuidedAxis | null;
+  actionPills: readonly DiscoveryActionPill[];
+  skippedAxes: readonly GuidedSplitAxis[];
+  explainAxis?: GuidedSplitAxis | null;
+  primaryAnxiety?: QualitativeAnxietyTag | null;
+  isPureQualitativeAnxiety?: boolean;
+}): string {
+  const {
+    language,
+    surface,
+    matchCount,
+    guidanceStage,
+    selectedAxis,
+    actionPills,
+    skippedAxes,
+    explainAxis,
+    primaryAnxiety,
+    isPureQualitativeAnxiety,
+  } = params;
+
+  const lines: string[] = [
+    `PRD-313 ADAPTIVE GUIDED DISCOVERY CONTEXT (LIVE POSTGRESQL COUNTS — DO NOT CONTRADICT):`,
+    `- Current verified matching schools: ${matchCount}`,
+    `- Guidance stage: ${guidanceStage} (surface: ${surface})`,
+  ];
+
+  if (skippedAxes.length > 0) {
+    lines.push(
+      `- SKIPPED AXES (parent already said no preference / skipped — DO NOT re-ask these dimensions): ${skippedAxes.join(', ')}`
+    );
+  }
+
+  if (explainAxis) {
+    lines.push(
+      `- MODE: CONCEPT EXPLANATION for axis "${explainAxis}". Give a warm, plain-language explanation in AT MOST 3 short sentences (zero bare IPEDS/CIP/COA jargon), keep "criteriaPatch": {} and "clearFields": [], and invite the parent to pick from the preserved clickable options below.`
+    );
+  } else if (isPureQualitativeAnxiety && primaryAnxiety) {
+    lines.push(
+      `- MODE: QUALITATIVE ANXIETY BRIDGE (${primaryAnxiety}). Empathize warmly first, honestly state if starting salary / employment rate / safety score / personal admission probability is not in our database, keep "criteriaPatch": {} and "clearFields": [] (NEVER auto-mutate filters!), and invite the parent to tap one of these exact verified proxy options below:`
+    );
+    for (const pill of actionPills) {
+      if (pill.kind === 'proxy_split') {
+        lines.push(`  * "${pill.label}" (${pill.count ?? 0} verified schools)`);
+      }
+    }
+  } else if (guidanceStage === 'exploring' && selectedAxis) {
+    lines.push(
+      `- NEXT SELECTED SPLIT AXIS: ${selectedAxis.axis}. Keep your reply concise (2-3 plain-language sentences, zero unexplained jargon) and end with ONE natural framing question that leads directly into these exact clickable pills rendered beneath your message:`
+    );
+    for (const branch of selectedAxis.branches) {
+      lines.push(`  * "${branch.label}" (${branch.count} verified schools)`);
+    }
+    lines.push(
+      `- Do NOT invent different numbers or ask about a different dimension than "${selectedAxis.axis}".`
+    );
+  } else if (guidanceStage === 'converged') {
+    lines.push(
+      `- MODE: CONVERGED on / (${matchCount} schools). Congratulate briefly and highlight that they can click the button below to view all ${matchCount} matching schools (or optionally refine one more step).`
+    );
+  } else if (guidanceStage === 'compare') {
+    lines.push(
+      `- MODE: COMPARE on /explore (${matchCount} schools). Do not push another broad binary split; invite them to compare visible schools, sort by cost/graduation rate, or ask about financial aid policies.`
+    );
+  }
+
+  if (language === 'zh' || language === 'zht') {
+    lines.push(`- Use warm, parent-friendly Chinese with zero bare technical acronyms (no bare IPEDS/CIP/COA).`);
+  }
+
+  return lines.join('\n');
+}
+
+function buildPillActionAcknowledgment(
+  pillAction: DiscoveryPillActionPayload,
+  latestUserMsg: string,
+  language: ChatLanguage
+): string {
+  if (pillAction.kind === 'relax') {
+    if (pillAction.clearFields?.includes('all') || pillAction.clearFields?.includes('*')) {
+      return language === 'en'
+        ? 'Cleared all filters so we can start fresh. '
+        : language === 'zht'
+          ? '已為您清空全部條件，我們重新輕鬆挑選。'
+          : '已为您清空全部条件，我们重新轻松挑选。';
+    }
+    return language === 'en'
+      ? 'Relaxed that filter for you. '
+      : language === 'zht'
+        ? '已為您放寬這項限制。'
+        : '已为您放宽这项限制。';
+  }
+
+  const cleanedLabel = latestUserMsg
+    .replace(/\s*[·•]\s*(?:约|約|~)?\s*[\d,]+\s*(?:所|schools?)\s*$/i, '')
+    .trim()
+    .slice(0, 48);
+
+  if (!cleanedLabel) return '';
+
+  if (language === 'en') {
+    return `Applied "${cleanedLabel}". `;
+  }
+  if (language === 'zht') {
+    return `已按「${cleanedLabel}」篩選。`;
+  }
+  return `已按「${cleanedLabel}」筛选。`;
+}
+
+async function computeGuidedStateSafe(params: {
+  criteria: ExtractedExploreCriteria;
+  matchCount: number;
+  surface: DiscoveryChatSurface;
+  language: ChatLanguage;
+  effectiveSplitTurns: number;
+  skippedAxes: readonly GuidedSplitAxis[];
+  splitStatsFn?: SplitStatsFn;
+  precomputedStats?: GuidedSplitStats | null;
+  explainAxis?: GuidedSplitAxis | null;
+  primaryAnxiety?: QualitativeAnxietyTag | null;
+  hasExplicitFilterMutation?: boolean;
+  impliedFamilyContext?: AidPerspective | 'unspecified' | null;
+  axisRelevanceScores?: Partial<Record<GuidedSplitAxis, number>> | null;
+}): Promise<{
+  stats: GuidedSplitStats | null;
+  selectedAxis: ScoredGuidedAxis | null;
+  effectiveAidPerspective: AidPerspective;
+  guidanceStage: DiscoveryGuidanceStage;
+  actionPills: DiscoveryActionPill[];
+  activeSplitAxis: GuidedSplitAxis | null;
+}> {
+  const {
+    criteria,
+    matchCount,
+    surface,
+    language,
+    effectiveSplitTurns,
+    skippedAxes,
+    splitStatsFn,
+    precomputedStats,
+    explainAxis = null,
+    primaryAnxiety = null,
+    hasExplicitFilterMutation = false,
+    impliedFamilyContext = 'unspecified',
+    axisRelevanceScores,
+  } = params;
+
+  let stats: GuidedSplitStats | null = precomputedStats ?? null;
+  if (!stats && splitStatsFn && matchCount > 0) {
+    try {
+      stats = await splitStatsFn(criteria);
+    } catch (err) {
+      console.warn(
+        `[ExploreChat] splitStatsFn failed (${err instanceof Error ? err.message : String(err)}), failing open`
+      );
+      stats = null;
+    }
+  }
+
+  const selection =
+    stats && matchCount > 0
+      ? scoreAndSelectNextSplitAxis({
+          criteria,
+          stats,
+          skippedAxes,
+          language,
+          impliedFamilyContext,
+          axisRelevanceScores,
+        })
+      : null;
+
+  const selectedAxis = selection?.selected ?? null;
+  const effectiveAidPerspective =
+    selection?.effectiveAidPerspective ??
+    resolveEffectiveAidPerspective(criteria, language, impliedFamilyContext);
+
+  const guidanceStage = determineGuidanceStage({
+    surface,
+    matchCount,
+    effectiveSplitTurns,
+    hasValidSplitAxis: Boolean(selectedAxis),
+  });
+
+  const actionPills =
+    stats || matchCount <= 0 || explainAxis || surface === 'explore'
+      ? buildGuidedActionPills({
+          criteria,
+          stats,
+          matchCount,
+          surface,
+          language,
+          effectiveSplitTurns,
+          skippedAxes,
+          selectedAxis,
+          explainAxis,
+          primaryAnxiety,
+          hasExplicitFilterMutation,
+          impliedFamilyContext,
+        })
+      : [];
+
+  const activeSplitAxis = resolveActiveSplitAxisFromPills({
+    actionPills,
+    selectedAxis,
+    explainAxis,
+    guidanceStage,
+  });
+
+  return {
+    stats,
+    selectedAxis,
+    effectiveAidPerspective,
+    guidanceStage,
+    actionPills,
+    activeSplitAxis,
+  };
 }
 
 export function mergeDecisionWithDeterministicNlu(
@@ -309,6 +823,7 @@ export function mergeDecisionWithDeterministicNlu(
   const isDecisionVisibleCompare =
     decision.turnIntent === 'visible_school_compare' &&
     decision.turnIntentConfidence > DECISION_NLU_THRESHOLDS.nonMutatingIntent;
+  const isDecisionConceptExplain = Boolean(decision.needsConceptExplanation);
   const mergedTopics = Array.from(
     new Set<TerminologyTopic>([
       ...(det.terminologyTopics ?? []),
@@ -316,7 +831,7 @@ export function mergeDecisionWithDeterministicNlu(
     ])
   );
 
-  if (det.isPureTerminologyQuestion || isDecisionPureTerminology) {
+  if (det.isPureTerminologyQuestion || isDecisionPureTerminology || isDecisionConceptExplain) {
     return { patch: {}, clearFields: [], isPureTerminologyQuestion: true, terminologyTopics: mergedTopics };
   }
   if (det.isVisibleSchoolQuestion || isDecisionVisibleCompare) {
@@ -431,6 +946,20 @@ export async function handleDiscoveryChat(
       ? Math.round(req.previousMatchCount)
       : null;
 
+  const initialSkippedAxes = sanitizeSkippedAxes(req.skippedAxes);
+  const incomingActiveSplitAxis = sanitizeGuidedAxis(req.activeSplitAxis);
+  const initialEffectiveSplitTurns =
+    typeof req.effectiveSplitTurns === 'number' &&
+    Number.isFinite(req.effectiveSplitTurns) &&
+    req.effectiveSplitTurns >= 0
+      ? Math.min(50, Math.floor(req.effectiveSplitTurns))
+      : 0;
+  const pillAction: DiscoveryPillActionPayload | null = req.pillAction ?? null;
+
+  const decisionNluFn = options?.decisionNluFn ?? runExploreDecisionNlu;
+  const llmCallFn = options?.llmCallFn ?? callOpenAiCompatibleLlm;
+  const splitStatsFn = options?.splitStatsFn;
+
   const buildResponse = (
     extractedCriteria: ExtractedExploreCriteria,
     preview: DiscoveryPreviewResponse,
@@ -439,9 +968,30 @@ export async function handleDiscoveryChat(
     readyToExplore: boolean,
     mode: DiscoveryChatResponse['mode'],
     model: string | null,
-    criteriaDelta?: DiscoveryCriteriaDelta
+    criteriaDelta?: DiscoveryCriteriaDelta,
+    guidedMeta?: {
+      actionPills?: DiscoveryActionPill[];
+      activeSplitAxis?: GuidedSplitAxis | null;
+      skippedAxes?: GuidedSplitAxis[];
+      effectiveSplitTurns?: number;
+      guidanceStage?: DiscoveryGuidanceStage;
+    }
   ): DiscoveryChatResponse => ({
-    reply, suggestedReplies, extractedCriteria, readyToExplore, mode, model,
+    reply,
+    suggestedReplies,
+    ...(guidedMeta?.actionPills ? { actionPills: guidedMeta.actionPills } : {}),
+    ...(guidedMeta?.activeSplitAxis !== undefined
+      ? { activeSplitAxis: guidedMeta.activeSplitAxis }
+      : {}),
+    ...(guidedMeta?.skippedAxes !== undefined ? { skippedAxes: guidedMeta.skippedAxes } : {}),
+    ...(guidedMeta?.effectiveSplitTurns !== undefined
+      ? { effectiveSplitTurns: guidedMeta.effectiveSplitTurns }
+      : {}),
+    ...(guidedMeta?.guidanceStage !== undefined ? { guidanceStage: guidedMeta.guidanceStage } : {}),
+    extractedCriteria,
+    readyToExplore,
+    mode,
+    model,
     criteriaDelta:
       criteriaDelta ??
       computeCriteriaDelta(baseCriteria, extractedCriteria, previousMatchCount, preview.matchCount, language),
@@ -449,15 +999,260 @@ export async function handleDiscoveryChat(
     sampleSchools: preview.sampleSchools,
   });
 
-  const decisionNluFn = options?.decisionNluFn ?? runExploreDecisionNlu;
-  const llmCallFn = options?.llmCallFn ?? callOpenAiCompatibleLlm;
-  const [nluLatest, decisionNlu] = await Promise.all([
+  // =========================================================================
+  // PRD-313 DETERMINISTIC PILL-ACTION FAST PATH (zero LLM/NLU drift)
+  // =========================================================================
+  if (pillAction) {
+    const pillAxis = sanitizeGuidedAxis(pillAction.axis);
+    const pillSkipAxis = sanitizeGuidedAxis(pillAction.skipAxis) ?? pillAxis ?? incomingActiveSplitAxis;
+    const pillExplainAxis = sanitizeGuidedAxis(pillAction.explainAxis) ?? pillAxis ?? incomingActiveSplitAxis;
+    const pillClearFields = Array.isArray(pillAction.clearFields)
+      ? pillAction.clearFields.filter((f): f is string => typeof f === 'string' && f.trim().length > 0)
+      : [];
+    const pillPatch = sanitizeCriteria(pillAction.actionPatch);
+    const hasPillMutation = Object.keys(pillPatch).length > 0 || pillClearFields.length > 0;
+
+    // 1) Split / Proxy-Split / Relax / Mutating Action (e.g., compare-mode sort)
+    if (
+      pillAction.kind === 'split' ||
+      pillAction.kind === 'proxy_split' ||
+      pillAction.kind === 'relax' ||
+      (pillAction.kind === 'action' && hasPillMutation)
+    ) {
+      const effectivePatch =
+        pillAction.kind === 'split' || pillAction.kind === 'proxy_split'
+          ? tightenSplitPatchMonotonically(baseCriteria, pillPatch)
+          : pillPatch;
+      const extractedCriteria = mergeCriteria(baseCriteria, effectivePatch, pillClearFields);
+      const clearedAll = pillClearFields.includes('all') || pillClearFields.includes('*');
+      const nextEffectiveSplitTurns = clearedAll
+        ? 0
+        : pillAction.kind === 'split' || pillAction.kind === 'proxy_split'
+          ? initialEffectiveSplitTurns + 1
+          : initialEffectiveSplitTurns;
+      const nextSkippedAxes = clearedAll
+        ? []
+        : removeResolvedAxesFromSkipped(initialSkippedAxes, extractedCriteria, pillAxis);
+
+      const [preview, precomputedStats] = await Promise.all([
+        previewFn(extractedCriteria),
+        splitStatsFn
+          ? splitStatsFn(extractedCriteria).catch((err) => {
+              console.warn(
+                `[ExploreChat] splitStatsFn failed on pillAction (${err instanceof Error ? err.message : String(err)})`
+              );
+              return null;
+            })
+          : Promise.resolve(null),
+      ]);
+
+      const guidedState = await computeGuidedStateSafe({
+        criteria: extractedCriteria,
+        matchCount: preview.matchCount,
+        surface,
+        language,
+        effectiveSplitTurns: nextEffectiveSplitTurns,
+        skippedAxes: nextSkippedAxes,
+        splitStatsFn,
+        precomputedStats: preview.matchCount > 0 ? precomputedStats : null,
+      });
+
+      const ackPrefix =
+        preview.matchCount > 0
+          ? buildPillActionAcknowledgment(pillAction, latestUserMsg, language)
+          : '';
+      const baseReply = buildDeterministicGuidedSplitReply({
+        language,
+        matchCount: preview.matchCount,
+        surface,
+        guidanceStage: guidedState.guidanceStage,
+        selectedAxis: guidedState.selectedAxis,
+        effectiveAidPerspective: guidedState.effectiveAidPerspective,
+        actionPills: guidedState.actionPills,
+      });
+      const reply = `${ackPrefix}${baseReply}`;
+      const suggestedReplies =
+        guidedState.actionPills.length > 0
+          ? guidedState.actionPills.map((p) => p.label)
+          : buildDefaultSuggestions(extractedCriteria, language, preview.matchCount, surface);
+      const readyToExplore = computeReadyToExplore({
+        surface,
+        matchCount: preview.matchCount,
+        effectiveSplitTurns: nextEffectiveSplitTurns,
+        guidanceStage: guidedState.guidanceStage,
+        criteria: extractedCriteria,
+        userTurnCount,
+        hasSplitStats: Boolean(splitStatsFn),
+      });
+
+      return buildResponse(
+        extractedCriteria,
+        preview,
+        reply,
+        suggestedReplies,
+        readyToExplore,
+        'guided',
+        'guided-tree-deterministic',
+        undefined,
+        {
+          actionPills: guidedState.actionPills,
+          activeSplitAxis: guidedState.activeSplitAxis,
+          skippedAxes: nextSkippedAxes,
+          effectiveSplitTurns: nextEffectiveSplitTurns,
+          guidanceStage: guidedState.guidanceStage,
+        }
+      );
+    }
+
+    // 2) Skip axis escape hatch
+    if (pillAction.kind === 'skip') {
+      const nextSkippedAxes = pillSkipAxis
+        ? Array.from(new Set([...initialSkippedAxes, pillSkipAxis]))
+        : initialSkippedAxes;
+      const [preview, precomputedStats] = await Promise.all([
+        previewFn(baseCriteria),
+        splitStatsFn
+          ? splitStatsFn(baseCriteria).catch(() => null)
+          : Promise.resolve(null),
+      ]);
+      const guidedState = await computeGuidedStateSafe({
+        criteria: baseCriteria,
+        matchCount: preview.matchCount,
+        surface,
+        language,
+        effectiveSplitTurns: initialEffectiveSplitTurns,
+        skippedAxes: nextSkippedAxes,
+        splitStatsFn,
+        precomputedStats: preview.matchCount > 0 ? precomputedStats : null,
+      });
+      const reply = buildDeterministicGuidedSplitReply({
+        language,
+        matchCount: preview.matchCount,
+        surface,
+        guidanceStage: guidedState.guidanceStage,
+        selectedAxis: guidedState.selectedAxis,
+        skippedAxisJustNow: pillSkipAxis,
+        effectiveAidPerspective: guidedState.effectiveAidPerspective,
+        actionPills: guidedState.actionPills,
+      });
+      const suggestedReplies =
+        guidedState.actionPills.length > 0
+          ? guidedState.actionPills.map((p) => p.label)
+          : buildDefaultSuggestions(baseCriteria, language, preview.matchCount, surface);
+      const readyToExplore = computeReadyToExplore({
+        surface,
+        matchCount: preview.matchCount,
+        effectiveSplitTurns: initialEffectiveSplitTurns,
+        guidanceStage: guidedState.guidanceStage,
+        criteria: baseCriteria,
+        userTurnCount,
+        hasSplitStats: Boolean(splitStatsFn),
+      });
+
+      return buildResponse(
+        baseCriteria,
+        preview,
+        reply,
+        suggestedReplies,
+        readyToExplore,
+        'guided',
+        'guided-tree-deterministic',
+        undefined,
+        {
+          actionPills: guidedState.actionPills,
+          activeSplitAxis: guidedState.activeSplitAxis,
+          skippedAxes: nextSkippedAxes,
+          effectiveSplitTurns: initialEffectiveSplitTurns,
+          guidanceStage: guidedState.guidanceStage,
+        }
+      );
+    }
+
+    // 3) Concept explanation escape hatch (zero criteria mutation, preserve 2 split pills + 1 skip pill)
+    if (pillAction.kind === 'explain' && pillExplainAxis) {
+      const [preview, precomputedStats] = await Promise.all([
+        previewFn(baseCriteria),
+        splitStatsFn
+          ? splitStatsFn(baseCriteria).catch(() => null)
+          : Promise.resolve(null),
+      ]);
+      const guidedState = await computeGuidedStateSafe({
+        criteria: baseCriteria,
+        matchCount: preview.matchCount,
+        surface,
+        language,
+        effectiveSplitTurns: initialEffectiveSplitTurns,
+        skippedAxes: initialSkippedAxes,
+        splitStatsFn,
+        precomputedStats: preview.matchCount > 0 ? precomputedStats : null,
+        explainAxis: pillExplainAxis,
+      });
+      const reply = buildDeterministicGuidedSplitReply({
+        language,
+        matchCount: preview.matchCount,
+        surface,
+        guidanceStage: guidedState.guidanceStage,
+        selectedAxis: guidedState.selectedAxis,
+        explainAxis: pillExplainAxis,
+        effectiveAidPerspective: guidedState.effectiveAidPerspective,
+        actionPills: guidedState.actionPills,
+      });
+      const suggestedReplies =
+        guidedState.actionPills.length > 0
+          ? guidedState.actionPills.map((p) => p.label)
+          : buildDefaultSuggestions(baseCriteria, language, preview.matchCount, surface);
+      const readyToExplore = computeReadyToExplore({
+        surface,
+        matchCount: preview.matchCount,
+        effectiveSplitTurns: initialEffectiveSplitTurns,
+        guidanceStage: guidedState.guidanceStage,
+        criteria: baseCriteria,
+        userTurnCount,
+        hasSplitStats: Boolean(splitStatsFn),
+      });
+
+      return buildResponse(
+        baseCriteria,
+        preview,
+        reply,
+        suggestedReplies,
+        readyToExplore,
+        'guided',
+        'guided-tree-deterministic',
+        undefined,
+        {
+          actionPills: guidedState.actionPills,
+          activeSplitAxis: pillExplainAxis,
+          skippedAxes: initialSkippedAxes,
+          effectiveSplitTurns: initialEffectiveSplitTurns,
+          guidanceStage: guidedState.guidanceStage,
+        }
+      );
+    }
+    // Non-mutating `action` pills (e.g., `compare-top-visible`) fall through to normal chat path.
+  }
+
+  // =========================================================================
+  // FREE-TEXT DISCOVERY & /EXPLORE SYNC PATH (Single-pass Decision 1 + NLU)
+  // =========================================================================
+  const [nluLatestRaw, decisionNlu] = await Promise.all([
     Promise.resolve(extractCriteriaDeterministically(latestUserMsg, language, { hasVisibleSchools })),
     decisionNluFn({
-      latestMessage: latestUserMsg, recentMessages: safeMessages,
-      currentCriteria: baseCriteria, surface, hasVisibleSchools, language,
+      latestMessage: latestUserMsg,
+      recentMessages: safeMessages,
+      currentCriteria: baseCriteria,
+      surface,
+      hasVisibleSchools,
+      language,
+      activeSplitAxis: incomingActiveSplitAxis,
+      skippedAxes: initialSkippedAxes,
     }),
   ]);
+
+  const nluLatest: DeterministicExtraction =
+    pillAction?.id === 'compare-top-visible' && hasVisibleSchools
+      ? { patch: {}, clearFields: [], isVisibleSchoolQuestion: true }
+      : nluLatestRaw;
 
   if (!decisionNlu.ok) {
     console.warn(
@@ -478,10 +1273,39 @@ export async function handleDiscoveryChat(
     const preview = await previewFn(baseCriteria);
     const guard = buildScopeGuardReply(language, surface);
     return buildResponse(
-      baseCriteria, preview, guard.reply, guard.suggestedReplies,
-      countActiveDimensions(baseCriteria) >= 1, 'guided', 'gemini-decision-1-guard'
+      baseCriteria,
+      preview,
+      guard.reply,
+      guard.suggestedReplies,
+      countActiveDimensions(baseCriteria) >= 1,
+      'guided',
+      'gemini-decision-1-guard',
+      undefined,
+      {
+        activeSplitAxis: incomingActiveSplitAxis,
+        skippedAxes: initialSkippedAxes,
+        effectiveSplitTurns: initialEffectiveSplitTurns,
+      }
     );
   }
+
+  // PRD-313 signals with deterministic fail-open heuristics when Decision 1 is unavailable
+  const impliedFamilyContext: AidPerspective | 'unspecified' =
+    decisionNlu.ok && decisionNlu.impliedFamilyContext
+      ? decisionNlu.impliedFamilyContext
+      : 'unspecified';
+  const axisRelevanceScores = decisionNlu.ok ? decisionNlu.axisRelevanceScores : undefined;
+  const qualitativeAnxieties: QualitativeAnxietyTag[] = decisionNlu.ok
+    ? (decisionNlu.qualitativeAnxieties ?? [])
+    : inferAnxietyHeuristically(latestUserMsg);
+  const primaryAnxiety: QualitativeAnxietyTag | null = qualitativeAnxieties[0] ?? null;
+
+  const expressesIndifference = decisionNlu.ok
+    ? Boolean(decisionNlu.expressesAxisIndifference)
+    : Boolean(incomingActiveSplitAxis) && inferIndifferenceHeuristically(latestUserMsg);
+  const needsConceptExplanation = decisionNlu.ok
+    ? Boolean(decisionNlu.needsConceptExplanation)
+    : Boolean(incomingActiveSplitAxis) && inferConceptExplanationHeuristically(latestUserMsg);
 
   const combinedNlu = mergeDecisionWithDeterministicNlu(nluLatest, decisionNlu, hasVisibleSchools);
   const isDecisionNonMutating =
@@ -490,16 +1314,44 @@ export async function handleDiscoveryChat(
       decisionNlu.turnIntent === 'visible_school_compare') &&
     decisionNlu.turnIntentConfidence > DECISION_NLU_THRESHOLDS.nonMutatingIntent;
   const isPureNonMutatingQa = Boolean(
-    combinedNlu.isPureTerminologyQuestion || combinedNlu.isVisibleSchoolQuestion || isDecisionNonMutating
+    combinedNlu.isPureTerminologyQuestion ||
+      combinedNlu.isVisibleSchoolQuestion ||
+      isDecisionNonMutating ||
+      needsConceptExplanation
   );
 
+  const isPureQualitativeAnxiety =
+    !isPureNonMutatingQa &&
+    isPureQualitativeAnxietyTurn({
+      primaryAnxiety,
+      decisionNlu,
+      detNlu: nluLatest,
+      latestUserMsg,
+    });
+
+  // Track axis skipped via free-text indifference ("无所谓 / 跳过")
+  const skippedAxisJustNow: GuidedSplitAxis | null =
+    expressesIndifference && incomingActiveSplitAxis ? incomingActiveSplitAxis : null;
+  const workingSkippedAxes: GuidedSplitAxis[] = skippedAxisJustNow
+    ? Array.from(new Set([...initialSkippedAxes, skippedAxisJustNow]))
+    : initialSkippedAxes;
+  const hasExplicitFilterInTurn =
+    !isPureNonMutatingQa &&
+    !isPureQualitativeAnxiety &&
+    (hasAnyHardFilterPatch(combinedNlu.patch) || combinedNlu.clearFields.length > 0);
+  const isIndifferenceOnly = Boolean(expressesIndifference && !hasExplicitFilterInTurn);
+  const activeExplainAxis: GuidedSplitAxis | null =
+    needsConceptExplanation && incomingActiveSplitAxis ? incomingActiveSplitAxis : null;
+  const lockCriteriaUnchanged = isPureNonMutatingQa || isPureQualitativeAnxiety || isIndifferenceOnly;
+
+  // PRD-312 Fast-Sync Bypass on `/explore` (preserved + enriched with live split pills)
   const canFastSyncBypass =
     surface === 'explore' &&
     isExploreFastFilterBypassEnabled() &&
     decisionNlu.ok &&
     decisionNlu.turnIntent === 'filter_mutate' &&
     decisionNlu.turnIntentConfidence >= DECISION_NLU_THRESHOLDS.fastFilterBypass &&
-    !isPureNonMutatingQa &&
+    !lockCriteriaUnchanged &&
     !decisionNlu.hasOpenEndedQuestion &&
     !decisionNlu.asksUnavailableOutcomes &&
     !decisionNlu.mentionsSpecificSchoolName &&
@@ -507,34 +1359,159 @@ export async function handleDiscoveryChat(
 
   if (canFastSyncBypass) {
     const extractedCriteria = mergeCriteria(baseCriteria, combinedNlu.patch, combinedNlu.clearFields);
-    const preview = await previewFn(extractedCriteria);
+    const clearedAll =
+      combinedNlu.clearFields.includes('all') || combinedNlu.clearFields.includes('*');
+    const nextEffectiveSplitTurns = clearedAll
+      ? 0
+      : didTurnApplyStructuredSplit(baseCriteria, extractedCriteria)
+        ? initialEffectiveSplitTurns + 1
+        : initialEffectiveSplitTurns;
+    const nextSkippedAxes = clearedAll
+      ? []
+      : removeResolvedAxesFromSkipped(workingSkippedAxes, extractedCriteria);
+
+    const [preview, precomputedStats] = await Promise.all([
+      previewFn(extractedCriteria),
+      splitStatsFn ? splitStatsFn(extractedCriteria).catch(() => null) : Promise.resolve(null),
+    ]);
+
     const criteriaDelta = computeCriteriaDelta(
-      baseCriteria, extractedCriteria, previousMatchCount, preview.matchCount, language
+      baseCriteria,
+      extractedCriteria,
+      previousMatchCount,
+      preview.matchCount,
+      language
     );
     const newlyMentionedNonUs = (combinedNlu.patch.nonUsRegionsMentioned ?? []) as NonUsRegionCode[];
     const fastSync = buildFastSyncExploreReply(
-      extractedCriteria, criteriaDelta, preview.matchCount, language, newlyMentionedNonUs, resolvedCatalogContext
+      extractedCriteria,
+      criteriaDelta,
+      preview.matchCount,
+      language,
+      newlyMentionedNonUs,
+      resolvedCatalogContext
     );
+
+    const guidedState = await computeGuidedStateSafe({
+      criteria: extractedCriteria,
+      matchCount: preview.matchCount,
+      surface,
+      language,
+      effectiveSplitTurns: nextEffectiveSplitTurns,
+      skippedAxes: nextSkippedAxes,
+      splitStatsFn,
+      precomputedStats: preview.matchCount > 0 ? precomputedStats : null,
+      impliedFamilyContext,
+      axisRelevanceScores,
+    });
+
+    const suggestedReplies =
+      guidedState.actionPills.length > 0
+        ? guidedState.actionPills.map((p) => p.label)
+        : fastSync.suggestedReplies;
+
     return buildResponse(
-      extractedCriteria, preview, fastSync.reply, fastSync.suggestedReplies,
+      extractedCriteria,
+      preview,
+      fastSync.reply,
+      suggestedReplies,
       countActiveDimensions(extractedCriteria) >= 1 || userTurnCount >= 2,
-      'llm', 'gemini-decision-1-fast', criteriaDelta
+      'llm',
+      'gemini-decision-1-fast',
+      criteriaDelta,
+      {
+        actionPills: guidedState.actionPills,
+        activeSplitAxis: guidedState.activeSplitAxis,
+        skippedAxes: nextSkippedAxes,
+        effectiveSplitTurns: nextEffectiveSplitTurns,
+        guidanceStage: guidedState.guidanceStage,
+      }
     );
   }
 
+  // Pre-compute preliminary split stats to ground the generative LLM prompt in real PostgreSQL counts
+  const prelimCriteria = lockCriteriaUnchanged
+    ? baseCriteria
+    : mergeCriteria(baseCriteria, combinedNlu.patch, combinedNlu.clearFields);
+  const prelimCriteriaKey = JSON.stringify(prelimCriteria);
+  let prelimStats: GuidedSplitStats | null = null;
+  let guidedPromptAddon: string | undefined;
+
+  if (splitStatsFn) {
+    try {
+      prelimStats = await splitStatsFn(prelimCriteria);
+      const prelimClearedAll =
+        !lockCriteriaUnchanged &&
+        (combinedNlu.clearFields.includes('all') || combinedNlu.clearFields.includes('*'));
+      const prelimEffectiveTurns = prelimClearedAll
+        ? 0
+        : !lockCriteriaUnchanged && didTurnApplyStructuredSplit(baseCriteria, prelimCriteria)
+          ? initialEffectiveSplitTurns + 1
+          : initialEffectiveSplitTurns;
+      const prelimSkippedAxes = prelimClearedAll
+        ? []
+        : removeResolvedAxesFromSkipped(workingSkippedAxes, prelimCriteria);
+
+      const prelimGuided = await computeGuidedStateSafe({
+        criteria: prelimCriteria,
+        matchCount: prelimStats.total,
+        surface,
+        language,
+        effectiveSplitTurns: prelimEffectiveTurns,
+        skippedAxes: prelimSkippedAxes,
+        splitStatsFn,
+        precomputedStats: prelimStats,
+        explainAxis: activeExplainAxis,
+        primaryAnxiety: isPureQualitativeAnxiety ? primaryAnxiety : null,
+        hasExplicitFilterMutation: hasExplicitFilterInTurn,
+        impliedFamilyContext,
+        axisRelevanceScores,
+      });
+
+      guidedPromptAddon = buildGuidedPromptAddon({
+        language,
+        surface,
+        matchCount: prelimStats.total,
+        guidanceStage: prelimGuided.guidanceStage,
+        selectedAxis: prelimGuided.selectedAxis,
+        actionPills: prelimGuided.actionPills,
+        skippedAxes: prelimSkippedAxes,
+        explainAxis: activeExplainAxis,
+        primaryAnxiety: isPureQualitativeAnxiety ? primaryAnxiety : null,
+        isPureQualitativeAnxiety,
+      });
+    } catch (err) {
+      console.warn(
+        `[ExploreChat] preliminary splitStatsFn failed (${err instanceof Error ? err.message : String(err)}), continuing`
+      );
+      prelimStats = null;
+    }
+  }
+
   const llmResult = await llmCallFn(
-    safeMessages, baseCriteria, language, resolvedCatalogContext, surface, safeVisibleSchools
+    safeMessages,
+    baseCriteria,
+    language,
+    resolvedCatalogContext,
+    surface,
+    safeVisibleSchools,
+    guidedPromptAddon
   );
 
   if (llmResult) {
     const { payload, model } = llmResult;
     let extractedCriteria: ExtractedExploreCriteria;
-    if (isPureNonMutatingQa) {
+    let clearedAll = false;
+
+    if (lockCriteriaUnchanged) {
       extractedCriteria = baseCriteria;
     } else {
       const { safetyPatch, effectiveClearFields } = applySafetyNetNlu(
-        payload.criteriaPatch, payload.clearFields, combinedNlu
+        payload.criteriaPatch,
+        payload.clearFields,
+        combinedNlu
       );
+      clearedAll = effectiveClearFields.includes('all') || effectiveClearFields.includes('*');
       const mergedWithSafety = mergeCriteria(baseCriteria, safetyPatch, effectiveClearFields);
       const patchWithFlags: ExtractedExploreCriteria = {
         ...payload.criteriaPatch,
@@ -545,26 +1522,95 @@ export async function handleDiscoveryChat(
       extractedCriteria = mergeCriteria(mergedWithSafety, patchWithFlags);
     }
 
-    const preview = await previewFn(extractedCriteria);
-    const activeCount = countActiveDimensions(extractedCriteria);
-    const readyToExplore =
-      (payload.readyToExplore && (activeCount >= 1 || userTurnCount >= 2)) || activeCount >= 2;
-    const suggestedReplies =
-      preview.matchCount === 0
-        ? buildZeroMatchRelaxationSuggestions(extractedCriteria, language)
-        : payload.suggestedReplies.length >= 2
-          ? payload.suggestedReplies
-          : buildDefaultSuggestions(extractedCriteria, language, preview.matchCount, surface);
-    const reply = isPureNonMutatingQa
-      ? payload.reply.trim()
-      : ensureNonDeadEndReply(payload.reply, extractedCriteria, preview.matchCount, language, surface);
+    const nextEffectiveSplitTurns = clearedAll
+      ? 0
+      : !lockCriteriaUnchanged && didTurnApplyStructuredSplit(baseCriteria, extractedCriteria)
+        ? initialEffectiveSplitTurns + 1
+        : initialEffectiveSplitTurns;
+    const nextSkippedAxes = clearedAll
+      ? []
+      : removeResolvedAxesFromSkipped(workingSkippedAxes, extractedCriteria);
 
-    return buildResponse(extractedCriteria, preview, reply, suggestedReplies, readyToExplore, 'llm', model);
+    const reusePrelimStats =
+      prelimStats !== null && JSON.stringify(extractedCriteria) === prelimCriteriaKey;
+    const [preview, freshStats] = await Promise.all([
+      previewFn(extractedCriteria),
+      reusePrelimStats
+        ? Promise.resolve(prelimStats)
+        : splitStatsFn
+          ? splitStatsFn(extractedCriteria).catch(() => null)
+          : Promise.resolve(null),
+    ]);
+
+    const guidedState = await computeGuidedStateSafe({
+      criteria: extractedCriteria,
+      matchCount: preview.matchCount,
+      surface,
+      language,
+      effectiveSplitTurns: nextEffectiveSplitTurns,
+      skippedAxes: nextSkippedAxes,
+      splitStatsFn,
+      precomputedStats: preview.matchCount > 0 ? freshStats : null,
+      explainAxis: activeExplainAxis,
+      primaryAnxiety: isPureQualitativeAnxiety ? primaryAnxiety : null,
+      hasExplicitFilterMutation: !lockCriteriaUnchanged && hasExplicitFilterInTurn,
+      impliedFamilyContext,
+      axisRelevanceScores,
+    });
+
+    const readyToExplore = computeReadyToExplore({
+      surface,
+      matchCount: preview.matchCount,
+      effectiveSplitTurns: nextEffectiveSplitTurns,
+      guidanceStage: guidedState.guidanceStage,
+      criteria: extractedCriteria,
+      userTurnCount,
+      llmReadyFlag: payload.readyToExplore,
+      hasSplitStats: Boolean(splitStatsFn),
+    });
+
+    const suggestedReplies =
+      guidedState.actionPills.length > 0
+        ? guidedState.actionPills.map((p) => p.label)
+        : preview.matchCount === 0
+          ? buildZeroMatchRelaxationSuggestions(extractedCriteria, language)
+          : payload.suggestedReplies.length >= 2
+            ? payload.suggestedReplies
+            : buildDefaultSuggestions(extractedCriteria, language, preview.matchCount, surface);
+
+    const reply =
+      isPureNonMutatingQa || isPureQualitativeAnxiety || isIndifferenceOnly
+        ? payload.reply.trim()
+        : ensureNonDeadEndReply(payload.reply, extractedCriteria, preview.matchCount, language, surface);
+
+    return buildResponse(
+      extractedCriteria,
+      preview,
+      reply,
+      suggestedReplies,
+      readyToExplore,
+      'llm',
+      model,
+      undefined,
+      {
+        actionPills: guidedState.actionPills,
+        activeSplitAxis: guidedState.activeSplitAxis,
+        skippedAxes: nextSkippedAxes,
+        effectiveSplitTurns: nextEffectiveSplitTurns,
+        guidanceStage: guidedState.guidanceStage,
+      }
+    );
   }
 
+  // =========================================================================
+  // DETERMINISTIC GUIDED FALLBACK (when generative LLM is unavailable/failed)
+  // =========================================================================
   let extractedCriteria = baseCriteria;
-  if (!isPureNonMutatingQa) {
-    if (Object.keys(baseCriteria).length === 0 && userTurnCount > 1) {
+  let clearedAll = false;
+  if (!lockCriteriaUnchanged) {
+    clearedAll =
+      combinedNlu.clearFields.includes('all') || combinedNlu.clearFields.includes('*');
+    if (Object.keys(baseCriteria).length === 0 && userTurnCount > 1 && !clearedAll) {
       for (const msg of safeMessages) {
         if (msg.role !== 'user') continue;
         const step = extractCriteriaDeterministically(msg.content, language, { hasVisibleSchools });
@@ -575,26 +1621,121 @@ export async function handleDiscoveryChat(
     extractedCriteria = mergeCriteria(extractedCriteria, combinedNlu.patch, combinedNlu.clearFields);
   }
 
-  const preview = await previewFn(extractedCriteria);
+  const nextEffectiveSplitTurns = clearedAll
+    ? 0
+    : !lockCriteriaUnchanged && didTurnApplyStructuredSplit(baseCriteria, extractedCriteria)
+      ? initialEffectiveSplitTurns + 1
+      : initialEffectiveSplitTurns;
+  const nextSkippedAxes = clearedAll
+    ? []
+    : removeResolvedAxesFromSkipped(workingSkippedAxes, extractedCriteria);
+
+  const reusePrelimStats =
+    prelimStats !== null && JSON.stringify(extractedCriteria) === prelimCriteriaKey;
+  const [preview, freshStats] = await Promise.all([
+    previewFn(extractedCriteria),
+    reusePrelimStats
+      ? Promise.resolve(prelimStats)
+      : splitStatsFn
+        ? splitStatsFn(extractedCriteria).catch(() => null)
+        : Promise.resolve(null),
+  ]);
+
+  const guidedState = await computeGuidedStateSafe({
+    criteria: extractedCriteria,
+    matchCount: preview.matchCount,
+    surface,
+    language,
+    effectiveSplitTurns: nextEffectiveSplitTurns,
+    skippedAxes: nextSkippedAxes,
+    splitStatsFn,
+    precomputedStats: preview.matchCount > 0 ? freshStats : null,
+    explainAxis: activeExplainAxis,
+    primaryAnxiety: isPureQualitativeAnxiety ? primaryAnxiety : null,
+    hasExplicitFilterMutation: !lockCriteriaUnchanged && hasExplicitFilterInTurn,
+    impliedFamilyContext,
+    axisRelevanceScores,
+  });
+
   const newlyMentionedNonUs = (combinedNlu.patch.nonUsRegionsMentioned ?? []) as NonUsRegionCode[];
-  const guided = buildGuidedAdvice(
-    latestUserMsg, extractedCriteria, language, newlyMentionedNonUs, resolvedCatalogContext,
-    {
-      surface,
-      matchCount: preview.matchCount,
-      terminologyTopics: combinedNlu.terminologyTopics,
-      isVisibleSchoolQuestion: combinedNlu.isVisibleSchoolQuestion,
-      visibleSchools: safeVisibleSchools,
-      asksUnavailableOutcomes: decisionNlu.asksUnavailableOutcomes,
-    }
+  const useDeterministicTreeReply = Boolean(
+    activeExplainAxis ||
+      isPureQualitativeAnxiety ||
+      isIndifferenceOnly ||
+      (splitStatsFn &&
+        !combinedNlu.isVisibleSchoolQuestion &&
+        !(combinedNlu.isPureTerminologyQuestion && (combinedNlu.terminologyTopics?.length ?? 0) > 0))
   );
+
+  let reply: string;
+  let fallbackSuggestions: string[];
+
+  if (useDeterministicTreeReply) {
+    reply = buildDeterministicGuidedSplitReply({
+      language,
+      matchCount: preview.matchCount,
+      surface,
+      guidanceStage: guidedState.guidanceStage,
+      selectedAxis: guidedState.selectedAxis,
+      explainAxis: activeExplainAxis,
+      skippedAxisJustNow,
+      primaryAnxiety: isPureQualitativeAnxiety ? primaryAnxiety : null,
+      effectiveAidPerspective: guidedState.effectiveAidPerspective,
+      actionPills: guidedState.actionPills,
+    });
+    fallbackSuggestions = buildDefaultSuggestions(extractedCriteria, language, preview.matchCount, surface);
+  } else {
+    const guided = buildGuidedAdvice(
+      latestUserMsg,
+      extractedCriteria,
+      language,
+      newlyMentionedNonUs,
+      resolvedCatalogContext,
+      {
+        surface,
+        matchCount: preview.matchCount,
+        terminologyTopics: combinedNlu.terminologyTopics,
+        isVisibleSchoolQuestion: combinedNlu.isVisibleSchoolQuestion,
+        visibleSchools: safeVisibleSchools,
+        asksUnavailableOutcomes: decisionNlu.asksUnavailableOutcomes,
+      }
+    );
+    reply = guided.reply;
+    fallbackSuggestions = guided.suggestedReplies;
+  }
+
   const suggestedReplies =
-    preview.matchCount === 0 && !isPureNonMutatingQa
-      ? buildZeroMatchRelaxationSuggestions(extractedCriteria, language)
-      : guided.suggestedReplies;
+    guidedState.actionPills.length > 0
+      ? guidedState.actionPills.map((p) => p.label)
+      : preview.matchCount === 0 && !isPureNonMutatingQa
+        ? buildZeroMatchRelaxationSuggestions(extractedCriteria, language)
+        : fallbackSuggestions;
+
+  const readyToExplore = computeReadyToExplore({
+    surface,
+    matchCount: preview.matchCount,
+    effectiveSplitTurns: nextEffectiveSplitTurns,
+    guidanceStage: guidedState.guidanceStage,
+    criteria: extractedCriteria,
+    userTurnCount,
+    hasSplitStats: Boolean(splitStatsFn),
+  });
 
   return buildResponse(
-    extractedCriteria, preview, guided.reply, suggestedReplies,
-    countActiveDimensions(extractedCriteria) >= 1 || userTurnCount >= 2, 'guided', null
+    extractedCriteria,
+    preview,
+    reply,
+    suggestedReplies,
+    readyToExplore,
+    'guided',
+    null,
+    undefined,
+    {
+      actionPills: guidedState.actionPills,
+      activeSplitAxis: guidedState.activeSplitAxis,
+      skippedAxes: nextSkippedAxes,
+      effectiveSplitTurns: nextEffectiveSplitTurns,
+      guidanceStage: guidedState.guidanceStage,
+    }
   );
 }

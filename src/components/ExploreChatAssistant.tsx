@@ -1,16 +1,18 @@
 /**
- * @intent: Compact plain-language filter bar and collapsible non-modal right-side chat drawer on /explore (PRD-312).
- * @hard-gate: URLSearchParams is the single source of truth; syncs bidirectionally via discoveryChatStore without fabricating metrics or linking externally; preserves shared local chat continuity with /.
+ * @intent: Compact plain-language filter bar and collapsible non-modal right-side chat drawer on /explore with adaptive guided discovery continuation (PRD-312, PRD-313).
+ * @hard-gate: URLSearchParams is the single source of truth; syncs bidirectionally via discoveryChatStore (including skippedAxes, activeSplitAxis, effectiveSplitTurns, and structured actionPills) without fabricating metrics or linking externally; preserves shared local chat continuity with /.
  */
 import { useCallback, useEffect, useId, useMemo, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
 import {
   AlertCircle,
+  ArrowRight,
   ArrowUp,
   Check,
   Database,
   ExternalLink,
   GraduationCap,
+  HelpCircle,
   Loader2,
   MessageSquare,
   RotateCcw,
@@ -20,21 +22,27 @@ import {
   X,
 } from 'lucide-react';
 import type {
+  DiscoveryActionPill,
   DiscoveryChatMessage,
   DiscoveryChatRequest,
   DiscoveryChatResponse,
   DiscoveryCriteriaDelta,
+  DiscoveryGuidanceStage,
+  DiscoveryPillActionPayload,
   DiscoverySampleSchool,
   ExploreSortKey,
   ExtractedExploreCriteria,
+  GuidedSplitAxis,
   StudentBackground,
 } from '../types/explore';
 import { getAltchaHeader } from '../utils/altchaClient';
 import { getCip2Label } from '../utils/cipDictionary';
 import {
   applyCriteriaToSearchParams,
+  buildPillActionPayload,
   clearDiscoveryChat,
   EXPLORE_CRITERIA_URL_KEYS,
+  getGuidedAxisForCriterionKey,
   loadDiscoveryChat,
   parseExploreCriteriaFromSearchParams,
   removeCriterionKey,
@@ -391,6 +399,19 @@ function formatDeltaMatchSummary(
   return localize(language, `当前命中：${current} 所`, `Matches: ${current}`);
 }
 
+function hasEmbeddedPillCount(label: string, count: number): boolean {
+  const rounded = Math.round(count);
+  const raw = String(rounded);
+  const formatted = rounded.toLocaleString('en-US').replace(/,/g, ',?');
+  const withUnit = new RegExp(
+    `(?:^|[\\s·(（~约])(?:约|恢复|~)?\\s*(?:${formatted}|${raw})\\s*(?:所|schools?\\b|matches\\b)`,
+    'i'
+  );
+  if (withUnit.test(label)) return true;
+  const trailingCount = new RegExp(`·\\s*~?\\s*(?:${formatted}|${raw})\\s*$`);
+  return trailingCount.test(label);
+}
+
 export default function ExploreChatAssistant({
   language,
   searchParams,
@@ -417,6 +438,18 @@ export default function ExploreChatAssistant({
   const [sampleSchools, setSampleSchools] = useState<DiscoverySampleSchool[]>(
     initialStore.sampleSchools
   );
+  const [skippedAxes, setSkippedAxes] = useState<GuidedSplitAxis[]>(
+    initialStore.skippedAxes ?? []
+  );
+  const [activeSplitAxis, setActiveSplitAxis] = useState<GuidedSplitAxis | null>(
+    initialStore.activeSplitAxis ?? null
+  );
+  const [effectiveSplitTurns, setEffectiveSplitTurns] = useState<number>(
+    initialStore.effectiveSplitTurns ?? 0
+  );
+  const [guidanceStage, setGuidanceStage] = useState<DiscoveryGuidanceStage | null>(
+    initialStore.guidanceStage ?? null
+  );
 
   const [isDrawerOpen, setIsDrawerOpen] = useState(false);
   const [topDraft, setTopDraft] = useState('');
@@ -432,6 +465,7 @@ export default function ExploreChatAssistant({
   const messagesEndRef = useRef<HTMLDivElement | null>(null);
   const drawerTextareaRef = useRef<HTMLTextAreaElement | null>(null);
   const chatAbortRef = useRef<AbortController | null>(null);
+  const lastRequestPillActionRef = useRef<DiscoveryPillActionPayload | null>(null);
   const searchParamsRef = useRef<URLSearchParams>(searchParams);
   const isSelfStorageWriteRef = useRef(false);
 
@@ -462,6 +496,10 @@ export default function ExploreChatAssistant({
       setMessages(nextState.messages);
       setNonUrlCriteria(extractNonUrlCriteria(nextState.criteria));
       setSampleSchools(nextState.sampleSchools);
+      setSkippedAxes(nextState.skippedAxes ?? []);
+      setActiveSplitAxis(nextState.activeSplitAxis ?? null);
+      setEffectiveSplitTurns(nextState.effectiveSplitTurns ?? 0);
+      setGuidanceStage(nextState.guidanceStage ?? null);
     });
   }, []);
 
@@ -471,7 +509,13 @@ export default function ExploreChatAssistant({
       nextMessages: DiscoveryChatMessage[],
       nextCriteria: ExtractedExploreCriteria,
       nextMatchCount: number | null,
-      nextSamples: DiscoverySampleSchool[]
+      nextSamples: DiscoverySampleSchool[],
+      guidedState: {
+        skippedAxes: GuidedSplitAxis[];
+        activeSplitAxis: GuidedSplitAxis | null;
+        effectiveSplitTurns: number;
+        guidanceStage: DiscoveryGuidanceStage | null;
+      }
     ) => {
       isSelfStorageWriteRef.current = true;
       try {
@@ -480,6 +524,10 @@ export default function ExploreChatAssistant({
           criteria: nextCriteria,
           matchCount: nextMatchCount,
           sampleSchools: nextSamples,
+          skippedAxes: guidedState.skippedAxes,
+          activeSplitAxis: guidedState.activeSplitAxis,
+          effectiveSplitTurns: guidedState.effectiveSplitTurns,
+          guidanceStage: guidedState.guidanceStage,
         });
       } finally {
         window.setTimeout(() => {
@@ -492,8 +540,23 @@ export default function ExploreChatAssistant({
 
   useEffect(() => {
     if (messages.length === 0) return;
-    persistChatSnapshot(messages, liveCriteria, matchTotal, sampleSchools);
-  }, [messages, liveCriteria, matchTotal, sampleSchools, persistChatSnapshot]);
+    persistChatSnapshot(messages, liveCriteria, matchTotal, sampleSchools, {
+      skippedAxes,
+      activeSplitAxis,
+      effectiveSplitTurns,
+      guidanceStage,
+    });
+  }, [
+    messages,
+    liveCriteria,
+    matchTotal,
+    sampleSchools,
+    skippedAxes,
+    activeSplitAxis,
+    effectiveSplitTurns,
+    guidanceStage,
+    persistChatSnapshot,
+  ]);
 
   // Sync native <dialog popover="manual"> open/close state cleanly without modal backdrop
   useEffect(() => {
@@ -612,11 +675,13 @@ export default function ExploreChatAssistant({
       conversation: DiscoveryChatMessage[],
       criteriaSnapshot: ExtractedExploreCriteria,
       preTurnParams: URLSearchParams,
-      previousMatchCount: number | null
+      previousMatchCount: number | null,
+      pillAction: DiscoveryPillActionPayload | null = null
     ) => {
       chatAbortRef.current?.abort();
       const controller = new AbortController();
       chatAbortRef.current = controller;
+      lastRequestPillActionRef.current = pillAction;
 
       setIsSending(true);
       setChatError(null);
@@ -631,6 +696,10 @@ export default function ExploreChatAssistant({
         language,
         surface: 'explore',
         visibleUniversityIds: visibleUniversityIds.slice(0, 6),
+        skippedAxes,
+        activeSplitAxis,
+        effectiveSplitTurns,
+        ...(pillAction ? { pillAction } : {}),
       };
 
       try {
@@ -661,6 +730,9 @@ export default function ExploreChatAssistant({
           content: data.reply,
           createdAt: new Date().toISOString(),
           suggestedReplies: Array.isArray(data.suggestedReplies) ? data.suggestedReplies : [],
+          ...(Array.isArray(data.actionPills) && data.actionPills.length > 0
+            ? { actionPills: data.actionPills }
+            : {}),
           mode: data.mode,
           model: data.model ?? null,
           criteriaDelta: data.criteriaDelta ?? null,
@@ -670,6 +742,20 @@ export default function ExploreChatAssistant({
         const nextSamples = Array.isArray(data.sampleSchools) ? data.sampleSchools : [];
         const nextMatchCount = typeof data.matchCount === 'number' ? data.matchCount : null;
         const nextMessages = [...conversation, assistantMsg];
+        const nextSkippedAxes = Array.isArray(data.skippedAxes) ? data.skippedAxes : skippedAxes;
+        const nextActiveSplitAxis =
+          data.activeSplitAxis !== undefined ? data.activeSplitAxis : activeSplitAxis;
+        const nextEffectiveSplitTurns =
+          typeof data.effectiveSplitTurns === 'number' && Number.isFinite(data.effectiveSplitTurns)
+            ? data.effectiveSplitTurns
+            : effectiveSplitTurns;
+        const nextGuidanceStage: DiscoveryGuidanceStage | null =
+          data.guidanceStage ??
+          (nextMatchCount === 0
+            ? 'zero_match'
+            : nextMatchCount != null && nextMatchCount <= 30
+              ? 'compare'
+              : 'exploring');
 
         const nextParams = applyCriteriaToSearchParams(preTurnParams, extracted, {
           preserveFrom: false,
@@ -681,11 +767,23 @@ export default function ExploreChatAssistant({
         const combinedChangedKeys = Array.from(new Set([...deltaChangedKeys, ...urlChangedKeys]));
         const hasFilterMutation = urlChangedKeys.length > 0;
 
+        lastRequestPillActionRef.current = null;
         setMessages(nextMessages);
         setNonUrlCriteria(extractNonUrlCriteria(extracted));
         setSampleSchools(nextSamples);
+        setSkippedAxes(nextSkippedAxes);
+        setActiveSplitAxis(nextActiveSplitAxis);
+        setEffectiveSplitTurns(nextEffectiveSplitTurns);
+        setGuidanceStage(nextGuidanceStage);
 
         syncExtractedBackground(extracted.background, criteriaSnapshot.background);
+
+        const nextGuidedState = {
+          skippedAxes: nextSkippedAxes,
+          activeSplitAxis: nextActiveSplitAxis,
+          effectiveSplitTurns: nextEffectiveSplitTurns,
+          guidanceStage: nextGuidanceStage,
+        };
 
         if (hasFilterMutation) {
           const preTurnQueryString = preTurnParams.toString();
@@ -707,20 +805,36 @@ export default function ExploreChatAssistant({
                   `Synced ${combinedChangedKeys.length} filter change(s)`
                 );
           setStatusNotice({ text: countText, undoMessageId: assistantId });
-          persistChatSnapshot(nextMessages, extracted, nextMatchCount, nextSamples);
+          persistChatSnapshot(nextMessages, extracted, nextMatchCount, nextSamples, nextGuidedState);
         } else {
+          const unchangedText =
+            pillAction?.kind === 'skip'
+              ? t(
+                  '已跳过该维度，正在换一个更有区分度的角度',
+                  'Skipped that angle — trying another dimension'
+                )
+              : pillAction?.kind === 'explain'
+                ? t(
+                    '已用大白话说明区别，当前筛选条件保持不变',
+                    'Explained the difference — current filters unchanged'
+                  )
+                : t(
+                    '已回答你的问题，当前筛选条件保持不变',
+                    'Answered your question — current filters unchanged'
+                  );
           setStatusNotice({
-            text: t(
-              '已回答你的问题，当前筛选条件保持不变',
-              'Answered your question — current filters unchanged'
-            ),
+            text: unchangedText,
             undoMessageId: null,
           });
           persistChatSnapshot(
             nextMessages,
-            parseExploreCriteriaFromSearchParams(searchParamsRef.current, extractNonUrlCriteria(extracted)),
+            parseExploreCriteriaFromSearchParams(
+              searchParamsRef.current,
+              extractNonUrlCriteria(extracted)
+            ),
             matchTotal,
-            nextSamples
+            nextSamples,
+            nextGuidedState
           );
         }
       } catch (err) {
@@ -744,6 +858,9 @@ export default function ExploreChatAssistant({
     [
       language,
       visibleUniversityIds,
+      skippedAxes,
+      activeSplitAxis,
+      effectiveSplitTurns,
       syncExtractedBackground,
       setSearchParams,
       onCriteriaApplied,
@@ -774,9 +891,53 @@ export default function ExploreChatAssistant({
       if (clearSource === 'drawer') setDrawerDraft('');
       setIsDrawerOpen(true);
 
-      void requestChatReply(nextConversation, criteriaSnapshot, preTurnParams, matchTotal);
+      void requestChatReply(nextConversation, criteriaSnapshot, preTurnParams, matchTotal, null);
     },
     [isSending, nonUrlCriteria, messages, requestChatReply, matchTotal]
+  );
+
+  const handleActionPillClick = useCallback(
+    (pill: DiscoveryActionPill) => {
+      if (isSending) return;
+
+      const hasStructuredDirective = Boolean(
+        pill.actionPatch ||
+          (pill.clearFields && pill.clearFields.length > 0) ||
+          pill.skipAxis ||
+          pill.explainAxis
+      );
+
+      if (pill.navigateToExplore && !hasStructuredDirective) {
+        setIsDrawerOpen(false);
+        return;
+      }
+
+      const displayLabel = localizeZhText(language, pill.label).trim();
+      if (!displayLabel) return;
+
+      const userMsg: DiscoveryChatMessage = {
+        id: createMessageId(),
+        role: 'user',
+        content: displayLabel,
+        createdAt: new Date().toISOString(),
+      };
+
+      const preTurnParams = new URLSearchParams(searchParamsRef.current);
+      const criteriaSnapshot = parseExploreCriteriaFromSearchParams(preTurnParams, nonUrlCriteria);
+      const nextConversation = [...messages, userMsg];
+
+      setMessages(nextConversation);
+      setIsDrawerOpen(true);
+
+      void requestChatReply(
+        nextConversation,
+        criteriaSnapshot,
+        preTurnParams,
+        matchTotal,
+        buildPillActionPayload(pill)
+      );
+    },
+    [isSending, language, nonUrlCriteria, messages, requestChatReply, matchTotal]
   );
 
   const handleRetryLast = useCallback(() => {
@@ -784,7 +945,13 @@ export default function ExploreChatAssistant({
     if (messages[messages.length - 1]?.role !== 'user') return;
     const preTurnParams = new URLSearchParams(searchParamsRef.current);
     const criteriaSnapshot = parseExploreCriteriaFromSearchParams(preTurnParams, nonUrlCriteria);
-    void requestChatReply(messages, criteriaSnapshot, preTurnParams, matchTotal);
+    void requestChatReply(
+      messages,
+      criteriaSnapshot,
+      preTurnParams,
+      matchTotal,
+      lastRequestPillActionRef.current
+    );
   }, [isSending, messages, nonUrlCriteria, requestChatReply, matchTotal]);
 
   const handleUndoMessage = useCallback(
@@ -793,6 +960,7 @@ export default function ExploreChatAssistant({
       if (prevQuery === undefined) return;
       const restored = new URLSearchParams(prevQuery);
       setSearchParams(restored);
+      setActiveSplitAxis(null);
       setUndoneMessageIds((prev) => {
         const next = new Set(prev);
         next.add(messageId);
@@ -817,6 +985,11 @@ export default function ExploreChatAssistant({
       } else {
         nextCriteria = removeCriterionKey(liveCriteria, key);
       }
+      const removedAxis = getGuidedAxisForCriterionKey(key);
+      if (removedAxis) {
+        setSkippedAxes((prev) => prev.filter((axis) => axis !== removedAxis));
+        setActiveSplitAxis(null);
+      }
       const nextParams = applyCriteriaToSearchParams(searchParamsRef.current, nextCriteria, {
         preserveFrom: false,
       });
@@ -827,6 +1000,7 @@ export default function ExploreChatAssistant({
 
   const handleNewChat = useCallback(() => {
     chatAbortRef.current?.abort();
+    lastRequestPillActionRef.current = null;
     isSelfStorageWriteRef.current = true;
     try {
       clearDiscoveryChat();
@@ -838,6 +1012,10 @@ export default function ExploreChatAssistant({
     setMessages([]);
     setNonUrlCriteria({});
     setSampleSchools([]);
+    setSkippedAxes([]);
+    setActiveSplitAxis(null);
+    setEffectiveSplitTurns(0);
+    setGuidanceStage(null);
     setChatError(null);
     setIsSending(false);
     setStatusNotice(null);
@@ -1177,6 +1355,7 @@ export default function ExploreChatAssistant({
                 }
 
                 const isLatestAssistant = index === latestAssistantIndex;
+                const actionPills = msg.actionPills ?? [];
                 const replies = msg.suggestedReplies ?? [];
                 const delta = msg.criteriaDelta ?? null;
                 const hasDeltaChanges =
@@ -1282,7 +1461,109 @@ export default function ExploreChatAssistant({
                       </div>
                     </div>
 
-                    {isLatestAssistant && !isSending && replies.length > 0 && (
+                    {isLatestAssistant && !isSending && actionPills.length > 0 && (
+                      <div
+                        className="flex flex-wrap items-center gap-1.5 pl-9"
+                        role="group"
+                        aria-label={t('可选决策与快捷操作', 'Guided assistant actions')}
+                      >
+                        {actionPills.map((pill) => {
+                          const pillLabel = localizeZhText(language, pill.label);
+                          const showBadge =
+                            pill.count != null &&
+                            Number.isFinite(pill.count) &&
+                            !hasEmbeddedPillCount(pillLabel, pill.count);
+                          const countText =
+                            pill.count != null && Number.isFinite(pill.count)
+                              ? language === 'en'
+                                ? Math.round(pill.count).toLocaleString('en-US')
+                                : `${Math.round(pill.count).toLocaleString('en-US')} 所`
+                              : null;
+
+                          if (pill.kind === 'skip') {
+                            return (
+                              <button
+                                key={pill.id}
+                                type="button"
+                                onClick={() => handleActionPillClick(pill)}
+                                className="inline-flex items-center gap-1 rounded-full border border-dashed border-slate-300/90 bg-slate-50/80 px-2.5 py-1 text-left text-[11px] font-medium text-slate-500 transition-colors hover:border-slate-400 hover:bg-slate-100 hover:text-slate-700 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-slate-400 focus-visible:ring-offset-1 cursor-pointer"
+                              >
+                                <span>{pillLabel}</span>
+                              </button>
+                            );
+                          }
+
+                          if (pill.kind === 'explain') {
+                            return (
+                              <button
+                                key={pill.id}
+                                type="button"
+                                onClick={() => handleActionPillClick(pill)}
+                                className="inline-flex items-center gap-1 rounded-full border border-indigo-200/90 bg-indigo-50/70 px-2.5 py-1 text-left text-[11px] font-medium text-indigo-700 transition-colors hover:border-indigo-300 hover:bg-indigo-100/80 hover:text-indigo-900 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500 focus-visible:ring-offset-1 cursor-pointer"
+                              >
+                                <HelpCircle className="h-3 w-3 shrink-0 text-indigo-500" aria-hidden="true" />
+                                <span>{pillLabel}</span>
+                              </button>
+                            );
+                          }
+
+                          if (pill.kind === 'relax') {
+                            return (
+                              <button
+                                key={pill.id}
+                                type="button"
+                                onClick={() => handleActionPillClick(pill)}
+                                className="inline-flex items-center gap-1.5 rounded-xl border border-amber-300/90 bg-amber-50/90 px-2.5 py-1.5 text-left text-[11px] font-semibold text-amber-900 transition-colors hover:border-amber-400 hover:bg-amber-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-500 focus-visible:ring-offset-1 cursor-pointer"
+                              >
+                                <span>{pillLabel}</span>
+                                {showBadge && countText && (
+                                  <span className="shrink-0 rounded-full bg-amber-200/80 px-1.5 py-0.5 text-[10px] font-semibold text-amber-950 tabular-nums">
+                                    {countText}
+                                  </span>
+                                )}
+                              </button>
+                            );
+                          }
+
+                          if (pill.kind === 'action' && pill.navigateToExplore) {
+                            return (
+                              <button
+                                key={pill.id}
+                                type="button"
+                                onClick={() => handleActionPillClick(pill)}
+                                className="inline-flex items-center gap-1 rounded-full border border-blue-200 bg-blue-50/80 px-2.5 py-1 text-left text-[11px] font-semibold text-blue-700 transition-colors hover:border-blue-300 hover:bg-blue-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 focus-visible:ring-offset-1 cursor-pointer"
+                              >
+                                <span>{pillLabel}</span>
+                                <ArrowRight className="h-3 w-3 shrink-0" aria-hidden="true" />
+                              </button>
+                            );
+                          }
+
+                          const isSplitStyle = pill.kind === 'split' || pill.kind === 'proxy_split';
+                          return (
+                            <button
+                              key={pill.id}
+                              type="button"
+                              onClick={() => handleActionPillClick(pill)}
+                              className={`inline-flex items-center gap-1.5 rounded-xl border px-2.5 py-1.5 text-left text-[11px] shadow-2xs transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 focus-visible:ring-offset-1 cursor-pointer ${
+                                isSplitStyle
+                                  ? 'border-blue-200/90 bg-white font-semibold text-slate-800 hover:border-blue-400 hover:bg-blue-50/75 hover:text-blue-900'
+                                  : 'border-slate-200/90 bg-white font-medium text-slate-700 hover:border-blue-300 hover:bg-blue-50 hover:text-blue-800'
+                              }`}
+                            >
+                              <span>{pillLabel}</span>
+                              {showBadge && countText && (
+                                <span className="shrink-0 rounded-full border border-blue-100 bg-blue-50/90 px-1.5 py-0.5 text-[10px] font-semibold text-blue-700 tabular-nums">
+                                  {countText}
+                                </span>
+                              )}
+                            </button>
+                          );
+                        })}
+                      </div>
+                    )}
+
+                    {isLatestAssistant && !isSending && actionPills.length === 0 && replies.length > 0 && (
                       <div className="flex flex-wrap gap-1.5 pl-9">
                         {replies.map((reply) => {
                           const localizedReply = localizeZhText(language, reply);
@@ -1291,7 +1572,7 @@ export default function ExploreChatAssistant({
                               key={reply}
                               type="button"
                               onClick={() => handleSend(localizedReply, 'pill')}
-                              className="rounded-full border border-slate-200 bg-white px-2.5 py-1 text-left text-[11px] font-medium text-slate-700 transition-colors hover:border-blue-300 hover:bg-blue-50 hover:text-blue-800 cursor-pointer"
+                              className="rounded-full border border-slate-200 bg-white px-2.5 py-1 text-left text-[11px] font-medium text-slate-700 transition-colors hover:border-blue-300 hover:bg-blue-50 hover:text-blue-800 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 focus-visible:ring-offset-1 cursor-pointer"
                             >
                               {localizedReply}
                             </button>

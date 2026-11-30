@@ -1,6 +1,6 @@
 /**
- * @intent: Local persistence and bidirectional URL codec for conversational university discovery across `/` and `/explore` (PRD-309, PRD-312).
- * @hard-gate: Keep criteria serialization aligned 1:1 with `/explore` URL query params and `/api/explore/universities` filters; preserve `DISCOVERY_CHAT_STORAGE_KEY` for session continuity.
+ * @intent: Local persistence and bidirectional URL codec for conversational university discovery across `/` and `/explore` (PRD-309, PRD-312, PRD-313).
+ * @hard-gate: Keep criteria serialization aligned 1:1 with `/explore` URL query params and `/api/explore/universities` filters; preserve `DISCOVERY_CHAT_STORAGE_KEY` for session continuity across guided split state and action pills.
  */
 import type {
   AcceptanceTierBucket,
@@ -8,12 +8,17 @@ import type {
   AidPolicyFilter,
   CampusSizeBucket,
   ControlType,
+  DiscoveryActionPill,
   DiscoveryChatMessage,
   DiscoveryChatMode,
   DiscoveryCriteriaDelta,
+  DiscoveryGuidanceStage,
+  DiscoveryPillActionPayload,
+  DiscoveryPillKind,
   DiscoverySampleSchool,
   ExploreSortKey,
   ExtractedExploreCriteria,
+  GuidedSplitAxis,
   NicheGradeTier,
   SubjectRankingSource,
   UsCensusRegion,
@@ -65,6 +70,10 @@ export interface DiscoveryChatState {
   criteria: ExtractedExploreCriteria;
   matchCount: number | null;
   sampleSchools: DiscoverySampleSchool[];
+  skippedAxes?: GuidedSplitAxis[];
+  activeSplitAxis?: GuidedSplitAxis | null;
+  effectiveSplitTurns?: number;
+  guidanceStage?: DiscoveryGuidanceStage | null;
 }
 
 export const VALID_SORT_KEYS: ReadonlySet<ExploreSortKey> = new Set([
@@ -142,6 +151,32 @@ const VALID_AID_POLICIES: ReadonlySet<AidPolicyFilter> = new Set([
   'no_loan',
 ]);
 
+const VALID_GUIDED_SPLIT_AXES: ReadonlySet<GuidedSplitAxis> = new Set([
+  'budget',
+  'school_type',
+  'selectivity_outcomes',
+  'major_cluster',
+  'financial_aid',
+  'ranking_tier',
+  'region',
+]);
+
+const VALID_PILL_KINDS: ReadonlySet<DiscoveryPillKind> = new Set([
+  'split',
+  'proxy_split',
+  'skip',
+  'explain',
+  'action',
+  'relax',
+]);
+
+const VALID_GUIDANCE_STAGES: ReadonlySet<DiscoveryGuidanceStage> = new Set([
+  'exploring',
+  'converged',
+  'compare',
+  'zero_match',
+]);
+
 function isValidControlType(value: unknown): value is ControlType {
   return value === 'PUBLIC' || value === 'PRIVATE_NONPROFIT';
 }
@@ -152,6 +187,18 @@ function isValidSortKey(value: unknown): value is ExploreSortKey {
 
 function isValidMode(value: unknown): value is DiscoveryChatMode {
   return value === 'llm' || value === 'guided';
+}
+
+function isValidGuidedSplitAxis(value: unknown): value is GuidedSplitAxis {
+  return typeof value === 'string' && VALID_GUIDED_SPLIT_AXES.has(value as GuidedSplitAxis);
+}
+
+function isValidPillKind(value: unknown): value is DiscoveryPillKind {
+  return typeof value === 'string' && VALID_PILL_KINDS.has(value as DiscoveryPillKind);
+}
+
+function isValidGuidanceStage(value: unknown): value is DiscoveryGuidanceStage {
+  return typeof value === 'string' && VALID_GUIDANCE_STAGES.has(value as DiscoveryGuidanceStage);
 }
 
 function parseOptionalBoundedNumber(value: unknown, min: number, max: number): number | undefined {
@@ -244,6 +291,10 @@ export function createEmptyDiscoveryChatState(): DiscoveryChatState {
     criteria: {},
     matchCount: null,
     sampleSchools: [],
+    skippedAxes: [],
+    activeSplitAxis: null,
+    effectiveSplitTurns: 0,
+    guidanceStage: null,
   };
 }
 
@@ -421,6 +472,120 @@ function sanitizeCriteriaDelta(raw: unknown): DiscoveryCriteriaDelta | null | un
   };
 }
 
+function sanitizeSkippedAxes(raw: unknown): GuidedSplitAxis[] {
+  return sanitizeEnumArray(raw, VALID_GUIDED_SPLIT_AXES, 'lower') ?? [];
+}
+
+function sanitizeActionPills(raw: unknown): DiscoveryActionPill[] | undefined {
+  if (!Array.isArray(raw)) return undefined;
+  const pills: DiscoveryActionPill[] = [];
+  const seen = new Set<string>();
+  for (const entry of raw) {
+    if (!entry || typeof entry !== 'object') continue;
+    const obj = entry as Record<string, unknown>;
+    if (typeof obj.id !== 'string' || !obj.id.trim()) continue;
+    if (typeof obj.label !== 'string' || !obj.label.trim()) continue;
+    if (!isValidPillKind(obj.kind)) continue;
+    const id = obj.id.trim();
+    if (seen.has(id)) continue;
+    seen.add(id);
+
+    const axis = isValidGuidedSplitAxis(obj.axis) ? obj.axis : undefined;
+    const count =
+      typeof obj.count === 'number' && Number.isFinite(obj.count) && obj.count >= 0
+        ? Math.round(obj.count)
+        : obj.count === null
+          ? null
+          : undefined;
+    const rawPatch =
+      obj.actionPatch && typeof obj.actionPatch === 'object'
+        ? sanitizeCriteria(obj.actionPatch)
+        : undefined;
+    const actionPatch =
+      rawPatch && Object.keys(rawPatch).length > 0 ? rawPatch : undefined;
+    const clearFields = sanitizeStringArray(obj.clearFields, false);
+    const skipAxis = isValidGuidedSplitAxis(obj.skipAxis) ? obj.skipAxis : undefined;
+    const explainAxis = isValidGuidedSplitAxis(obj.explainAxis) ? obj.explainAxis : undefined;
+    const navigateToExplore = obj.navigateToExplore === true ? true : undefined;
+
+    pills.push({
+      id,
+      label: obj.label.trim(),
+      kind: obj.kind,
+      ...(axis ? { axis } : {}),
+      ...(count !== undefined ? { count } : {}),
+      ...(actionPatch ? { actionPatch } : {}),
+      ...(clearFields ? { clearFields } : {}),
+      ...(skipAxis ? { skipAxis } : {}),
+      ...(explainAxis ? { explainAxis } : {}),
+      ...(navigateToExplore ? { navigateToExplore } : {}),
+    });
+  }
+  return pills.length > 0 ? pills : undefined;
+}
+
+export function buildPillActionPayload(
+  pill: DiscoveryActionPill
+): DiscoveryPillActionPayload {
+  return {
+    id: pill.id,
+    kind: pill.kind,
+    ...(pill.axis ? { axis: pill.axis } : {}),
+    ...(pill.actionPatch ? { actionPatch: pill.actionPatch } : {}),
+    ...(pill.clearFields && pill.clearFields.length > 0
+      ? { clearFields: [...pill.clearFields] }
+      : {}),
+    ...(pill.skipAxis ? { skipAxis: pill.skipAxis } : {}),
+    ...(pill.explainAxis ? { explainAxis: pill.explainAxis } : {}),
+  };
+}
+
+export function getGuidedAxisForCriterionKey(key: string): GuidedSplitAxis | null {
+  switch (key) {
+    case 'minCoa':
+    case 'maxCoa':
+    case 'minNetPrice':
+    case 'maxNetPrice':
+    case 'annualBudgetUsd':
+      return 'budget';
+    case 'control':
+    case 'usnCategory':
+    case 'usnCategories':
+    case 'size':
+    case 'sizes':
+      return 'school_type';
+    case 'acceptTier':
+    case 'acceptTiers':
+    case 'gradRateMin':
+    case 'retentionMin':
+    case 'satMin':
+    case 'satMax':
+    case 'actMin':
+    case 'actMax':
+    case 'satRange':
+    case 'actRange':
+      return 'selectivity_outcomes';
+    case 'cip':
+      return 'major_cluster';
+    case 'aidPerspective':
+    case 'aidPolicy':
+    case 'aidPolicies':
+    case 'meritAid':
+    case 'minAvgAid':
+      return 'financial_aid';
+    case 'rankMax':
+    case 'onlyRanked':
+      return 'ranking_tier';
+    case 'region':
+    case 'regions':
+    case 'state':
+    case 'states':
+      return 'region';
+    default:
+      return null;
+  }
+}
+
 function sanitizeMessages(raw: unknown): DiscoveryChatMessage[] {
   if (!Array.isArray(raw)) return [];
   const messages: DiscoveryChatMessage[] = [];
@@ -432,6 +597,7 @@ function sanitizeMessages(raw: unknown): DiscoveryChatMessage[] {
     const id = typeof obj.id === 'string' && obj.id.trim() ? obj.id : `msg_${messages.length}`;
     const createdAt = typeof obj.createdAt === 'string' && obj.createdAt ? obj.createdAt : new Date().toISOString();
     const suggestedReplies = sanitizeStringArray(obj.suggestedReplies, false);
+    const actionPills = sanitizeActionPills(obj.actionPills);
     const mode = isValidMode(obj.mode) ? obj.mode : undefined;
     const model = typeof obj.model === 'string' ? obj.model : obj.model === null ? null : undefined;
     const criteriaDelta = sanitizeCriteriaDelta(obj.criteriaDelta);
@@ -442,6 +608,7 @@ function sanitizeMessages(raw: unknown): DiscoveryChatMessage[] {
       content: obj.content,
       createdAt,
       ...(suggestedReplies ? { suggestedReplies } : {}),
+      ...(actionPills ? { actionPills } : {}),
       ...(mode ? { mode } : {}),
       ...(model !== undefined ? { model } : {}),
       ...(criteriaDelta !== undefined ? { criteriaDelta } : {}),
@@ -523,12 +690,26 @@ export function loadDiscoveryChat(): DiscoveryChatState {
       typeof parsed.matchCount === 'number' && Number.isFinite(parsed.matchCount) && parsed.matchCount >= 0
         ? Math.round(parsed.matchCount)
         : null;
+    const effectiveSplitTurns =
+      typeof parsed.effectiveSplitTurns === 'number' &&
+      Number.isFinite(parsed.effectiveSplitTurns) &&
+      parsed.effectiveSplitTurns >= 0
+        ? Math.round(parsed.effectiveSplitTurns)
+        : 0;
 
     return {
       messages: sanitizeMessages(parsed.messages),
       criteria: sanitizeCriteria(parsed.criteria),
       matchCount,
       sampleSchools: sanitizeSampleSchools(parsed.sampleSchools),
+      skippedAxes: sanitizeSkippedAxes(parsed.skippedAxes),
+      activeSplitAxis: isValidGuidedSplitAxis(parsed.activeSplitAxis)
+        ? parsed.activeSplitAxis
+        : null,
+      effectiveSplitTurns,
+      guidanceStage: isValidGuidanceStage(parsed.guidanceStage)
+        ? parsed.guidanceStage
+        : null,
     };
   } catch {
     return createEmptyDiscoveryChatState();
@@ -538,7 +719,31 @@ export function loadDiscoveryChat(): DiscoveryChatState {
 export function saveDiscoveryChat(state: DiscoveryChatState): void {
   if (typeof window === 'undefined') return;
   try {
-    window.localStorage.setItem(DISCOVERY_CHAT_STORAGE_KEY, JSON.stringify(state));
+    const normalized: DiscoveryChatState = {
+      messages: sanitizeMessages(state.messages),
+      criteria: sanitizeCriteria(state.criteria),
+      matchCount:
+        typeof state.matchCount === 'number' &&
+        Number.isFinite(state.matchCount) &&
+        state.matchCount >= 0
+          ? Math.round(state.matchCount)
+          : null,
+      sampleSchools: sanitizeSampleSchools(state.sampleSchools),
+      skippedAxes: sanitizeSkippedAxes(state.skippedAxes),
+      activeSplitAxis: isValidGuidedSplitAxis(state.activeSplitAxis)
+        ? state.activeSplitAxis
+        : null,
+      effectiveSplitTurns:
+        typeof state.effectiveSplitTurns === 'number' &&
+        Number.isFinite(state.effectiveSplitTurns) &&
+        state.effectiveSplitTurns >= 0
+          ? Math.round(state.effectiveSplitTurns)
+          : 0,
+      guidanceStage: isValidGuidanceStage(state.guidanceStage)
+        ? state.guidanceStage
+        : null,
+    };
+    window.localStorage.setItem(DISCOVERY_CHAT_STORAGE_KEY, JSON.stringify(normalized));
     emitDiscoveryChatSync();
   } catch {
     // Ignore storage quota or restricted-mode errors

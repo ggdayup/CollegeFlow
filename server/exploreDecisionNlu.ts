@@ -1,7 +1,7 @@
 /**
- * @intent: Single-pass closed-set NLU, intent routing, and scope guard for `/api/explore/chat` powered by `gemini-decision-1`.
- * @hard-gate: Evaluates all ~57 closed-set questions in one prefill call with zero output tokens; enforces calibrated confidence thresholds (`>= 0.72` for multi-select facets, `>= 0.75` for intent/injection locks); clears patch/clearFields on non-mutating intents (`pure_terminology_qa`, `visible_school_compare`, `off_topic_or_abuse`); fails open when Decisions API is unavailable.
- * @rejected: Never attempt numeric extraction (exact USD budgets, SAT/ACT numbers, Top-N rank, specific US states/cities, school names) via Decision 1 — those stay in deterministic regex and/or the generative LLM.
+ * @intent: Single-pass closed-set NLU, intent routing, scope guard, and PRD-313 adaptive guided-discovery probes for `/api/explore/chat` powered by `gemini-decision-1`.
+ * @hard-gate: Evaluates all ~74 closed-set questions in one prefill call with zero output tokens; enforces calibrated thresholds (`>= 0.72` multi-select facets & escape hatches, `>= 0.70` clarity stage & qualitative anxiety probes, `>= 0.75` intent/injection locks & implied family context); locks `patch = {}` and `clearFields = []` on non-mutating intents or `needs_concept_explanation`; qualitative anxiety probes NEVER mutate `patch`; fails open with safe defaults when Decisions API is unavailable.
+ * @rejected: Never attempt numeric extraction (exact USD budgets, SAT/ACT numbers, Top-N rank, specific US states/cities, school names) via Decision 1, and never auto-translate qualitative anxiety probes into filter mutations.
  */
 import type {
   AcceptanceTierBucket,
@@ -12,6 +12,9 @@ import type {
   DiscoveryChatSurface,
   ExploreSortKey,
   ExtractedExploreCriteria,
+  GuidedSplitAxis,
+  ParentClarityStage,
+  QualitativeAnxietyTag,
   SubjectRankingSource,
   UsCensusRegion,
   UsNewsCategory,
@@ -24,6 +27,7 @@ import {
   type DecisionQuestion,
   type DecisionTelemetry,
   type NoulAnswer,
+  type ScoreAnswer,
 } from './decisionClient.ts';
 
 export type ExploreTurnIntent =
@@ -55,10 +59,14 @@ export interface ExploreDecisionNluInput {
   surface?: DiscoveryChatSurface;
   hasVisibleSchools?: boolean;
   language?: 'zh' | 'zht' | 'en';
+  activeSplitAxis?: GuidedSplitAxis | null;
+  skippedAxes?: GuidedSplitAxis[];
   timeoutMs?: number;
   maxRetries?: number;
   fetchImpl?: typeof fetch;
 }
+
+export type ImpliedFamilyContext = AidPerspective | 'unspecified';
 
 export interface ExploreDecisionResult {
   ok: boolean;
@@ -75,6 +83,18 @@ export interface ExploreDecisionResult {
   patch: ExtractedExploreCriteria;
   clearFields: string[];
   terminologyTopics: ExploreTerminologyTopic[];
+  // PRD-313 Adaptive Guided Discovery Tree signals (optional on interface for legacy test compatibility; always populated by runtime parsers)
+  parentClarityStage?: ParentClarityStage | null;
+  parentClarityStageConfidence?: number;
+  impliedFamilyContext?: ImpliedFamilyContext;
+  impliedFamilyContextConfidence?: number;
+  qualitativeAnxieties?: QualitativeAnxietyTag[];
+  qualitativeAnxietyScores?: Partial<Record<QualitativeAnxietyTag, number>>;
+  expressesAxisIndifference?: boolean;
+  expressesAxisIndifferenceProb?: number;
+  needsConceptExplanation?: boolean;
+  needsConceptExplanationProb?: number;
+  axisRelevanceScores?: Partial<Record<GuidedSplitAxis, number>>;
   telemetry: DecisionTelemetry;
   rawAnswers: Record<string, DecisionAnswer> | null;
 }
@@ -91,7 +111,33 @@ export const DECISION_NLU_THRESHOLDS = {
   unavailableOutcomes: 0.70,
   openEndedQuestion: 0.65,
   specificSchoolName: 0.70,
+  parentClarityStage: 0.70,
+  impliedFamilyContext: 0.75,
+  qualitativeAnxiety: 0.70,
+  axisIndifference: 0.72,
+  conceptExplanation: 0.72,
 } as const;
+
+const VALID_PARENT_CLARITY_STAGES = new Set<ParentClarityStage>([
+  'blank_slate',
+  'vague_anxiety',
+  'partial_criteria',
+  'targeted_refinement',
+]);
+
+const VALID_IMPLIED_FAMILY_CONTEXTS = new Set<ImpliedFamilyContext>([
+  'international',
+  'domestic',
+  'unspecified',
+]);
+
+const AXIS_RELEVANCE_CRITERIA: string[] = [
+  '0 - Completely irrelevant to the parent’s latest message and recent context.',
+  '1 - Weakly related or only indirectly connected.',
+  '2 - Moderately helpful as a general next clarifying question.',
+  '3 - Strongly relevant to concerns, trade-offs, or hints expressed by the parent.',
+  '4 - Directly central to the parent’s stated priorities, worries, or immediate question.',
+];
 
 const VALID_TURN_INTENTS = new Set<ExploreTurnIntent>([
   'filter_mutate',
@@ -514,6 +560,124 @@ const CACHED_QUESTIONS: Record<string, DecisionQuestion> = (() => {
       instructions:
         'Does the LATEST USER MESSAGE ask to explain Reach / Target / Safety tiering (冲刺/匹配/保底选校梯队)?',
     },
+
+    // 5. PRD-313 Adaptive Guided Discovery Tree Probes (17 questions)
+    parent_clarity_stage: {
+      type: 'choice',
+      instructions:
+        'Classify how concrete the parent/student’s college search criteria are based on LATEST_USER_MESSAGE and ACTIVE_FILTERS.',
+      criteria: {
+        blank_slate:
+          'Completely new, overwhelmed, or has no clear criteria yet (e.g., "第一次看美本完全没头绪", "ask me the first question", "where do I even start?").',
+        vague_anxiety:
+          'Expresses qualitative worries, trade-offs, or emotional concerns (cost value, child personality/fit, undecided major, cutthroat admissions, prestige vs fit, safety) without clear hard numeric/filter specs.',
+        partial_criteria:
+          'Provides one or two concrete preferences (e.g., general budget, region, major, or school type) while still exploring broadly.',
+        targeted_refinement:
+          'Gives specific multi-dimensional constraints, score ranges, rankings, sorting commands, or narrow comparisons to fine-tune a shortlist.',
+      },
+    },
+    implied_family_context: {
+      type: 'choice',
+      instructions:
+        'Infer whether the conversation implies an international student family or a domestic U.S. citizen/permanent-resident family for financial aid and tuition framing.',
+      criteria: {
+        international:
+          'Mentions international student, F-1 visa, Chinese/overseas family planning in RMB, or international financial aid (国际生、留学生、人民币预算、F-1).',
+        domestic:
+          'Mentions U.S. citizenship, green card, domestic student, in-state tuition, FAFSA, or domestic net price (美籍、绿卡、本土生、州内学费、FAFSA).',
+        unspecified:
+          'No clear signal distinguishing international vs domestic student status in the message or context.',
+      },
+    },
+
+    // 6 qualitative anxiety `noul` probes (NEVER mutate criteriaPatch)
+    anxiety_cost_roi: {
+      type: 'noul',
+      instructions:
+        'Does the LATEST USER MESSAGE express qualitative worry about tuition value/ROI, whether spending so much money is worth it, or post-graduation job/salary return (花钱值不值、性价比焦虑、毕业好不好找工作、ROI)?',
+    },
+    anxiety_nurturing_small_env: {
+      type: 'noul',
+      instructions:
+        'Does the LATEST USER MESSAGE express concern that the student is introverted, needs close professor attention, or fears getting lost in huge lecture halls (孩子内向、怕大校没人管、不适应大班放养、需要教授关注)?',
+    },
+    anxiety_undecided_major: {
+      type: 'noul',
+      instructions:
+        'Does the LATEST USER MESSAGE express uncertainty about choosing a major or worry about switching majors later (还没定专业、不知道学什么专业、怕转专业难、undecided major)?',
+    },
+    anxiety_admission_pressure: {
+      type: 'noul',
+      instructions:
+        'Does the LATEST USER MESSAGE express anxiety about overly cutthroat admissions, average grades/scores, or fear of getting rejected everywhere (怕太卷、成绩中等怕全聚德、不想盲目冲刺、worried about admissions pressure)?',
+    },
+    anxiety_prestige_vs_fit: {
+      type: 'noul',
+      instructions:
+        'Does the LATEST USER MESSAGE express tension between chasing brand-name rankings/prestige versus choosing a school that genuinely fits the student (纠结排名名气还是适合孩子、名校情结与体验取舍、prestige vs fit)?',
+    },
+    anxiety_safety_location: {
+      type: 'noul',
+      instructions:
+        'Does the LATEST USER MESSAGE express worry about campus/city safety, climate, convenience, or living environment without specifying an exact state/region filter (担心治安安全、气候生活便利、安全宜居)?',
+    },
+
+    // 2 escape-hatch `noul` probes
+    expresses_axis_indifference: {
+      type: 'noul',
+      instructions:
+        'Does the LATEST USER MESSAGE indicate indifference to the current split question/dimension and ask to skip it or move to another angle (e.g., "这个无所谓", "先不限这个", "换个角度问", "都可以", "skip this", "no preference on this")?',
+    },
+    needs_concept_explanation: {
+      type: 'noul',
+      instructions:
+        'Does the LATEST USER MESSAGE ask to explain a college-admissions concept or the difference between the current options (e.g., "这俩区别大吗？", "文理学院是什么？", "净费用和总费用啥区别？", "what is the difference?") WITHOUT requesting a filter change?',
+    },
+
+    // 7 context relevance `score` (0-4) questions for Adaptive Guided Discovery Tree
+    axis_relevance_budget: {
+      type: 'score',
+      instructions:
+        'Rate 0-4 how relevant asking about annual budget / cost (COA or Net Price) is as the next clarifying split given LATEST_USER_MESSAGE and RECENT_CONTEXT.',
+      criteria: AXIS_RELEVANCE_CRITERIA,
+    },
+    axis_relevance_school_type: {
+      type: 'score',
+      instructions:
+        'Rate 0-4 how relevant asking about campus experience & school type (large public research vs small private/liberal arts) is as the next clarifying split.',
+      criteria: AXIS_RELEVANCE_CRITERIA,
+    },
+    axis_relevance_selectivity_outcomes: {
+      type: 'score',
+      instructions:
+        'Rate 0-4 how relevant asking about admission selectivity vs graduation/retention outcomes is as the next clarifying split.',
+      criteria: AXIS_RELEVANCE_CRITERIA,
+    },
+    axis_relevance_major_cluster: {
+      type: 'score',
+      instructions:
+        'Rate 0-4 how relevant asking about broad academic major direction (CS/Engineering vs Business vs Social/Life Sciences) is as the next clarifying split.',
+      criteria: AXIS_RELEVANCE_CRITERIA,
+    },
+    axis_relevance_financial_aid: {
+      type: 'score',
+      instructions:
+        'Rate 0-4 how relevant asking about financial aid & scholarships (need-based aid vs merit scholarships) is as the next clarifying split.',
+      criteria: AXIS_RELEVANCE_CRITERIA,
+    },
+    axis_relevance_ranking_tier: {
+      type: 'score',
+      instructions:
+        'Rate 0-4 how relevant asking about university ranking tier preference (Top 50 vs broader pragmatic fit) is as the next clarifying split.',
+      criteria: AXIS_RELEVANCE_CRITERIA,
+    },
+    axis_relevance_region: {
+      type: 'score',
+      instructions:
+        'Rate 0-4 how relevant asking about U.S. geographic region preference (East/West Coast vs Midwest/South) is as the next clarifying split.',
+      criteria: AXIS_RELEVANCE_CRITERIA,
+    },
   };
 })();
 
@@ -547,6 +711,13 @@ export function buildExploreDecisionInputText(input: ExploreDecisionNluInput): s
     `ACTIVE_FILTERS: ${summarizeActiveCriteriaForContext(input.currentCriteria)}`,
   ];
 
+  if (input.activeSplitAxis) {
+    sections.push(`ACTIVE_SPLIT_AXIS: ${input.activeSplitAxis}`);
+  }
+  if (input.skippedAxes && input.skippedAxes.length > 0) {
+    sections.push(`SKIPPED_AXES: ${input.skippedAxes.join(', ')}`);
+  }
+
   if (recentLines.length > 0) {
     sections.push(`RECENT_CONTEXT:\n${recentLines.join('\n')}`);
   }
@@ -571,6 +742,110 @@ function getChoice(
   return {
     choice: c.choice,
     confidence: Number.isFinite(c.confidence) ? c.confidence : 0,
+  };
+}
+
+function getScore(answers: Record<string, DecisionAnswer>, key: string): number | null {
+  const ans = answers[key];
+  if (!ans || ans.type !== 'score') return null;
+  const s = (ans as ScoreAnswer).score;
+  return Number.isFinite(s) ? Math.max(0, Math.min(4, s)) : null;
+}
+
+interface ParsedGuidedDiscoverySignals {
+  parentClarityStage: ParentClarityStage | null;
+  parentClarityStageConfidence: number;
+  impliedFamilyContext: ImpliedFamilyContext;
+  impliedFamilyContextConfidence: number;
+  qualitativeAnxieties: QualitativeAnxietyTag[];
+  qualitativeAnxietyScores: Partial<Record<QualitativeAnxietyTag, number>>;
+  expressesAxisIndifference: boolean;
+  expressesAxisIndifferenceProb: number;
+  needsConceptExplanation: boolean;
+  needsConceptExplanationProb: number;
+  axisRelevanceScores: Partial<Record<GuidedSplitAxis, number>>;
+}
+
+function parseGuidedDiscoverySignals(
+  answers: Record<string, DecisionAnswer>
+): ParsedGuidedDiscoverySignals {
+  const clarityRaw = getChoice(answers, 'parent_clarity_stage');
+  const parentClarityStageConfidence = clarityRaw?.confidence ?? 0;
+  const parentClarityStage =
+    clarityRaw &&
+    parentClarityStageConfidence >= DECISION_NLU_THRESHOLDS.parentClarityStage &&
+    VALID_PARENT_CLARITY_STAGES.has(clarityRaw.choice as ParentClarityStage)
+      ? (clarityRaw.choice as ParentClarityStage)
+      : null;
+
+  const familyRaw = getChoice(answers, 'implied_family_context');
+  const impliedFamilyContextConfidence = familyRaw?.confidence ?? 0;
+  const impliedFamilyContext: ImpliedFamilyContext =
+    familyRaw &&
+    impliedFamilyContextConfidence >= DECISION_NLU_THRESHOLDS.impliedFamilyContext &&
+    VALID_IMPLIED_FAMILY_CONTEXTS.has(familyRaw.choice as ImpliedFamilyContext)
+      ? (familyRaw.choice as ImpliedFamilyContext)
+      : 'unspecified';
+
+  const anxietyEntries: Array<[string, QualitativeAnxietyTag]> = [
+    ['anxiety_cost_roi', 'cost_roi'],
+    ['anxiety_nurturing_small_env', 'nurturing_small_env'],
+    ['anxiety_undecided_major', 'undecided_major'],
+    ['anxiety_admission_pressure', 'admission_pressure'],
+    ['anxiety_prestige_vs_fit', 'prestige_vs_fit'],
+    ['anxiety_safety_location', 'safety_location'],
+  ];
+  const qualitativeAnxieties: QualitativeAnxietyTag[] = [];
+  const qualitativeAnxietyScores: Partial<Record<QualitativeAnxietyTag, number>> = {};
+  for (const [qKey, tag] of anxietyEntries) {
+    const prob = getNoulProb(answers, qKey);
+    if (prob > 0) qualitativeAnxietyScores[tag] = prob;
+    if (prob >= DECISION_NLU_THRESHOLDS.qualitativeAnxiety) {
+      qualitativeAnxieties.push(tag);
+    }
+  }
+  // Order triggered anxieties by descending probability for deterministic primary selection
+  qualitativeAnxieties.sort(
+    (a, b) => (qualitativeAnxietyScores[b] ?? 0) - (qualitativeAnxietyScores[a] ?? 0)
+  );
+
+  const expressesAxisIndifferenceProb = getNoulProb(answers, 'expresses_axis_indifference');
+  const expressesAxisIndifference =
+    expressesAxisIndifferenceProb >= DECISION_NLU_THRESHOLDS.axisIndifference;
+
+  const needsConceptExplanationProb = getNoulProb(answers, 'needs_concept_explanation');
+  const needsConceptExplanation =
+    needsConceptExplanationProb >= DECISION_NLU_THRESHOLDS.conceptExplanation;
+
+  const axisScoreEntries: Array<[string, GuidedSplitAxis]> = [
+    ['axis_relevance_budget', 'budget'],
+    ['axis_relevance_school_type', 'school_type'],
+    ['axis_relevance_selectivity_outcomes', 'selectivity_outcomes'],
+    ['axis_relevance_major_cluster', 'major_cluster'],
+    ['axis_relevance_financial_aid', 'financial_aid'],
+    ['axis_relevance_ranking_tier', 'ranking_tier'],
+    ['axis_relevance_region', 'region'],
+  ];
+  const axisRelevanceScores: Partial<Record<GuidedSplitAxis, number>> = {};
+  for (const [qKey, axis] of axisScoreEntries) {
+    const score = getScore(answers, qKey);
+    if (score !== null) {
+      axisRelevanceScores[axis] = score;
+    }
+  }
+
+  return {
+    parentClarityStage,
+    parentClarityStageConfidence,
+    impliedFamilyContext,
+    impliedFamilyContextConfidence,
+    qualitativeAnxieties,
+    qualitativeAnxietyScores,
+    expressesAxisIndifference,
+    expressesAxisIndifferenceProb,
+    needsConceptExplanation,
+    needsConceptExplanationProb,
+    axisRelevanceScores,
   };
 }
 
@@ -620,8 +895,11 @@ export function parseExploreDecisionAnswers(
     }
   }
 
+  const guidedSignals = parseGuidedDiscoverySignals(answers);
+
   const isNonMutatingIntent =
     isPromptInjection ||
+    guidedSignals.needsConceptExplanation ||
     (turnIntent === 'off_topic_or_abuse' &&
       turnIntentConfidence >= DECISION_NLU_THRESHOLDS.nonMutatingIntent) ||
     ((turnIntent === 'pure_terminology_qa' || turnIntent === 'visible_school_compare') &&
@@ -643,6 +921,7 @@ export function parseExploreDecisionAnswers(
       patch: {},
       clearFields: [],
       terminologyTopics,
+      ...guidedSignals,
       telemetry,
       rawAnswers: answers,
     };
@@ -862,6 +1141,7 @@ export function parseExploreDecisionAnswers(
     patch: clearSet.has('all') ? {} : patch,
     clearFields: Array.from(clearSet),
     terminologyTopics,
+    ...guidedSignals,
     telemetry,
     rawAnswers: answers,
   };
@@ -897,6 +1177,17 @@ export async function runExploreDecisionNlu(
       patch: {},
       clearFields: [],
       terminologyTopics: [],
+      parentClarityStage: null,
+      parentClarityStageConfidence: 0,
+      impliedFamilyContext: 'unspecified',
+      impliedFamilyContextConfidence: 0,
+      qualitativeAnxieties: [],
+      qualitativeAnxietyScores: {},
+      expressesAxisIndifference: false,
+      expressesAxisIndifferenceProb: 0,
+      needsConceptExplanation: false,
+      needsConceptExplanationProb: 0,
+      axisRelevanceScores: {},
       telemetry: response.telemetry,
       rawAnswers: null,
     };

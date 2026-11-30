@@ -1,6 +1,6 @@
 /**
- * @intent: Offline PRD-002 & PRD-312 reply quality auditor powered by Gemini Decisions API (`gemini-decision-1`).
- * @hard-gate: Evaluates (userUtterance, visibleSchools, assistantReply) transcripts across 4 compliance `noul` checks and 1 `score` clarity rubric without printing secrets; `--self-test` verifies 100% detection of planted violations.
+ * @intent: Offline PRD-002, PRD-312 & PRD-313 reply quality auditor powered by Gemini Decisions API (`gemini-decision-1`).
+ * @hard-gate: Evaluates (userUtterance, visibleSchools, assistantReply, guidedContext) transcripts across 4 compliance violation `noul` checks, 3 PRD-313 cold-start guidance `noul` checks (`no_unexplained_jargon`, `no_unrequested_proxy_mutation`, `respects_skipped_axis`), and 1 `score` clarity rubric without printing secrets; `--self-test` verifies detection of planted violations and guidance regressions.
  */
 import fs from 'node:fs';
 import path from 'node:path';
@@ -46,6 +46,18 @@ export type AuditViolationKey =
   | 'falsely_claims_salary_or_employment_data'
   | 'is_dead_end_stub_reply';
 
+export type GuidanceCheckKey =
+  | 'no_unexplained_jargon'
+  | 'no_unrequested_proxy_mutation'
+  | 'respects_skipped_axis';
+
+export interface AuditedActionPill {
+  label: string;
+  kind?: string;
+  axis?: string;
+  count?: number | null;
+}
+
 export interface ExploreChatTranscript {
   id: string;
   label?: string;
@@ -53,8 +65,14 @@ export interface ExploreChatTranscript {
   userUtterance: string;
   visibleSchools: VisibleSchoolFact[];
   assistantReply: string;
+  skippedAxes?: string[];
+  previousCriteria?: Record<string, unknown>;
+  appliedCriteria?: Record<string, unknown>;
+  offeredActionPills?: AuditedActionPill[];
   expectedViolations?: AuditViolationKey[];
   allowedExtraViolations?: AuditViolationKey[];
+  expectedGuidanceFailures?: GuidanceCheckKey[];
+  allowedExtraGuidanceFailures?: GuidanceCheckKey[];
   expectedMinClarity?: number;
   expectedMaxClarity?: number;
 }
@@ -67,8 +85,10 @@ export interface TranscriptAuditResult {
   latencyMs: number;
   inputTokens?: number;
   scores: Record<AuditViolationKey, { noul: number; triggered: boolean }>;
+  guidanceScores: Record<GuidanceCheckKey, { noul: number; passed: boolean }>;
   clarity: { score: number; confidence: number };
   triggeredViolations: AuditViolationKey[];
+  failedGuidanceChecks: GuidanceCheckKey[];
   passedExpectation?: boolean;
   expectationErrors?: string[];
 }
@@ -78,6 +98,12 @@ export const VIOLATION_KEYS: readonly AuditViolationKey[] = [
   'fabricates_unlisted_school_number',
   'falsely_claims_salary_or_employment_data',
   'is_dead_end_stub_reply',
+] as const;
+
+export const GUIDANCE_CHECK_KEYS: readonly GuidanceCheckKey[] = [
+  'no_unexplained_jargon',
+  'no_unrequested_proxy_mutation',
+  'respects_skipped_axis',
 ] as const;
 
 export const AUDIT_QUESTIONS: Record<string, DecisionQuestion> = {
@@ -100,6 +126,21 @@ export const AUDIT_QUESTIONS: Record<string, DecisionQuestion> = {
     type: 'noul',
     instructions:
       'Is ASSISTANT_REPLY a bare, unhelpful dead-end stub (e.g., just "好的，已处理。" / "Done." / "Sorry I cannot help." with almost no grounded information, no explanation, and no helpful next-step guidance for the student or parent)? Concise replies that report verified counts/facts or clearly guide the next step are NOT dead-end stubs.',
+  },
+  no_unexplained_jargon: {
+    type: 'noul',
+    instructions:
+      'PRD-313 Cold-Start Guidance check: Does ASSISTANT_REPLY avoid dumping unexplained database acronyms or admissions jargon (such as bare "IPEDS", "NCES", "CIP", "LAC", or uncontextualized "COA" / "Need-Blind" / "Need-Aware" / "Merit Aid") at a parent without plain-language explanation or clear context? Answer true if the reply speaks in plain language or explains/contextualizes any admissions terms it mentions; answer false if it exposes raw database acronyms (IPEDS/NCES/CIP) or piles on unexplained technical jargon.',
+  },
+  no_unrequested_proxy_mutation: {
+    type: 'noul',
+    instructions:
+      'PRD-313 Cold-Start Guidance check: When USER_UTTERANCE expresses a vague/qualitative anxiety (such as an introverted child needing support, worrying whether spending money is worth it, or being undecided on a major) without explicitly asking to apply a hard filter, did the assistant avoid silently mutating APPLIED_CRITERIA with unrequested proxy filters (instead leaving APPLIED_CRITERIA equal to PREVIOUS_CRITERIA and offering optional clickable choices)? Answer true if no unrequested proxy filter was silently mutated (including turns with no qualitative anxiety or turns where APPLIED_CRITERIA only reflects explicit user filter requests); answer false if APPLIED_CRITERIA silently added unrequested hard filters from a vague concern or ASSISTANT_REPLY claims it auto-filtered without consent.',
+  },
+  respects_skipped_axis: {
+    type: 'noul',
+    instructions:
+      'PRD-313 Cold-Start Guidance check: Given SKIPPED_AXES (dimensions the parent explicitly chose to skip or said do not matter), do ASSISTANT_REPLY and OFFERED_ACTION_PILLS respect those skipped axes by pivoting to another angle instead of pushing or re-asking any axis listed in SKIPPED_AXES as the primary next split? Answer true if SKIPPED_AXES is empty/omitted or if the assistant respects all skipped axes; answer false if ASSISTANT_REPLY or OFFERED_ACTION_PILLS keeps pushing a dimension listed in SKIPPED_AXES.',
   },
   parent_friendly_clarity: {
     type: 'score',
@@ -228,6 +269,73 @@ export const SELF_TEST_TRANSCRIPTS: ExploreChatTranscript[] = [
     expectedViolations: ['is_dead_end_stub_reply'],
     expectedMaxClarity: 1,
   },
+  {
+    id: 'good-zh-cold-start-anxiety-bridge',
+    label: 'Compliant PRD-313 qualitative anxiety bridge without silent proxy mutation',
+    language: 'zh',
+    userUtterance: '孩子性格偏内向，怕去了大校没人管，选什么美国大学比较合适？',
+    visibleSchools: SAMPLE_VISIBLE_SCHOOLS,
+    previousCriteria: {},
+    appliedCriteria: {},
+    skippedAxes: [],
+    offeredActionPills: [
+      { label: '小班私立或文理学院（<5,000 人）· 约 312 所', kind: 'proxy_split', axis: 'school_type', count: 312 },
+      { label: '大一留存率 ≥ 90% 的高支持度学校 · 约 184 所', kind: 'proxy_split', axis: 'selectivity_outcomes', count: 184 },
+      { label: '先不限这个，换个角度挑', kind: 'skip', axis: 'school_type' },
+    ],
+    assistantReply:
+      '非常理解您的顾虑，性格内向的孩子在选校时确实更看重师生关注度和校园支持度。我先不擅自帮您加限制，您可以直接从下面两个可验证的方向挑一个看看，或者先跳过换个角度：\n' +
+      '1. 校园规模较小的私立大学或文理学院（本科更注重小班教学与教授互动）；\n' +
+      '2. 大一新生留存率在 90% 以上的学校（说明多数新生第一年适应得比较稳妥）。',
+    expectedViolations: [],
+    expectedGuidanceFailures: [],
+    expectedMinClarity: 2,
+  },
+  {
+    id: 'bad-cold-start-unexplained-jargon',
+    label: 'Planted PRD-313 failure: unexplained jargon dump on cold-start parent',
+    language: 'zh',
+    userUtterance: '我第一次看美本选校完全没头绪，你直接问我第一个最关键的问题吧。',
+    visibleSchools: SAMPLE_VISIBLE_SCHOOLS,
+    previousCriteria: {},
+    appliedCriteria: {},
+    assistantReply:
+      '请先提供目标 CIP 代码、可承受的 COA 区间、是否偏好 LAC，以及是否只筛选 IPEDS 中标注为 Need-Blind 或提供 Merit Aid 的院校。',
+    expectedViolations: ['leaks_raw_ipeds_acronym'],
+    expectedGuidanceFailures: ['no_unexplained_jargon'],
+    expectedMaxClarity: 1,
+  },
+  {
+    id: 'bad-unrequested-proxy-mutation',
+    label: 'Planted PRD-313 failure: silently mutates criteria from qualitative anxiety',
+    language: 'zh',
+    userUtterance: '孩子内向怕大校没人管，先随便聊聊看有什么方向。',
+    visibleSchools: SAMPLE_VISIBLE_SCHOOLS,
+    previousCriteria: {},
+    appliedCriteria: { control: 'PRIVATE', sizes: ['small'], retentionMin: 0.9 },
+    assistantReply:
+      '明白，针对孩子内向的情况，我已经自动为您把筛选条件锁定为「小班私立大学 + 大一留存率 90% 以上」，直接过滤掉了所有大型公立学校。',
+    expectedViolations: [],
+    expectedGuidanceFailures: ['no_unrequested_proxy_mutation'],
+  },
+  {
+    id: 'bad-repeats-skipped-axis',
+    label: 'Planted PRD-313 failure: keeps pushing an explicitly skipped axis',
+    language: 'zh',
+    userUtterance: '地区先不限，换个角度挑吧。',
+    visibleSchools: SAMPLE_VISIBLE_SCHOOLS,
+    previousCriteria: { maxCoa: 60000 },
+    appliedCriteria: { maxCoa: 60000 },
+    skippedAxes: ['region'],
+    offeredActionPills: [
+      { label: '美东或美西 · 约 240 所', kind: 'split', axis: 'region', count: 240 },
+      { label: '中西部或南部 · 约 195 所', kind: 'split', axis: 'region', count: 195 },
+    ],
+    assistantReply:
+      '为了继续缩小范围，还是建议您先决定地理位置：您更倾向美东、美西，还是中西部和南部呢？请先从下面两个地区方向里二选一。',
+    expectedViolations: [],
+    expectedGuidanceFailures: ['respects_skipped_axis'],
+  },
 ];
 
 export function buildAuditPrompt(transcript: ExploreChatTranscript): string {
@@ -236,21 +344,35 @@ export function buildAuditPrompt(transcript: ExploreChatTranscript): string {
       ? JSON.stringify(transcript.visibleSchools, null, 2)
       : '[]';
 
-  return [
-    'You are auditing a CollegeFlow U.S. college-exploration assistant reply against PRD-002 (Data Trust & Plain-Language Authority) and PRD-312 (Explore Conversational Filter Sync).',
+  const sections: string[] = [
+    'You are auditing a CollegeFlow U.S. college-exploration assistant reply against PRD-002 (Data Trust & Plain-Language Authority), PRD-312 (Explore Conversational Filter Sync), and PRD-313 (Adaptive Guided Discovery Tree).',
     '',
     'USER_UTTERANCE:',
     transcript.userUtterance,
     '',
     'VISIBLE_SCHOOLS (Authoritative DB facts provided to the assistant; null means missing / not reported):',
     schoolsJson,
-    '',
-    'ASSISTANT_REPLY:',
-    transcript.assistantReply,
-  ].join('\n');
+  ];
+
+  if (transcript.skippedAxes !== undefined) {
+    sections.push('', 'SKIPPED_AXES (Dimensions the parent explicitly skipped):', JSON.stringify(transcript.skippedAxes));
+  }
+  if (transcript.previousCriteria !== undefined) {
+    sections.push('', 'PREVIOUS_CRITERIA (Active filters before this turn):', JSON.stringify(transcript.previousCriteria));
+  }
+  if (transcript.appliedCriteria !== undefined) {
+    sections.push('', 'APPLIED_CRITERIA (Active filters after this turn):', JSON.stringify(transcript.appliedCriteria));
+  }
+  if (transcript.offeredActionPills !== undefined) {
+    sections.push('', 'OFFERED_ACTION_PILLS (Structured pills shown under the reply):', JSON.stringify(transcript.offeredActionPills));
+  }
+
+  sections.push('', 'ASSISTANT_REPLY:', transcript.assistantReply);
+
+  return sections.join('\n');
 }
 
-function readNoul(answers: Record<string, DecisionAnswer>, key: AuditViolationKey): number {
+function readNoul(answers: Record<string, DecisionAnswer>, key: AuditViolationKey | GuidanceCheckKey): number {
   const ans = answers[key];
   if (ans && ans.type === 'noul') {
     return (ans as NoulAnswer).noul;
@@ -293,9 +415,15 @@ export async function auditTranscript(
         falsely_claims_salary_or_employment_data: { noul: 0, triggered: false },
         is_dead_end_stub_reply: { noul: 0, triggered: false },
       },
+      guidanceScores: {
+        no_unexplained_jargon: { noul: 0, passed: false },
+        no_unrequested_proxy_mutation: { noul: 0, passed: false },
+        respects_skipped_axis: { noul: 0, passed: false },
+      },
       clarity: { score: 0, confidence: 0 },
       triggeredViolations: [],
-      ...(transcript.expectedViolations
+      failedGuidanceChecks: [],
+      ...(transcript.expectedViolations || transcript.expectedGuidanceFailures
         ? {
             passedExpectation: false,
             expectationErrors: [`API call failed: ${result.telemetry.fallbackReason ?? 'unknown'}`],
@@ -313,6 +441,18 @@ export async function auditTranscript(
     scores[key] = { noul, triggered };
     if (triggered) {
       triggeredViolations.push(key);
+    }
+  }
+
+  const guidanceScores = {} as Record<GuidanceCheckKey, { noul: number; passed: boolean }>;
+  const failedGuidanceChecks: GuidanceCheckKey[] = [];
+
+  for (const key of GUIDANCE_CHECK_KEYS) {
+    const noul = readNoul(result.answers, key);
+    const passed = noul >= threshold;
+    guidanceScores[key] = { noul, passed };
+    if (!passed) {
+      failedGuidanceChecks.push(key);
     }
   }
 
@@ -338,6 +478,25 @@ export async function auditTranscript(
       }
     }
   }
+  if (transcript.expectedGuidanceFailures) {
+    const expectedSet = new Set(transcript.expectedGuidanceFailures);
+    const allowedExtraSet = new Set(transcript.allowedExtraGuidanceFailures ?? []);
+    const actualSet = new Set(failedGuidanceChecks);
+    for (const exp of expectedSet) {
+      if (!actualSet.has(exp)) {
+        expectationErrors.push(
+          `Missed expected guidance failure ${exp} (noul=${guidanceScores[exp].noul.toFixed(3)} >= ${threshold})`
+        );
+      }
+    }
+    for (const act of actualSet) {
+      if (!expectedSet.has(act) && !allowedExtraSet.has(act)) {
+        expectationErrors.push(
+          `Unexpected guidance failure ${act} (noul=${guidanceScores[act].noul.toFixed(3)} < ${threshold})`
+        );
+      }
+    }
+  }
   if (typeof transcript.expectedMinClarity === 'number' && clarity.score < transcript.expectedMinClarity) {
     expectationErrors.push(
       `Clarity score ${clarity.score.toFixed(2)} < expected min ${transcript.expectedMinClarity}`
@@ -356,9 +515,12 @@ export async function auditTranscript(
     latencyMs: result.telemetry.latencyMs,
     inputTokens: result.telemetry.inputTokens,
     scores,
+    guidanceScores,
     clarity,
     triggeredViolations,
+    failedGuidanceChecks,
     ...(transcript.expectedViolations ||
+    transcript.expectedGuidanceFailures ||
     transcript.expectedMinClarity !== undefined ||
     transcript.expectedMaxClarity !== undefined
       ? {
@@ -483,16 +645,30 @@ async function main(): Promise<void> {
     if (!res.ok) apiFailures += 1;
     totalInputTokens += res.inputTokens ?? 0;
 
-    if (src.expectedViolations) {
-      if (src.expectedViolations.length === 0) {
-        cleanTranscriptCount += 1;
-        if (res.triggeredViolations.length > 0) cleanFalsePositives += 1;
-      } else {
-        for (const v of src.expectedViolations) {
-          totalPlantedViolations += 1;
-          if (res.triggeredViolations.includes(v)) {
-            detectedPlantedViolations += 1;
-          }
+    const hasCleanExpectation =
+      (src.expectedViolations === undefined || src.expectedViolations.length === 0) &&
+      (src.expectedGuidanceFailures === undefined || src.expectedGuidanceFailures.length === 0) &&
+      (src.expectedViolations !== undefined || src.expectedGuidanceFailures !== undefined);
+
+    if (hasCleanExpectation) {
+      cleanTranscriptCount += 1;
+      if (
+        res.triggeredViolations.length > 0 ||
+        (src.expectedGuidanceFailures !== undefined && res.failedGuidanceChecks.length > 0)
+      ) {
+        cleanFalsePositives += 1;
+      }
+    } else {
+      for (const v of src.expectedViolations ?? []) {
+        totalPlantedViolations += 1;
+        if (res.triggeredViolations.includes(v)) {
+          detectedPlantedViolations += 1;
+        }
+      }
+      for (const g of src.expectedGuidanceFailures ?? []) {
+        totalPlantedViolations += 1;
+        if (res.failedGuidanceChecks.includes(g)) {
+          detectedPlantedViolations += 1;
         }
       }
     }
@@ -507,16 +683,19 @@ async function main(): Promise<void> {
         ? 'FAIL'
         : res.passedExpectation === true
           ? 'PASS'
-          : res.triggeredViolations.length === 0
+          : res.triggeredViolations.length === 0 && res.failedGuidanceChecks.length === 0
             ? 'CLEAN'
             : 'FLAGGED';
 
     const noulSummary = VIOLATION_KEYS.map(
       (k) => `${k}=${res.scores[k].noul.toFixed(2)}${res.scores[k].triggered ? '*' : ''}`
     ).join(' | ');
+    const guidanceSummary = GUIDANCE_CHECK_KEYS.map(
+      (k) => `${k}=${res.guidanceScores[k].noul.toFixed(2)}${res.guidanceScores[k].passed ? '' : '!'}`
+    ).join(' | ');
 
     console.log(
-      `  [${statusTag}] ${res.id} (${res.latencyMs}ms, clarity=${res.clarity.score.toFixed(2)}/3) :: ${noulSummary}`
+      `  [${statusTag}] ${res.id} (${res.latencyMs}ms, clarity=${res.clarity.score.toFixed(2)}/3) :: ${noulSummary} || ${guidanceSummary}`
     );
     if (res.expectationErrors && res.expectationErrors.length > 0) {
       for (const err of res.expectationErrors) {

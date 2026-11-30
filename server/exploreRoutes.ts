@@ -1,7 +1,7 @@
 /**
- * @intent: Explore API routes (/api/explore/*) serving US undergrad IPEDS filters, search, detail, compare, and conversational discovery (PRD-011, PRD-309).
+ * @intent: Explore API routes (/api/explore/*) serving US undergrad IPEDS filters, search, detail, compare, conversational discovery, and PRD-313 live-DB split aggregation (PRD-011, PRD-309, PRD-312, PRD-313).
  * @adr-decision: [ADR-005] Authoritative IPEDS/CDS PostgreSQL catalog backs all explore, detail, compare, and chat preview endpoints.
- * @hard-gate: Share `buildExploreWhereClause` across `/universities` and `/chat` so chat preview counts match `/explore` 1:1; never fabricate missing admissions/cost/program stats.
+ * @hard-gate: Share `buildExploreWhereClause` across `/universities`, `previewCriteriaMatches`, and `computeGuidedSplitStats` so chat preview & guided split pill counts match `/explore` 1:1 with zero drift; never fabricate missing admissions/cost/program stats.
  * @taste-rule: Keep technical provenance in admin surfaces and show plain-language official source attribution in public UI.
  */
 import crypto from 'node:crypto';
@@ -17,6 +17,8 @@ import type {
   CreateSharedShortlistResponse,
   DegreeScope,
   DiscoveryChatRequest,
+  DiscoveryPillActionPayload,
+  DiscoveryPillKind,
   DiscoveryPreviewResponse,
   DiscoverySampleSchool,
   ExploreCompareItem,
@@ -36,6 +38,7 @@ import type {
   ExploreUniversityFinancialAidSources,
   ExploreUniversityItem,
   ExtractedExploreCriteria,
+  GuidedSplitAxis,
   InstitutionRankingSource,
   MajorRankingItem,
   PrincetonReviewBadge,
@@ -60,6 +63,7 @@ import {
   type ExploreCatalogProvenanceContext,
   type HydratedVisibleSchool,
 } from './exploreChat.ts';
+import { ALL_GUIDED_SPLIT_AXES, type GuidedSplitStats } from './exploreGuidedTree.ts';
 import {
   exploreCatalogRateLimiter,
   exploreChatRateLimiter,
@@ -1220,6 +1224,352 @@ function computeDataProvenance(
   };
 }
 
+export function buildCriteriaWhereInput(criteria: ExtractedExploreCriteria): {
+  whereFilters: ExploreWhereFilters;
+  sortByRules: ExploreMultiSortRule[];
+  sortKey: string;
+  activeRankColumn: string;
+  princetonTopicList: string[];
+} {
+  const sortByRules = parseSortByParam(criteria.sortBy);
+  const rawSort = typeof criteria.sort === 'string' ? criteria.sort.trim() : 'default';
+  const sortKey =
+    rawSort === 'major_rank_asc'
+      ? 'major_rank_asc'
+      : SORT_SQL[rawSort]
+        ? rawSort
+        : 'default';
+  const activeRankColumn = resolveActiveRankColumn(sortKey, sortByRules);
+  const princetonTopicList = criteria.princetonTopics ?? [];
+
+  const whereFilters: ExploreWhereFilters = {
+    country: 'US',
+    q: criteria.q ?? undefined,
+    state: criteria.states && criteria.states.length > 0 ? criteria.states : undefined,
+    region: criteria.regions && criteria.regions.length > 0 ? criteria.regions : undefined,
+    control: criteria.control ?? undefined,
+    usnCategory:
+      criteria.usnCategories && criteria.usnCategories.length > 0
+        ? criteria.usnCategories
+        : undefined,
+    cip: criteria.cip ?? undefined,
+    minCoa: criteria.minCoa ?? undefined,
+    maxCoa: criteria.maxCoa ?? undefined,
+    acceptTier:
+      criteria.acceptTiers && criteria.acceptTiers.length > 0
+        ? criteria.acceptTiers
+        : undefined,
+    satMin: criteria.satMin ?? undefined,
+    satMax: criteria.satMax ?? undefined,
+    actMin: criteria.actMin ?? undefined,
+    actMax: criteria.actMax ?? undefined,
+    size: criteria.sizes && criteria.sizes.length > 0 ? criteria.sizes : undefined,
+    nicheGrade:
+      criteria.nicheGrades && criteria.nicheGrades.length > 0
+        ? criteria.nicheGrades
+        : undefined,
+    gradRateMin: criteria.gradRateMin ?? undefined,
+    retentionMin: criteria.retentionMin ?? undefined,
+    rankMax: criteria.rankMax ?? undefined,
+    rankColumn: activeRankColumn,
+    onlyRanked: criteria.onlyRanked ?? undefined,
+    princetonTopic: princetonTopicList.length > 0 ? princetonTopicList : undefined,
+    aidPerspective: criteria.aidPerspective ?? undefined,
+    aidPolicy:
+      criteria.aidPolicies && criteria.aidPolicies.length > 0
+        ? criteria.aidPolicies
+        : undefined,
+    meritAid: criteria.meritAid ?? undefined,
+    minNetPrice: criteria.minNetPrice ?? undefined,
+    maxNetPrice: criteria.maxNetPrice ?? undefined,
+    minAvgAid: criteria.minAvgAid ?? undefined,
+  };
+
+  return { whereFilters, sortByRules, sortKey, activeRankColumn, princetonTopicList };
+}
+
+function createEmptyGuidedSplitStats(): GuidedSplitStats {
+  return {
+    total: 0,
+    budget: {
+      coaLe50k: 0,
+      coaGt50k: 0,
+      coaLe60k: 0,
+      coaGt60k: 0,
+      netPriceLe25k: 0,
+      netPriceGt25k: 0,
+      netPriceLe35k: 0,
+      netPriceGt35k: 0,
+    },
+    schoolType: {
+      publicControl: 0,
+      privateControl: 0,
+      smallCampus: 0,
+      largeCampus: 0,
+    },
+    selectivityOutcomes: {
+      selective: 0,
+      accessible: 0,
+      accessibleHighGrad: 0,
+    },
+    majorCluster: {
+      topCips: [],
+    },
+    financialAid: {
+      intlNeedAid: 0,
+      intlMeritAid: 0,
+      intlAnyAid: 0,
+      meetsFullNeed: 0,
+      domNeedBlind: 0,
+      noLoan: 0,
+      meritAid: 0,
+    },
+    rankingTier: {
+      top50: 0,
+      top100: 0,
+      ranked: 0,
+      pragmaticHighGrad: 0,
+    },
+    region: {
+      eastWest: 0,
+      midwestSouth: 0,
+      northeast: 0,
+      west: 0,
+      midwest: 0,
+      south: 0,
+    },
+    proxies: {
+      smallPrivateOrLac: 0,
+      highRetention90: 0,
+      highGrad85Budget60k: 0,
+      generousAid: 0,
+      accessibleHighGrad: 0,
+      nationalResearch: 0,
+      liberalArts: 0,
+    },
+  };
+}
+
+export async function computeGuidedSplitStatsWithPool(
+  pool: pg.Pool,
+  criteria: ExtractedExploreCriteria,
+  getCip2UnitMap: () => Promise<Map<string, string[]>>
+): Promise<GuidedSplitStats> {
+  const { whereFilters, activeRankColumn } = buildCriteriaWhereInput(criteria);
+  const where = await buildExploreWhereClause(whereFilters, getCip2UnitMap);
+  if (where.emptyShortCircuit) {
+    return createEmptyGuidedSplitStats();
+  }
+
+  const safeRankCol = VALID_RANK_COLUMNS.has(activeRankColumn) ? activeRankColumn : 'rankingUsNews';
+  const neStates = REGION_TO_STATES.NORTHEAST;
+  const wStates = REGION_TO_STATES.WEST;
+  const mwStates = REGION_TO_STATES.MIDWEST;
+  const sStates = REGION_TO_STATES.SOUTH;
+  const eastWestStates = Array.from(new Set([...neStates, ...wStates]));
+  const midwestSouthStates = Array.from(new Set([...mwStates, ...sStates]));
+
+  const queryParams: unknown[] = [
+    ...where.params,
+    eastWestStates,
+    midwestSouthStates,
+    neStates,
+    wStates,
+    mwStates,
+    sStates,
+  ];
+  const ewIdx = where.params.length + 1;
+  const mwsIdx = where.params.length + 2;
+  const neIdx = where.params.length + 3;
+  const wIdx = where.params.length + 4;
+  const mwIdx = where.params.length + 5;
+  const sIdx = where.params.length + 6;
+
+  interface GuidedSplitAggRow {
+    total: number;
+    coa_le_50k: number;
+    coa_gt_50k: number;
+    coa_le_60k: number;
+    coa_gt_60k: number;
+    net_le_25k: number;
+    net_gt_25k: number;
+    net_le_35k: number;
+    net_gt_35k: number;
+    c_public: number;
+    c_private: number;
+    s_small: number;
+    s_large: number;
+    sel_selective: number;
+    sel_accessible: number;
+    sel_accessible_high_grad: number;
+    aid_intl_need: number;
+    aid_intl_merit: number;
+    aid_intl_any: number;
+    aid_meets_full: number;
+    aid_dom_nb: number;
+    aid_no_loan: number;
+    aid_merit: number;
+    rk_50: number;
+    rk_100: number;
+    rk_ranked: number;
+    rk_pragmatic_grad: number;
+    reg_ew: number;
+    reg_mws: number;
+    reg_ne: number;
+    reg_w: number;
+    reg_mw: number;
+    reg_s: number;
+    px_small_priv: number;
+    px_ret_90: number;
+    px_grad85_coa60k: number;
+    px_generous_aid: number;
+    px_national: number;
+    px_lac: number;
+    matched_unit_ids: string[] | null;
+  }
+
+  const [aggRes, cipMap] = await Promise.all([
+    pool.query<GuidedSplitAggRow>(
+      `SELECT
+        COUNT(*)::int AS total,
+        COUNT(*) FILTER (WHERE p."estimatedOutOfStateCoa" IS NOT NULL AND p."estimatedOutOfStateCoa" <= 50000)::int AS coa_le_50k,
+        COUNT(*) FILTER (WHERE p."estimatedOutOfStateCoa" IS NOT NULL AND p."estimatedOutOfStateCoa" >= 50001)::int AS coa_gt_50k,
+        COUNT(*) FILTER (WHERE p."estimatedOutOfStateCoa" IS NOT NULL AND p."estimatedOutOfStateCoa" <= 60000)::int AS coa_le_60k,
+        COUNT(*) FILTER (WHERE p."estimatedOutOfStateCoa" IS NOT NULL AND p."estimatedOutOfStateCoa" >= 60001)::int AS coa_gt_60k,
+        COUNT(*) FILTER (WHERE p."avgNetPrice" IS NOT NULL AND p."avgNetPrice" <= 25000)::int AS net_le_25k,
+        COUNT(*) FILTER (WHERE p."avgNetPrice" IS NOT NULL AND p."avgNetPrice" >= 25001)::int AS net_gt_25k,
+        COUNT(*) FILTER (WHERE p."avgNetPrice" IS NOT NULL AND p."avgNetPrice" <= 35000)::int AS net_le_35k,
+        COUNT(*) FILTER (WHERE p."avgNetPrice" IS NOT NULL AND p."avgNetPrice" >= 35001)::int AS net_gt_35k,
+        COUNT(*) FILTER (WHERE p."controlType" = 'PUBLIC')::int AS c_public,
+        COUNT(*) FILTER (WHERE p."controlType" = 'PRIVATE_NONPROFIT')::int AS c_private,
+        COUNT(*) FILTER (WHERE p."undergradEnrollment" IS NOT NULL AND p."undergradEnrollment" < 5000)::int AS s_small,
+        COUNT(*) FILTER (WHERE p."undergradEnrollment" IS NOT NULL AND p."undergradEnrollment" >= 5000)::int AS s_large,
+        COUNT(*) FILTER (WHERE p."acceptanceRate" IS NOT NULL AND p."acceptanceRate" <= 0.30)::int AS sel_selective,
+        COUNT(*) FILTER (WHERE p."acceptanceRate" IS NOT NULL AND p."acceptanceRate" > 0.30)::int AS sel_accessible,
+        COUNT(*) FILTER (WHERE p."acceptanceRate" IS NOT NULL AND p."acceptanceRate" > 0.30 AND p."gradRate6yr" IS NOT NULL AND p."gradRate6yr" >= 0.75)::int AS sel_accessible_high_grad,
+        COUNT(*) FILTER (WHERE p."intlNeedAidAvailable" = true)::int AS aid_intl_need,
+        COUNT(*) FILTER (WHERE p."intlMeritAidAvailable" = true)::int AS aid_intl_merit,
+        COUNT(*) FILTER (WHERE p."intlNeedAidAvailable" = true OR p."intlMeritAidAvailable" = true)::int AS aid_intl_any,
+        COUNT(*) FILTER (WHERE p."meetsFullNeed" = true)::int AS aid_meets_full,
+        COUNT(*) FILTER (WHERE p."domesticNeedBlind" = true)::int AS aid_dom_nb,
+        COUNT(*) FILTER (WHERE p."noLoanPolicy" = true)::int AS aid_no_loan,
+        COUNT(*) FILTER (WHERE p."offersMeritAid" = true)::int AS aid_merit,
+        COUNT(*) FILTER (WHERE p."${safeRankCol}" IS NOT NULL AND p."${safeRankCol}" <= 50)::int AS rk_50,
+        COUNT(*) FILTER (WHERE p."${safeRankCol}" IS NOT NULL AND p."${safeRankCol}" <= 100)::int AS rk_100,
+        COUNT(*) FILTER (WHERE p."rankingUsNews" IS NOT NULL)::int AS rk_ranked,
+        COUNT(*) FILTER (WHERE p."gradRate6yr" IS NOT NULL AND p."gradRate6yr" >= 0.75)::int AS rk_pragmatic_grad,
+        COUNT(*) FILTER (WHERE p."state" = ANY($${ewIdx}::text[]))::int AS reg_ew,
+        COUNT(*) FILTER (WHERE p."state" = ANY($${mwsIdx}::text[]))::int AS reg_mws,
+        COUNT(*) FILTER (WHERE p."state" = ANY($${neIdx}::text[]))::int AS reg_ne,
+        COUNT(*) FILTER (WHERE p."state" = ANY($${wIdx}::text[]))::int AS reg_w,
+        COUNT(*) FILTER (WHERE p."state" = ANY($${mwIdx}::text[]))::int AS reg_mw,
+        COUNT(*) FILTER (WHERE p."state" = ANY($${sIdx}::text[]))::int AS reg_s,
+        COUNT(*) FILTER (WHERE p."controlType" = 'PRIVATE_NONPROFIT' AND p."undergradEnrollment" IS NOT NULL AND p."undergradEnrollment" < 5000)::int AS px_small_priv,
+        COUNT(*) FILTER (WHERE p."retentionRate" IS NOT NULL AND p."retentionRate" >= 0.90)::int AS px_ret_90,
+        COUNT(*) FILTER (WHERE p."gradRate6yr" IS NOT NULL AND p."gradRate6yr" >= 0.85 AND p."estimatedOutOfStateCoa" IS NOT NULL AND p."estimatedOutOfStateCoa" <= 60000)::int AS px_grad85_coa60k,
+        COUNT(*) FILTER (WHERE p."intlNeedAidAvailable" = true OR p."intlMeritAidAvailable" = true OR p."meetsFullNeed" = true)::int AS px_generous_aid,
+        COUNT(*) FILTER (WHERE p."rankingUsNewsCategory" = 'NATIONAL')::int AS px_national,
+        COUNT(*) FILTER (WHERE p."rankingUsNewsCategory" = 'LIBERAL_ARTS')::int AS px_lac,
+        ARRAY_AGG(p."unitId") FILTER (WHERE p."unitId" IS NOT NULL) AS matched_unit_ids
+      FROM "UniversityUndergradProfile" p
+      WHERE ${where.whereSql}`,
+      queryParams
+    ),
+    getCip2UnitMap(),
+  ]);
+
+  const row = aggRes.rows[0];
+  if (!row || Number(row.total ?? 0) <= 0) {
+    return createEmptyGuidedSplitStats();
+  }
+
+  const unitCountMap = new Map<string, number>();
+  for (const uid of row.matched_unit_ids ?? []) {
+    if (typeof uid === 'string' && uid.length > 0) {
+      unitCountMap.set(uid, (unitCountMap.get(uid) ?? 0) + 1);
+    }
+  }
+
+  const topCips: Array<{ code: string; count: number }> = [];
+  for (const [code, unitIds] of cipMap.entries()) {
+    if (!/^\d{2}$/.test(code) || !Object.prototype.hasOwnProperty.call(CIP_2DIGIT_DICTIONARY, code)) {
+      continue;
+    }
+    let cnt = 0;
+    const seen = new Set<string>();
+    for (const uid of unitIds) {
+      if (seen.has(uid)) continue;
+      seen.add(uid);
+      cnt += unitCountMap.get(uid) ?? 0;
+    }
+    if (cnt > 0) {
+      topCips.push({ code, count: cnt });
+    }
+  }
+  topCips.sort((a, b) => b.count - a.count || a.code.localeCompare(b.code));
+
+  const accessibleHighGrad = Number(row.sel_accessible_high_grad ?? 0);
+  return {
+    total: Number(row.total ?? 0),
+    budget: {
+      coaLe50k: Number(row.coa_le_50k ?? 0),
+      coaGt50k: Number(row.coa_gt_50k ?? 0),
+      coaLe60k: Number(row.coa_le_60k ?? 0),
+      coaGt60k: Number(row.coa_gt_60k ?? 0),
+      netPriceLe25k: Number(row.net_le_25k ?? 0),
+      netPriceGt25k: Number(row.net_gt_25k ?? 0),
+      netPriceLe35k: Number(row.net_le_35k ?? 0),
+      netPriceGt35k: Number(row.net_gt_35k ?? 0),
+    },
+    schoolType: {
+      publicControl: Number(row.c_public ?? 0),
+      privateControl: Number(row.c_private ?? 0),
+      smallCampus: Number(row.s_small ?? 0),
+      largeCampus: Number(row.s_large ?? 0),
+    },
+    selectivityOutcomes: {
+      selective: Number(row.sel_selective ?? 0),
+      accessible: Number(row.sel_accessible ?? 0),
+      accessibleHighGrad,
+    },
+    majorCluster: {
+      topCips: topCips.slice(0, 15),
+    },
+    financialAid: {
+      intlNeedAid: Number(row.aid_intl_need ?? 0),
+      intlMeritAid: Number(row.aid_intl_merit ?? 0),
+      intlAnyAid: Number(row.aid_intl_any ?? 0),
+      meetsFullNeed: Number(row.aid_meets_full ?? 0),
+      domNeedBlind: Number(row.aid_dom_nb ?? 0),
+      noLoan: Number(row.aid_no_loan ?? 0),
+      meritAid: Number(row.aid_merit ?? 0),
+    },
+    rankingTier: {
+      top50: Number(row.rk_50 ?? 0),
+      top100: Number(row.rk_100 ?? 0),
+      ranked: Number(row.rk_ranked ?? 0),
+      pragmaticHighGrad: Number(row.rk_pragmatic_grad ?? 0),
+    },
+    region: {
+      eastWest: Number(row.reg_ew ?? 0),
+      midwestSouth: Number(row.reg_mws ?? 0),
+      northeast: Number(row.reg_ne ?? 0),
+      west: Number(row.reg_w ?? 0),
+      midwest: Number(row.reg_mw ?? 0),
+      south: Number(row.reg_s ?? 0),
+    },
+    proxies: {
+      smallPrivateOrLac: Number(row.px_small_priv ?? 0),
+      highRetention90: Number(row.px_ret_90 ?? 0),
+      highGrad85Budget60k: Number(row.px_grad85_coa60k ?? 0),
+      generousAid: Number(row.px_generous_aid ?? 0),
+      accessibleHighGrad,
+      nationalResearch: Number(row.px_national ?? 0),
+      liberalArts: Number(row.px_lac ?? 0),
+    },
+  };
+}
+
 export interface ExploreRouterOptions {
   writePool?: pg.Pool;
   isAuthenticated?: (req: express.Request) => Promise<boolean>;
@@ -1565,65 +1915,17 @@ export function createExploreRouter(
     }
   });
 
+  async function computeGuidedSplitStats(
+    criteria: ExtractedExploreCriteria
+  ): Promise<GuidedSplitStats> {
+    return computeGuidedSplitStatsWithPool(pool, criteria, getCip2UnitMap);
+  }
+
   async function previewCriteriaMatches(
     criteria: ExtractedExploreCriteria
   ): Promise<DiscoveryPreviewResponse> {
-    const sortByRules = parseSortByParam(criteria.sortBy);
-    const rawSort = typeof criteria.sort === 'string' ? criteria.sort.trim() : 'default';
-    const sortKey =
-      rawSort === 'major_rank_asc'
-        ? 'major_rank_asc'
-        : SORT_SQL[rawSort]
-          ? rawSort
-          : 'default';
-    const activeRankColumn = resolveActiveRankColumn(sortKey, sortByRules);
-    const princetonTopicList = criteria.princetonTopics ?? [];
-
-    const where = await buildExploreWhereClause(
-      {
-        country: 'US',
-        q: criteria.q ?? undefined,
-        state: criteria.states && criteria.states.length > 0 ? criteria.states : undefined,
-        region: criteria.regions && criteria.regions.length > 0 ? criteria.regions : undefined,
-        control: criteria.control ?? undefined,
-        usnCategory:
-          criteria.usnCategories && criteria.usnCategories.length > 0
-            ? criteria.usnCategories
-            : undefined,
-        cip: criteria.cip ?? undefined,
-        minCoa: criteria.minCoa ?? undefined,
-        maxCoa: criteria.maxCoa ?? undefined,
-        acceptTier:
-          criteria.acceptTiers && criteria.acceptTiers.length > 0
-            ? criteria.acceptTiers
-            : undefined,
-        satMin: criteria.satMin ?? undefined,
-        satMax: criteria.satMax ?? undefined,
-        actMin: criteria.actMin ?? undefined,
-        actMax: criteria.actMax ?? undefined,
-        size: criteria.sizes && criteria.sizes.length > 0 ? criteria.sizes : undefined,
-        nicheGrade:
-          criteria.nicheGrades && criteria.nicheGrades.length > 0
-            ? criteria.nicheGrades
-            : undefined,
-        gradRateMin: criteria.gradRateMin ?? undefined,
-        retentionMin: criteria.retentionMin ?? undefined,
-        rankMax: criteria.rankMax ?? undefined,
-        rankColumn: activeRankColumn,
-        onlyRanked: criteria.onlyRanked ?? undefined,
-        princetonTopic: princetonTopicList.length > 0 ? princetonTopicList : undefined,
-        aidPerspective: criteria.aidPerspective ?? undefined,
-        aidPolicy:
-          criteria.aidPolicies && criteria.aidPolicies.length > 0
-            ? criteria.aidPolicies
-            : undefined,
-        meritAid: criteria.meritAid ?? undefined,
-        minNetPrice: criteria.minNetPrice ?? undefined,
-        maxNetPrice: criteria.maxNetPrice ?? undefined,
-        minAvgAid: criteria.minAvgAid ?? undefined,
-      },
-      getCip2UnitMap
-    );
+    const { whereFilters, sortByRules, sortKey, princetonTopicList } = buildCriteriaWhereInput(criteria);
+    const where = await buildExploreWhereClause(whereFilters, getCip2UnitMap);
 
     if (where.emptyShortCircuit) {
       return { matchCount: 0, sampleSchools: [] };
@@ -2942,6 +3244,70 @@ export function createExploreRouter(
           ? Math.round(rawPrevMatchCount)
           : null;
 
+      const validGuidedAxes = new Set<GuidedSplitAxis>(ALL_GUIDED_SPLIT_AXES);
+      const validPillKinds = new Set<DiscoveryPillKind>([
+        'split',
+        'proxy_split',
+        'skip',
+        'explain',
+        'action',
+        'relax',
+      ]);
+      const parseGuidedAxis = (raw: unknown): GuidedSplitAxis | undefined =>
+        typeof raw === 'string' && validGuidedAxes.has(raw as GuidedSplitAxis)
+          ? (raw as GuidedSplitAxis)
+          : undefined;
+
+      const skippedAxes: GuidedSplitAxis[] | undefined = Array.isArray(body.skippedAxes)
+        ? Array.from(
+            new Set(
+              body.skippedAxes
+                .map((axis) => parseGuidedAxis(axis))
+                .filter((axis): axis is GuidedSplitAxis => axis !== undefined)
+            )
+          ).slice(0, 7)
+        : undefined;
+      const activeSplitAxis =
+        body.activeSplitAxis === null ? null : parseGuidedAxis(body.activeSplitAxis);
+      const rawEffectiveSplitTurns = parseOptionalNumber(body.effectiveSplitTurns);
+      const effectiveSplitTurns =
+        rawEffectiveSplitTurns !== null && rawEffectiveSplitTurns >= 0
+          ? Math.min(50, Math.floor(rawEffectiveSplitTurns))
+          : undefined;
+
+      let pillAction: DiscoveryPillActionPayload | undefined;
+      if (body.pillAction && typeof body.pillAction === 'object' && !Array.isArray(body.pillAction)) {
+        const rawPill = body.pillAction as unknown as Record<string, unknown>;
+        if (typeof rawPill.kind === 'string' && validPillKinds.has(rawPill.kind as DiscoveryPillKind)) {
+          const id = typeof rawPill.id === 'string' ? rawPill.id.trim().slice(0, 64) : undefined;
+          const axis = parseGuidedAxis(rawPill.axis);
+          const skipAxis = parseGuidedAxis(rawPill.skipAxis);
+          const explainAxis = parseGuidedAxis(rawPill.explainAxis);
+          const actionPatch =
+            rawPill.actionPatch &&
+            typeof rawPill.actionPatch === 'object' &&
+            !Array.isArray(rawPill.actionPatch)
+              ? sanitizeCriteria(rawPill.actionPatch)
+              : undefined;
+          const clearFields = Array.isArray(rawPill.clearFields)
+            ? rawPill.clearFields
+                .filter((f): f is string => typeof f === 'string')
+                .map((f) => f.trim().slice(0, 48))
+                .filter(Boolean)
+                .slice(0, 20)
+            : undefined;
+          pillAction = {
+            kind: rawPill.kind as DiscoveryPillKind,
+            ...(id ? { id } : {}),
+            ...(axis ? { axis } : {}),
+            ...(actionPatch && Object.keys(actionPatch).length > 0 ? { actionPatch } : {}),
+            ...(clearFields && clearFields.length > 0 ? { clearFields } : {}),
+            ...(skipAxis ? { skipAxis } : {}),
+            ...(explainAxis ? { explainAxis } : {}),
+          };
+        }
+      }
+
       const [catalogContext, visibleSchools] = await Promise.all([
         getCatalogProvenanceContext(),
         visibleUniversityIds.length > 0
@@ -2957,10 +3323,15 @@ export function createExploreRouter(
             language,
             surface,
             ...(visibleUniversityIds.length > 0 ? { visibleUniversityIds } : {}),
+            ...(skippedAxes !== undefined ? { skippedAxes } : {}),
+            ...(activeSplitAxis !== undefined ? { activeSplitAxis } : {}),
+            ...(pillAction !== undefined ? { pillAction } : {}),
+            ...(effectiveSplitTurns !== undefined ? { effectiveSplitTurns } : {}),
           },
           previewCriteriaMatches,
           catalogContext,
-          visibleSchools
+          visibleSchools,
+          { splitStatsFn: computeGuidedSplitStats }
         )
       );
       res.json(response);

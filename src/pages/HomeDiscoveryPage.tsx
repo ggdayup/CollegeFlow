@@ -1,7 +1,7 @@
 /**
- * @intent: Conversational zero-barrier landing entry (/) with starter topics, structured criteria extraction, and live DB handoff to /explore (PRD-309).
- * @hard-gate: All match counts come strictly from PostgreSQL IPEDS.
- * @rejected: Never render dense data tables on / or external outbound university links.
+ * @intent: Conversational zero-barrier landing entry (/) with vague-parent starter topics, invisible guided discovery split pills, structured criteria extraction, and live DB handoff to /explore (PRD-309, PRD-313).
+ * @hard-gate: All match counts and split pill counts come strictly from PostgreSQL IPEDS.
+ * @rejected: Never render dense data tables, wizard steppers ("Step 1 of 5"), or external outbound university links on /.
  */
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
@@ -14,6 +14,7 @@ import {
   Compass,
   Database,
   GraduationCap,
+  HelpCircle,
   Loader2,
   RotateCcw,
   Sparkles,
@@ -22,22 +23,28 @@ import {
 import { fetchExploreFiltersOnce } from '../components/BackgroundBar';
 import DataSourceBadge from '../components/DataSourceBadge';
 import type {
+  DiscoveryActionPill,
   DiscoveryChatMessage,
   DiscoveryChatRequest,
   DiscoveryChatResponse,
   DiscoveryCriteriaDelta,
+  DiscoveryGuidanceStage,
+  DiscoveryPillActionPayload,
   DiscoveryPreviewResponse,
   DiscoverySampleSchool,
   ExploreFiltersResponse,
   ExploreSortKey,
   ExtractedExploreCriteria,
+  GuidedSplitAxis,
   StudentBackground,
 } from '../types/explore';
 import { getAltchaHeader } from '../utils/altchaClient';
 import { getCip2Label } from '../utils/cipDictionary';
 import {
   buildExploreQueryFromCriteria,
+  buildPillActionPayload,
   clearDiscoveryChat,
+  getGuidedAxisForCriterionKey,
   hasActiveCriteria,
   loadDiscoveryChat,
   removeCriterionKey,
@@ -77,29 +84,29 @@ interface StarterTopic {
 
 const STARTER_TOPICS: ReadonlyArray<StarterTopic> = [
   {
-    id: 'undecided-stem-budget',
-    zh: '孩子还没定专业，但理科不错、预算 6 万美元左右，怎么缩小范围？',
-    en: 'Undecided on a major, strong in STEM, budget around $60k/yr—how should we narrow down options?',
+    id: 'budget-value',
+    zh: '每年预算大概 40 万人民币左右，怎么挑性价比高的美国大学？',
+    en: 'Our budget is around $55k–$60k/yr—how do we find high-value US colleges?',
   },
   {
-    id: 'cs-public-vs-private',
-    zh: '想读计算机或工程，公立大校和私立大学区别大吗？',
-    en: 'For Computer Science or Engineering, how different are large public universities vs. private ones?',
+    id: 'campus-fit-style',
+    zh: '孩子不太适应大班放养，公立大校和私立小校该怎么选？',
+    en: 'My child thrives with closer mentoring rather than huge lectures—large public vs. small private?',
   },
   {
-    id: 'sat-1450-tiering',
-    zh: 'SAT 1450 左右，选校该怎么定冲刺、匹配和保底？',
-    en: 'With an SAT around 1450, how should I structure Reach, Target, and Safety schools?',
+    id: 'undecided-major-inclination',
+    zh: '孩子还没定专业，但理科/商科偏强，先从哪类学校看起？',
+    en: 'Undecided on a major, leaning STEM or Business—which types of colleges should we explore first?',
   },
   {
-    id: 'ca-east-value-top50',
-    zh: '想去加州或美东，性价比高的前 50 大学怎么挑？',
-    en: 'Looking at California or the East Coast—how do I find high-value Top 50 universities?',
+    id: 'selectivity-grad-peace',
+    zh: '不想盲目冲刺太卷的名校，有哪些录取友好、毕业率高的好学校？',
+    en: 'Looking for less cutthroat admissions with strong graduation rates—where should we start?',
   },
   {
-    id: 'first-time-framework',
-    zh: '第一次了解美国本科选校，应该先想清楚哪几个问题？',
-    en: 'New to US undergrad college planning—what key questions should we clarify first?',
+    id: 'blank-slate-icebreaker',
+    zh: '我第一次看美本选校完全没头绪，你直接问我第一个最关键的问题吧',
+    en: 'Completely new to US college planning—ask me the first key question',
   },
 ];
 
@@ -501,6 +508,19 @@ function formatDeltaMatchSummary(
   return localize(language, `当前命中：${current} 所`, `Current matches: ${current}`);
 }
 
+function hasEmbeddedPillCount(label: string, count: number): boolean {
+  const rounded = Math.round(count);
+  const raw = String(rounded);
+  const formatted = rounded.toLocaleString('en-US').replace(/,/g, ',?');
+  const withUnit = new RegExp(
+    `(?:^|[\\s·(（~约])(?:约|恢复|~)?\\s*(?:${formatted}|${raw})\\s*(?:所|schools?\\b|matches\\b)`,
+    'i'
+  );
+  if (withUnit.test(label)) return true;
+  const trailingCount = new RegExp(`·\\s*~?\\s*(?:${formatted}|${raw})\\s*$`);
+  return trailingCount.test(label);
+}
+
 export default function HomeDiscoveryPage({ language }: HomeDiscoveryPageProps) {
   const navigate = useNavigate();
   const t = (zh: string, en: string) => localize(language, zh, en);
@@ -511,6 +531,21 @@ export default function HomeDiscoveryPage({ language }: HomeDiscoveryPageProps) 
   const [matchCount, setMatchCount] = useState<number | null>(initialState.matchCount);
   const [sampleSchools, setSampleSchools] = useState<DiscoverySampleSchool[]>(
     initialState.sampleSchools
+  );
+  const [skippedAxes, setSkippedAxes] = useState<GuidedSplitAxis[]>(
+    initialState.skippedAxes ?? []
+  );
+  const [activeSplitAxis, setActiveSplitAxis] = useState<GuidedSplitAxis | null>(
+    initialState.activeSplitAxis ?? null
+  );
+  const [effectiveSplitTurns, setEffectiveSplitTurns] = useState<number>(
+    initialState.effectiveSplitTurns ?? 0
+  );
+  const [guidanceStage, setGuidanceStage] = useState<DiscoveryGuidanceStage | null>(
+    initialState.guidanceStage ?? null
+  );
+  const [readyToExplore, setReadyToExplore] = useState<boolean>(
+    initialState.guidanceStage === 'converged'
   );
 
   const [inputValue, setInputValue] = useState('');
@@ -524,6 +559,7 @@ export default function HomeDiscoveryPage({ language }: HomeDiscoveryPageProps) 
 
   const chatAbortRef = useRef<AbortController | null>(null);
   const previewAbortRef = useRef<AbortController | null>(null);
+  const lastRequestPillActionRef = useRef<DiscoveryPillActionPayload | null>(null);
   const bottomRef = useRef<HTMLDivElement | null>(null);
   const composerRef = useRef<HTMLTextAreaElement | null>(null);
 
@@ -547,7 +583,7 @@ export default function HomeDiscoveryPage({ language }: HomeDiscoveryPageProps) 
       : null;
 
   useEffect(() => {
-    if (messages.length === 0 && !hasActiveCriteria(criteria)) {
+    if (messages.length === 0 && !hasActiveCriteria(criteria) && skippedAxes.length === 0) {
       clearDiscoveryChat();
       return;
     }
@@ -556,8 +592,21 @@ export default function HomeDiscoveryPage({ language }: HomeDiscoveryPageProps) 
       criteria,
       matchCount,
       sampleSchools,
+      skippedAxes,
+      activeSplitAxis,
+      effectiveSplitTurns,
+      guidanceStage,
     });
-  }, [messages, criteria, matchCount, sampleSchools]);
+  }, [
+    messages,
+    criteria,
+    matchCount,
+    sampleSchools,
+    skippedAxes,
+    activeSplitAxis,
+    effectiveSplitTurns,
+    guidanceStage,
+  ]);
 
   useEffect(() => {
     return () => {
@@ -600,11 +649,13 @@ export default function HomeDiscoveryPage({ language }: HomeDiscoveryPageProps) 
   const requestChatReply = async (
     conversation: DiscoveryChatMessage[],
     currentCriteria: ExtractedExploreCriteria,
-    previousMatchCount: number | null
+    previousMatchCount: number | null,
+    pillAction: DiscoveryPillActionPayload | null = null
   ) => {
     chatAbortRef.current?.abort();
     const controller = new AbortController();
     chatAbortRef.current = controller;
+    lastRequestPillActionRef.current = pillAction;
 
     setIsSending(true);
     setChatError(null);
@@ -617,6 +668,11 @@ export default function HomeDiscoveryPage({ language }: HomeDiscoveryPageProps) 
       currentCriteria,
       previousMatchCount,
       language,
+      surface: 'home',
+      skippedAxes,
+      activeSplitAxis,
+      effectiveSplitTurns,
+      ...(pillAction ? { pillAction } : {}),
     };
 
     try {
@@ -646,15 +702,39 @@ export default function HomeDiscoveryPage({ language }: HomeDiscoveryPageProps) 
         content: data.reply,
         createdAt: new Date().toISOString(),
         suggestedReplies: Array.isArray(data.suggestedReplies) ? data.suggestedReplies : [],
+        ...(Array.isArray(data.actionPills) && data.actionPills.length > 0
+          ? { actionPills: data.actionPills }
+          : {}),
         mode: data.mode,
         model: data.model ?? null,
         criteriaDelta: data.criteriaDelta ?? null,
       };
 
+      const nextMatchCount = typeof data.matchCount === 'number' ? data.matchCount : null;
+      const nextGuidanceStage: DiscoveryGuidanceStage =
+        data.guidanceStage ??
+        (nextMatchCount === 0
+          ? 'zero_match'
+          : data.readyToExplore
+            ? 'converged'
+            : 'exploring');
+
+      lastRequestPillActionRef.current = null;
       setMessages((prev) => [...prev, assistantMsg]);
       setCriteria(data.extractedCriteria ?? {});
-      setMatchCount(typeof data.matchCount === 'number' ? data.matchCount : null);
+      setMatchCount(nextMatchCount);
       setSampleSchools(Array.isArray(data.sampleSchools) ? data.sampleSchools : []);
+      if (Array.isArray(data.skippedAxes)) {
+        setSkippedAxes(data.skippedAxes);
+      }
+      if (data.activeSplitAxis !== undefined) {
+        setActiveSplitAxis(data.activeSplitAxis);
+      }
+      if (typeof data.effectiveSplitTurns === 'number' && Number.isFinite(data.effectiveSplitTurns)) {
+        setEffectiveSplitTurns(data.effectiveSplitTurns);
+      }
+      setGuidanceStage(nextGuidanceStage);
+      setReadyToExplore(Boolean(data.readyToExplore));
       setLastUpdatedAt(Date.now());
     } catch (err) {
       if (controller.signal.aborted) return;
@@ -689,19 +769,58 @@ export default function HomeDiscoveryPage({ language }: HomeDiscoveryPageProps) 
     const nextConversation = [...messages, userMsg];
     setMessages(nextConversation);
     setInputValue('');
-    void requestChatReply(nextConversation, criteria, matchCount);
+    void requestChatReply(nextConversation, criteria, matchCount, null);
+  };
+
+  const handleActionPillClick = (pill: DiscoveryActionPill) => {
+    if (isSending) return;
+    if (pill.navigateToExplore) {
+      handleHandoffToExplore();
+      return;
+    }
+
+    const displayLabel = localizeZhText(language, pill.label).trim();
+    if (!displayLabel) return;
+
+    const userMsg: DiscoveryChatMessage = {
+      id: createMessageId(),
+      role: 'user',
+      content: displayLabel,
+      createdAt: new Date().toISOString(),
+    };
+
+    const nextConversation = [...messages, userMsg];
+    setMessages(nextConversation);
+    setInputValue('');
+    void requestChatReply(
+      nextConversation,
+      criteria,
+      matchCount,
+      buildPillActionPayload(pill)
+    );
   };
 
   const handleRetryLast = () => {
     if (isSending || messages.length === 0) return;
     if (messages[messages.length - 1].role === 'user') {
-      void requestChatReply(messages, criteria, matchCount);
+      void requestChatReply(
+        messages,
+        criteria,
+        matchCount,
+        lastRequestPillActionRef.current
+      );
     }
   };
 
   const handleRemoveCriterion = async (key: string) => {
     const nextCriteria = removeCriterionKey(criteria, key);
     setCriteria(nextCriteria);
+
+    const removedAxis = getGuidedAxisForCriterionKey(key);
+    if (removedAxis) {
+      setSkippedAxes((prev) => prev.filter((axis) => axis !== removedAxis));
+      setActiveSplitAxis(null);
+    }
 
     if (key.startsWith('focusNote:')) {
       return;
@@ -727,8 +846,19 @@ export default function HomeDiscoveryPage({ language }: HomeDiscoveryPageProps) 
       const data = (await response.json()) as DiscoveryPreviewResponse;
       if (controller.signal.aborted) return;
 
-      setMatchCount(typeof data.matchCount === 'number' ? data.matchCount : null);
+      const nextCount = typeof data.matchCount === 'number' ? data.matchCount : null;
+      setMatchCount(nextCount);
       setSampleSchools(Array.isArray(data.sampleSchools) ? data.sampleSchools : []);
+      if (nextCount === 0) {
+        setGuidanceStage('zero_match');
+        setReadyToExplore(false);
+      } else if (nextCount != null && nextCount > 50 && !hasActiveCriteria(nextCriteria)) {
+        setGuidanceStage('exploring');
+        setReadyToExplore(false);
+      } else if (nextCount != null && nextCount <= 50) {
+        setGuidanceStage('converged');
+        setReadyToExplore(true);
+      }
     } catch {
       // Keep UI responsive if preview refresh fails
     } finally {
@@ -762,11 +892,17 @@ export default function HomeDiscoveryPage({ language }: HomeDiscoveryPageProps) 
   const handleNewChat = () => {
     chatAbortRef.current?.abort();
     previewAbortRef.current?.abort();
+    lastRequestPillActionRef.current = null;
     clearDiscoveryChat();
     setMessages([]);
     setCriteria({});
     setMatchCount(null);
     setSampleSchools([]);
+    setSkippedAxes([]);
+    setActiveSplitAxis(null);
+    setEffectiveSplitTurns(0);
+    setGuidanceStage(null);
+    setReadyToExplore(false);
     setInputValue('');
     setChatError(null);
     setIsSending(false);
@@ -790,6 +926,10 @@ export default function HomeDiscoveryPage({ language }: HomeDiscoveryPageProps) 
   };
 
   const canSubmit = Boolean(inputValue.trim()) && !isSending;
+  const isConverged =
+    (guidanceStage === 'converged' || readyToExplore) &&
+    matchCount != null &&
+    matchCount > 0;
 
   if (messages.length === 0) {
     return (
@@ -836,8 +976,8 @@ export default function HomeDiscoveryPage({ language }: HomeDiscoveryPageProps) 
             onChange={(e) => setInputValue(e.target.value)}
             onKeyDown={handleComposerKeyDown}
             placeholder={t(
-              '例如：孩子理科不错但还没定专业，预算 6 万美元左右，想去美东或加州...',
-              'e.g. Strong in STEM but undecided on major, budget around $60k/yr, interested in East Coast or California...'
+              '例如：每年预算大概 40 万左右、孩子内向怕大班放养，或者直接说“完全没头绪，先问我第一个问题”...',
+              'e.g. Budget around $60k/yr, prefers smaller classes, undecided major—or just say "Ask me the first key question"...'
             )}
             aria-label={t('输入你的选校想法或问题', 'Share your college planning thoughts or questions')}
             className="w-full resize-none bg-transparent px-1.5 py-1 text-sm leading-relaxed text-slate-900 placeholder:text-slate-400 focus:outline-none sm:text-base"
@@ -959,6 +1099,7 @@ export default function HomeDiscoveryPage({ language }: HomeDiscoveryPageProps) 
           }
 
           const isLatestAssistant = index === latestAssistantIndex;
+          const actionPills = msg.actionPills ?? [];
           const replies = msg.suggestedReplies ?? [];
           const delta = msg.criteriaDelta ?? null;
           const hasDeltaChanges =
@@ -974,7 +1115,7 @@ export default function HomeDiscoveryPage({ language }: HomeDiscoveryPageProps) 
 
                 <div className="min-w-0 flex-1 rounded-2xl rounded-tl-sm border border-slate-200/90 bg-white px-4 py-3.5 shadow-xs sm:px-5 sm:py-4">
                   <div className="text-sm leading-7 text-slate-800 whitespace-pre-line">
-                    {msg.content}
+                    {localizeZhText(language, msg.content)}
                   </div>
 
                   {delta && (
@@ -1034,18 +1175,123 @@ export default function HomeDiscoveryPage({ language }: HomeDiscoveryPageProps) 
                 </div>
               </div>
 
-              {isLatestAssistant && !isSending && replies.length > 0 && (
+              {isLatestAssistant && !isSending && actionPills.length > 0 && (
+                <div
+                  className="flex flex-wrap items-center gap-2 pl-11"
+                  role="group"
+                  aria-label={t('可选决策与快捷回复', 'Guided discovery choices')}
+                >
+                  {actionPills.map((pill) => {
+                    const pillLabel = localizeZhText(language, pill.label);
+                    const showBadge =
+                      pill.count != null &&
+                      Number.isFinite(pill.count) &&
+                      !hasEmbeddedPillCount(pillLabel, pill.count);
+                    const countText =
+                      pill.count != null && Number.isFinite(pill.count)
+                        ? language === 'en'
+                          ? Math.round(pill.count).toLocaleString('en-US')
+                          : `${Math.round(pill.count).toLocaleString('en-US')} 所`
+                        : null;
+
+                    if (pill.kind === 'skip') {
+                      return (
+                        <button
+                          key={pill.id}
+                          type="button"
+                          onClick={() => handleActionPillClick(pill)}
+                          className="inline-flex items-center gap-1.5 rounded-full border border-dashed border-slate-300/90 bg-slate-50/75 px-3 py-1.5 text-left text-xs font-medium text-slate-500 transition-colors hover:border-slate-400 hover:bg-slate-100 hover:text-slate-700 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-slate-400 focus-visible:ring-offset-1 cursor-pointer"
+                        >
+                          <span>{pillLabel}</span>
+                        </button>
+                      );
+                    }
+
+                    if (pill.kind === 'explain') {
+                      return (
+                        <button
+                          key={pill.id}
+                          type="button"
+                          onClick={() => handleActionPillClick(pill)}
+                          className="inline-flex items-center gap-1.5 rounded-full border border-indigo-200/90 bg-indigo-50/65 px-3 py-1.5 text-left text-xs font-medium text-indigo-700 transition-colors hover:border-indigo-300 hover:bg-indigo-100/75 hover:text-indigo-900 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500 focus-visible:ring-offset-1 cursor-pointer"
+                        >
+                          <HelpCircle className="h-3.5 w-3.5 shrink-0 text-indigo-500" aria-hidden="true" />
+                          <span>{pillLabel}</span>
+                        </button>
+                      );
+                    }
+
+                    if (pill.kind === 'relax') {
+                      return (
+                        <button
+                          key={pill.id}
+                          type="button"
+                          onClick={() => handleActionPillClick(pill)}
+                          className="inline-flex items-center gap-2 rounded-2xl border border-amber-300/90 bg-amber-50/85 px-3.5 py-2 text-left text-xs font-semibold text-amber-900 shadow-2xs transition-colors hover:border-amber-400 hover:bg-amber-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-500 focus-visible:ring-offset-1 cursor-pointer sm:text-[13px]"
+                        >
+                          <span>{pillLabel}</span>
+                          {showBadge && countText && (
+                            <span className="shrink-0 rounded-full bg-amber-200/75 px-2 py-0.5 text-[11px] font-semibold text-amber-950 tabular-nums">
+                              {countText}
+                            </span>
+                          )}
+                        </button>
+                      );
+                    }
+
+                    if (pill.kind === 'action' && pill.navigateToExplore) {
+                      return (
+                        <button
+                          key={pill.id}
+                          type="button"
+                          onClick={() => handleActionPillClick(pill)}
+                          className="inline-flex items-center gap-1.5 rounded-full border border-blue-600 bg-blue-600 px-3.5 py-1.5 text-left text-xs font-semibold text-white shadow-2xs transition-colors hover:bg-blue-700 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600 focus-visible:ring-offset-1 cursor-pointer sm:text-[13px]"
+                        >
+                          <span>{pillLabel}</span>
+                          <ArrowRight className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+                        </button>
+                      );
+                    }
+
+                    const isSplitStyle = pill.kind === 'split' || pill.kind === 'proxy_split';
+                    return (
+                      <button
+                        key={pill.id}
+                        type="button"
+                        onClick={() => handleActionPillClick(pill)}
+                        className={`inline-flex items-center gap-2 rounded-2xl border px-3.5 py-2 text-left text-xs shadow-2xs transition-all focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 focus-visible:ring-offset-1 cursor-pointer sm:text-[13px] ${
+                          isSplitStyle
+                            ? 'border-blue-200/90 bg-white font-semibold text-slate-800 hover:border-blue-400 hover:bg-blue-50/75 hover:text-blue-900'
+                            : 'border-slate-200/90 bg-white font-medium text-slate-700 hover:border-blue-300 hover:bg-blue-50/70 hover:text-blue-800'
+                        }`}
+                      >
+                        <span>{pillLabel}</span>
+                        {showBadge && countText && (
+                          <span className="shrink-0 rounded-full border border-blue-100 bg-blue-50/90 px-2 py-0.5 text-[11px] font-semibold text-blue-700 tabular-nums">
+                            {countText}
+                          </span>
+                        )}
+                      </button>
+                    );
+                  })}
+                </div>
+              )}
+
+              {isLatestAssistant && !isSending && actionPills.length === 0 && replies.length > 0 && (
                 <div className="flex flex-wrap gap-2 pl-11">
-                  {replies.map((reply) => (
-                    <button
-                      key={reply}
-                      type="button"
-                      onClick={() => handleSendMessage(reply)}
-                      className="rounded-full border border-slate-200 bg-white px-3.5 py-1.5 text-left text-xs font-medium text-slate-700 transition-colors hover:border-blue-300 hover:bg-blue-50/70 hover:text-blue-800 cursor-pointer"
-                    >
-                      {reply}
-                    </button>
-                  ))}
+                  {replies.map((reply) => {
+                    const localizedReply = localizeZhText(language, reply);
+                    return (
+                      <button
+                        key={reply}
+                        type="button"
+                        onClick={() => handleSendMessage(localizedReply)}
+                        className="rounded-full border border-slate-200 bg-white px-3.5 py-1.5 text-left text-xs font-medium text-slate-700 transition-colors hover:border-blue-300 hover:bg-blue-50/70 hover:text-blue-800 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 focus-visible:ring-offset-1 cursor-pointer"
+                      >
+                        {localizedReply}
+                      </button>
+                    );
+                  })}
                 </div>
               )}
             </div>
@@ -1106,10 +1352,12 @@ export default function HomeDiscoveryPage({ language }: HomeDiscoveryPageProps) 
         {showCriteriaDock && (
           <section
             aria-label={t('已从对话提炼的选校条件', 'Extracted explore criteria')}
-            className={`mb-3 rounded-2xl border p-3.5 shadow-sm transition-all duration-300 sm:p-4 ${
+            className={`mb-3 rounded-2xl border p-3.5 transition-all duration-300 sm:p-4 ${
               isCardHighlighted
-                ? 'border-blue-300 bg-blue-50/30 ring-2 ring-blue-400/50'
-                : 'border-slate-200/90 bg-white'
+                ? 'border-blue-300 bg-blue-50/30 shadow-sm ring-2 ring-blue-400/50'
+                : isConverged
+                  ? 'border-blue-300/90 bg-gradient-to-b from-white to-blue-50/35 shadow-md'
+                  : 'border-slate-200/90 bg-white shadow-sm'
             }`}
           >
             <div className="flex flex-wrap items-center justify-between gap-2">
@@ -1283,6 +1531,16 @@ export default function HomeDiscoveryPage({ language }: HomeDiscoveryPageProps) 
                       )
                     : t('继续对话自动提炼条件', 'Keep chatting to refine filters')}
                 </span>
+              ) : isConverged ? (
+                <span className="inline-flex items-center gap-1.5 text-xs font-medium text-blue-700">
+                  <Sparkles className="h-3.5 w-3.5 shrink-0 text-blue-600" aria-hidden="true" />
+                  <span>
+                    {t(
+                      '范围已聚焦，推荐直接进入列表对比真实数据',
+                      'Focused shortlist ready — compare verified metrics in the table'
+                    )}
+                  </span>
+                </span>
               ) : (
                 <span />
               )}
@@ -1290,7 +1548,11 @@ export default function HomeDiscoveryPage({ language }: HomeDiscoveryPageProps) 
               <button
                 type="button"
                 onClick={handleHandoffToExplore}
-                className="inline-flex w-full items-center justify-center gap-2 rounded-xl bg-blue-600 px-4 py-2.5 text-xs font-bold text-white shadow-xs transition-colors hover:bg-blue-700 cursor-pointer sm:w-auto sm:text-sm"
+                className={`inline-flex w-full items-center justify-center gap-2 rounded-xl px-4 py-2.5 text-xs font-bold text-white transition-all focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600 focus-visible:ring-offset-2 cursor-pointer sm:w-auto sm:text-sm ${
+                  isConverged
+                    ? 'bg-blue-600 shadow-md shadow-blue-600/20 ring-2 ring-blue-500/35 ring-offset-1 hover:bg-blue-700'
+                    : 'bg-blue-600 shadow-xs hover:bg-blue-700'
+                }`}
               >
                 <span>
                   {matchCount != null && matchCount > 0

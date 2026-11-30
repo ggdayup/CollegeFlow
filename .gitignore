@@ -65,3 +65,6 @@ data/cds/CollegeFlow_CDS/cds_data/
 data/cds/CollegeFlow_CDS/database/
 data/cds/CollegeFlow_CDS/pdf-parse/
 data/cds/CollegeFlow_CDS/scratch/
+
+# graft's local graph cache — regenerable, not committed (run `graft build`).
+/graft/

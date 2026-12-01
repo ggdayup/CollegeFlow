@@ -144,6 +144,8 @@ model User {
   passwordHash          String                @default("")
   emailVerified         Boolean               @default(false)
   emailVerifiedAt       DateTime?
+  phoneNumber           String?               @unique
+  phoneNumberVerified   Boolean               @default(false)
   lastLoginAt           DateTime?
   disabled              Boolean               @default(false)
   role                  String                @default("FREE")

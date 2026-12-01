@@ -12,6 +12,7 @@ This directory holds the official Architecture Decision Records (ADRs) and Decis
 | **[ADR-004](ADR-004-saas-entitlement-boundary.md)** | SaaS Entitlement Gating before Billing Integration | SaaS & Monetization | **Accepted** | 2026-05-24 |
 | **[ADR-005](ADR-005-ipeds-raw-mirror-and-product-projection.md)** | IPEDS Raw Mirror And Product Projection | Government Data & Provenance | **Accepted** | 2026-05-24 |
 | **[ADR-006](ADR-006-role-based-user-management-and-collaborative-sharing.md)** | Role-Based User Workspaces, Paywall Gating, and Collaborative Sharing | SaaS & Security Boundary | **Accepted** | 2026-05-24 |
+| **[ADR-007](ADR-007-multi-channel-authentication-and-account-linking.md)** | Multi-Channel Authentication, Locale-Aware Login & Account Linking | Auth & Identity Boundary | **Accepted** | 2026-12-02 |
 
 ---
 

@@ -3,6 +3,9 @@ import { useState, useEffect, useCallback } from 'react';
 export interface SessionUser {
   id: string;
   email: string;
+  hasRealEmail?: boolean;
+  phoneNumber?: string | null;
+  phoneNumberVerified?: boolean;
   name: string;
   role: 'GUEST' | 'FREE' | 'PRO' | 'COUNSELOR' | 'ADMIN';
   userType?: string;

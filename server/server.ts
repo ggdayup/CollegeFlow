@@ -1,6 +1,6 @@
 /**
- * @intent: Express BFF hosting Better Auth unified sessions, entitlement middleware, workspace/comparison/report APIs, and `/api/explore` router.
- * @adr-decision: [ADR-001] [ADR-003] [ADR-004] [ADR-006] Unified Prisma `User` table; Better Auth manages `account`/`session`/`verification` via raw `pg.Pool`; Prisma 7 uses `@prisma/adapter-pg`.
+ * @intent: Express BFF hosting Better Auth unified sessions, multi-channel auth & account linking (ADR-007), entitlement middleware, workspace/comparison/report APIs, and `/api/explore` router.
+ * @adr-decision: [ADR-001] [ADR-003] [ADR-004] [ADR-006] [ADR-007] Unified Prisma `User` table; Better Auth manages `account`/`session`/`verification` via raw `pg.Pool`; Prisma 7 uses `@prisma/adapter-pg`.
  * @rejected: Never instantiate `new PrismaClient()` without `@prisma/adapter-pg`; never move Better Auth tables into Prisma; never reintroduce `syncAppUserFromAuthUser()`.
  * @hard-gate: Mount `requireSession` + `requireEntitlement('PRO' | 'COUNSELOR')` (`GUEST < FREE < PRO < COUNSELOR < ADMIN`) on paid routes; register all API routes before static file serving.
  */
@@ -12,8 +12,12 @@ import dotenv from 'dotenv';
 import pg from 'pg';
 import { PrismaPg } from '@prisma/adapter-pg';
 import { PrismaClient } from '@prisma/client';
-import { betterAuth } from 'better-auth';
-import { createTransporter, sendVerificationEmail, sendResetPasswordEmail } from './email';
+import {
+  createAuthInstance,
+  getAuthProviderCapabilities,
+  isPlaceholderEmail,
+} from './auth';
+import { sendVerificationEmail } from './email';
 import {
   setBillingPrisma,
   getBillingPublicConfig,
@@ -32,7 +36,6 @@ import {
   altchaChallengeRateLimiter,
   checkIpBlockMiddleware,
   corsMiddleware,
-  createBetterAuthSecondaryStorage,
   createHoneypotRouter,
   globalApiRateLimiter,
   helmetMiddleware,
@@ -106,6 +109,7 @@ app.post('/api/stripe/webhook', express.raw({ type: 'application/json' }), async
 });
 
 app.use(express.json({ limit: '100kb' }));
+app.use(express.urlencoded({ extended: true, limit: '100kb' }));
 
 // Honeypot trap routes (immediately block caller IP for 24h and return 404)
 app.use(createHoneypotRouter());
@@ -131,91 +135,167 @@ app.get('/api/health', (_req, res) => {
 app.use('/api', globalApiRateLimiter);
 
 // ============================================
-// Better Auth Configuration
+// Better Auth Configuration (ADR-007)
 // ============================================
 
-// Email transporter (dev mode logs to console, production sends via SMTP)
-const { transporter: emailTransporter, isDevMode: emailIsDevMode } = createTransporter();
-
-export const auth = betterAuth({
-  database: pool,
-  secret: BETTER_AUTH_SECRET || 'dev-secret-change-in-production',
-  baseURL: process.env.BETTER_AUTH_URL || 'http://localhost:38090',
-  trustedOrigins: [
-    process.env.FRONTEND_URL || 'http://localhost:38030',
-    'http://127.0.0.1:38030',
-  ],
-  rateLimit: {
-    enabled: true,
-    window: 60,
-    max: 30,
-    customRules: {
-      '/sign-in/email': { window: 60, max: 5 },
-      '/sign-up/email': { window: 300, max: 5 },
-      '/request-password-reset': { window: 300, max: 3 },
-    },
-  },
-  secondaryStorage: createBetterAuthSecondaryStorage(),
-  advanced: {
-    useSecureCookies: IS_PROD,
-  },
-  // Unified: use Prisma's User model directly (no separate better-auth "user" table)
-  user: {
-    modelName: 'User',
-    fields: {
-      emailVerified: 'emailVerified',
-    },
-  },
-  emailAndPassword: {
-    enabled: true,
-    requireEmailVerification: process.env.EMAIL_DEV_MODE === 'true' ? false : true,
-    minPasswordLength: 8,
-    resetPasswordTokenExpiresIn: 3600,
-    revokeSessionsOnPasswordReset: true,
-    async sendResetPassword({ user, url, token }) {
-      const frontendUrl = process.env.FRONTEND_URL || 'http://localhost:38030';
-      const resetLink = `${frontendUrl}/reset-password?token=${token}`;
-      await sendResetPasswordEmail(
-        emailTransporter,
-        emailIsDevMode,
-        user.email,
-        resetLink,
-        url,
-        user.name || undefined,
-      );
-    },
-  },
-  emailVerification: {
-    sendOnSignUp: true,
-    sendOnSignIn: true,
-    autoSignInAfterVerification: true,
-    expiresIn: 60 * 60 * 24,
-    async sendVerificationEmail({ user, url, token }) {
-      await sendVerificationEmail(
-        emailTransporter,
-        emailIsDevMode,
-        user.email,
-        url,
-        user.name || undefined,
-      );
-    },
-    async afterEmailVerification(user) {
-      // User model unified — better-auth writes directly to Prisma User
-    },
-  },
-  session: {
-    cookieCache: {
-      enabled: true,
-      maxAge: 5 * 60, // 5 minutes
-    },
-  },
-});
+const {
+  auth,
+  emailTransporter,
+  emailIsDevMode,
+} = createAuthInstance({ pool, isProd: IS_PROD });
+export { auth };
 
 // ============================================
 // Auth Routes
 // ============================================
 
-// GET /api/auth/me - return current authenticated user info
+// GET /api/auth/providers - dynamic runtime login provider capabilities (ADR-007)
+app.get('/api/auth/providers', (_req, res) => {
+  res.json(getAuthProviderCapabilities());
+});
+
+// GET /api/auth/linked-accounts - list linked OAuth/credential accounts for current user
+app.get('/api/auth/linked-accounts', async (req, res) => {
+  try {
+    const session = await fetchSession(req);
+    if (!session?.id && !session?.email) {
+      return res.status(401).json({ error: 'Not authenticated' });
+    }
+
+    const dbUser = session.id
+      ? await prisma.user.findUnique({
+          where: { id: session.id },
+          select: {
+            id: true,
+            email: true,
+            emailVerified: true,
+            phoneNumber: true,
+            phoneNumberVerified: true,
+            passwordHash: true,
+          },
+        })
+      : await prisma.user.findUnique({
+          where: { email: session.email!.toLowerCase() },
+          select: {
+            id: true,
+            email: true,
+            emailVerified: true,
+            phoneNumber: true,
+            phoneNumberVerified: true,
+            passwordHash: true,
+          },
+        });
+
+    if (!dbUser) {
+      return res.status(404).json({ error: 'User not found' });
+    }
+
+    const accountsRes = await pool.query<{
+      id: string;
+      providerId: string;
+      accountId: string;
+      createdAt: Date;
+    }>(
+      `SELECT id, "providerId", "accountId", "createdAt"
+       FROM account
+       WHERE "userId" = $1
+       ORDER BY "createdAt" ASC`,
+      [dbUser.id],
+    );
+
+    const hasCredentialRow = accountsRes.rows.some((row) => row.providerId === 'credential');
+    const hasPassword = hasCredentialRow || Boolean(dbUser.passwordHash);
+    const hasRealEmail = !isPlaceholderEmail(dbUser.email);
+
+    res.json({
+      accounts: accountsRes.rows.map((row) => ({
+        id: row.id,
+        providerId: row.providerId,
+        accountId: row.accountId,
+        createdAt: row.createdAt,
+      })),
+      hasPassword,
+      hasRealEmail,
+      email: hasRealEmail ? dbUser.email : null,
+      emailVerified: hasRealEmail ? dbUser.emailVerified : false,
+      phoneNumber: dbUser.phoneNumber || null,
+      phoneNumberVerified: dbUser.phoneNumberVerified,
+      capabilities: getAuthProviderCapabilities(),
+    });
+  } catch (e: unknown) {
+    console.error('[BFF] Error fetching linked accounts:', e);
+    res.status(500).json({ error: 'Internal Server Error' });
+  }
+});
+
+// POST /api/auth/unlink-account - safely unlink a connected OAuth provider with anti-lockout guard
+app.post('/api/auth/unlink-account', async (req, res) => {
+  try {
+    const session = await fetchSession(req);
+    if (!session?.id && !session?.email) {
+      return res.status(401).json({ error: 'Not authenticated' });
+    }
+
+    const providerId = typeof req.body?.providerId === 'string' ? req.body.providerId.trim() : '';
+    const accountId = typeof req.body?.accountId === 'string' ? req.body.accountId.trim() : undefined;
+    if (!providerId) {
+      return res.status(400).json({ error: 'providerId is required' });
+    }
+    if (providerId === 'credential') {
+      return res.status(400).json({ error: 'Cannot unlink password credential directly.' });
+    }
+
+    const dbUser = session.id
+      ? await prisma.user.findUnique({
+          where: { id: session.id },
+          select: { id: true, email: true, emailVerified: true, phoneNumberVerified: true },
+        })
+      : await prisma.user.findUnique({
+          where: { email: session.email!.toLowerCase() },
+          select: { id: true, email: true, emailVerified: true, phoneNumberVerified: true },
+        });
+
+    if (!dbUser) {
+      return res.status(404).json({ error: 'User not found' });
+    }
+
+    const accountsRes = await pool.query<{ id: string; providerId: string; accountId: string }>(
+      `SELECT id, "providerId", "accountId" FROM account WHERE "userId" = $1`,
+      [dbUser.id],
+    );
+
+    const target = accountsRes.rows.find(
+      (row) => row.providerId === providerId && (!accountId || row.accountId === accountId),
+    );
+    if (!target) {
+      return res.status(404).json({ error: 'Linked account not found.' });
+    }
+
+    // Anti-lockout guard: ensure at least 1 other usable sign-in method remains after unlinking
+    const remainingAccountRows = accountsRes.rows.filter((row) => row.id !== target.id);
+    const hasEmailOtpFallback = !isPlaceholderEmail(dbUser.email) && dbUser.emailVerified;
+    const hasPhoneFallback = dbUser.phoneNumberVerified;
+    const totalRemainingMethods =
+      remainingAccountRows.length +
+      (hasEmailOtpFallback && !remainingAccountRows.some((r) => r.providerId === 'credential') ? 1 : 0) +
+      (hasPhoneFallback ? 1 : 0);
+
+    if (totalRemainingMethods < 1) {
+      return res.status(400).json({
+        error: 'Cannot unlink your last remaining sign-in method. Link another account or verify an email first.',
+        code: 'LAST_AUTH_METHOD',
+      });
+    }
+
+    await pool.query(`DELETE FROM account WHERE id = $1 AND "userId" = $2`, [target.id, dbUser.id]);
+    res.json({ success: true, unlinkedProviderId: providerId });
+  } catch (e: unknown) {
+    console.error('[BFF] Error unlinking account:', e);
+    res.status(500).json({ error: 'Internal Server Error' });
+  }
+});
+
+// GET /api/auth/me - return current authenticated user info (ID-first lookup for email-less users)
 // Must be BEFORE the generic /api/auth middleware so it's not intercepted
 app.get('/api/auth/me', async (req, res) => {
   try {
@@ -246,46 +326,55 @@ app.get('/api/auth/me', async (req, res) => {
       session?: { id?: string; expiresAt?: string };
     };
 
-    if (!sessionData?.user) {
+    if (!sessionData?.user || (!sessionData.user.id && !sessionData.user.email)) {
       return res.status(401).json({ error: 'Not authenticated' });
     }
 
     const baUser = sessionData.user;
-    if (!baUser.email) {
-      return res.status(401).json({ error: 'Not authenticated' });
-    }
 
-    // Try to enrich with app-specific data from Prisma User table.
-    const dbUser = await prisma.user.findUnique({
-      where: { email: baUser.email.toLowerCase() },
-      select: {
-        id: true,
-        email: true,
-        name: true,
-        role: true,
-        userType: true,
-        schoolName: true,
-        gradYear: true,
-        counselorSpecialty: true,
-        teacherSubject: true,
-        customNote: true,
-        subscriptionStatus: true,
-        subscriptionEndsAt: true,
-        emailVerified: true,
-        disabled: true,
-        lastLoginAt: true,
-        createdAt: true,
-      },
-    });
+    const userSelect = {
+      id: true,
+      email: true,
+      name: true,
+      role: true,
+      userType: true,
+      schoolName: true,
+      gradYear: true,
+      counselorSpecialty: true,
+      teacherSubject: true,
+      customNote: true,
+      subscriptionStatus: true,
+      subscriptionEndsAt: true,
+      emailVerified: true,
+      emailVerifiedAt: true,
+      phoneNumber: true,
+      phoneNumberVerified: true,
+      disabled: true,
+      lastLoginAt: true,
+      createdAt: true,
+    } as const;
+
+    // Look up by unified User.id first (supports email-less Phone / WeChat accounts), fallback to email
+    let dbUser = baUser.id
+      ? await prisma.user.findUnique({ where: { id: baUser.id }, select: userSelect })
+      : null;
+
+    if (!dbUser && baUser.email) {
+      dbUser = await prisma.user.findUnique({
+        where: { email: baUser.email.toLowerCase() },
+        select: userSelect,
+      });
+    }
 
     if (dbUser?.disabled) {
       return res.status(401).json({ error: 'Account has been disabled' });
     }
 
     // If the Prisma User doesn't exist yet (legacy account), create it
-    if (!dbUser) {
+    if (!dbUser && baUser.email) {
       const newUser = await prisma.user.create({
         data: {
+          ...(baUser.id ? { id: baUser.id } : {}),
           email: baUser.email.toLowerCase(),
           name: baUser.name || null,
           role: 'FREE',
@@ -296,18 +385,27 @@ app.get('/api/auth/me', async (req, res) => {
           emailVerifiedAt: baUser.emailVerified ? new Date() : null,
         },
       });
+      const hasRealEmail = !isPlaceholderEmail(newUser.email);
       return res.json({
         ...newUser,
-        emailVerified: baUser.emailVerified || newUser.emailVerified,
+        hasRealEmail,
+        emailVerified: hasRealEmail ? (baUser.emailVerified || newUser.emailVerified) : false,
       });
     }
 
+    if (!dbUser) {
+      return res.status(401).json({ error: 'Not authenticated' });
+    }
+
+    const hasRealEmail = !isPlaceholderEmail(dbUser.email);
     return res.json({
       ...dbUser,
-      emailVerified: baUser.emailVerified || dbUser.emailVerified,
-      emailVerifiedAt: baUser.emailVerified && !dbUser.emailVerifiedAt
-        ? new Date()
-        : dbUser.emailVerifiedAt,
+      hasRealEmail,
+      emailVerified: hasRealEmail ? (baUser.emailVerified || dbUser.emailVerified) : false,
+      emailVerifiedAt:
+        hasRealEmail && baUser.emailVerified && !dbUser.emailVerifiedAt
+          ? new Date()
+          : dbUser.emailVerifiedAt,
     });
   } catch (e: unknown) {
     console.error('[BFF] Error fetching session:', e);
@@ -332,7 +430,9 @@ app.use('/api/auth', async (req, res, next) => {
   const url = `${baseUrl}${req.originalUrl}`;
 
   // Intercept sign-in for disabled account check
-  const isSignIn = req.method === 'POST' && req.path === '/sign-in/email';
+  const isSignIn =
+    req.method === 'POST' &&
+    (req.path === '/sign-in/email' || req.path === '/sign-in/email-otp');
   const isSignUp = req.method === 'POST' && req.path === '/sign-up/email';
   if (isSignIn && req.body?.email) {
     const user = await prisma.user.findUnique({
@@ -349,6 +449,9 @@ app.use('/api/auth', async (req, res, next) => {
 
   const requestHeaders: Record<string, string> = {};
   const hasBody = !['GET', 'HEAD'].includes(req.method) && req.body && Object.keys(req.body).length > 0;
+  const incomingContentType = String(req.headers['content-type'] || '').toLowerCase();
+  const isFormUrlEncoded = incomingContentType.includes('application/x-www-form-urlencoded');
+
   for (const [key, value] of Object.entries(req.headers)) {
     if (value !== undefined && key !== 'content-length' && key !== 'host') {
       // Only forward Content-Type if there's actually a body
@@ -356,9 +459,11 @@ app.use('/api/auth', async (req, res, next) => {
       requestHeaders[key] = Array.isArray(value) ? value.join(', ') : String(value);
     }
   }
-  // Ensure JSON Content-Type when sending a body
+  // Ensure Content-Type matches body serialization (preserve form_post for Sign in with Apple)
   if (hasBody && !requestHeaders['content-type']) {
-    requestHeaders['content-type'] = 'application/json';
+    requestHeaders['content-type'] = isFormUrlEncoded
+      ? 'application/x-www-form-urlencoded'
+      : 'application/json';
   }
   // Add Origin and Referer for Better Auth CSRF protection
   if (!requestHeaders['origin']) {
@@ -368,10 +473,25 @@ app.use('/api/auth', async (req, res, next) => {
     requestHeaders['referer'] = `${baseUrl}/`;
   }
 
+  let serializedBody: string | undefined;
+  if (hasBody) {
+    if (isFormUrlEncoded) {
+      const formParams = new URLSearchParams();
+      for (const [k, v] of Object.entries(req.body as Record<string, unknown>)) {
+        if (v !== undefined && v !== null) {
+          formParams.set(k, typeof v === 'string' ? v : JSON.stringify(v));
+        }
+      }
+      serializedBody = formParams.toString();
+    } else {
+      serializedBody = JSON.stringify(req.body);
+    }
+  }
+
   const webRequest = new Request(url, {
     method: req.method,
     headers: requestHeaders,
-    body: hasBody ? JSON.stringify(req.body) : undefined,
+    body: serializedBody,
   });
 
   const response = await auth.handler(webRequest);
@@ -602,14 +722,19 @@ async function fetchSession(
 
 async function requireAdmin(req: express.Request, res: express.Response, next: express.NextFunction) {
   const session = await fetchSession(req);
-  if (!session?.email) {
+  if (!session?.id && !session?.email) {
     return res.status(401).json({ error: 'Not authenticated' });
   }
 
-  const user = await prisma.user.findUnique({
-    where: { email: session.email.toLowerCase() },
-    select: { role: true, disabled: true },
-  });
+  const user = session.id
+    ? await prisma.user.findUnique({
+        where: { id: session.id },
+        select: { role: true, disabled: true },
+      })
+    : await prisma.user.findUnique({
+        where: { email: session.email!.toLowerCase() },
+        select: { role: true, disabled: true },
+      });
 
   if (!user || user.disabled) {
     return res.status(401).json({ error: 'Not authenticated' });
@@ -629,13 +754,18 @@ async function requireAdmin(req: express.Request, res: express.Response, next: e
 function requireEntitlement(requiredRole: 'PRO' | 'COUNSELOR') {
   return async (req: express.Request, res: express.Response, next: express.NextFunction) => {
     const session = await fetchSession(req);
-    if (!session?.email) {
+    if (!session?.id && !session?.email) {
       return res.status(401).json({ error: 'UNAUTHORIZED' });
     }
-    const user = await prisma.user.findUnique({
-      where: { email: session.email.toLowerCase() },
-      select: { role: true, disabled: true },
-    });
+    const user = session.id
+      ? await prisma.user.findUnique({
+          where: { id: session.id },
+          select: { role: true, disabled: true },
+        })
+      : await prisma.user.findUnique({
+          where: { email: session.email!.toLowerCase() },
+          select: { role: true, disabled: true },
+        });
     if (!user || user.disabled) {
       return res.status(401).json({ error: 'UNAUTHORIZED' });
     }

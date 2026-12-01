@@ -1,3 +1,7 @@
+/**
+ * @intent: Nodemailer SMTP transactional email transport for verification links, password resets, and 6-digit login OTPs (Resend SMTP in prod, console log in EMAIL_DEV_MODE).
+ * @adr-decision: [ADR-007] Use Resend via standard SMTP so nodemailer needs zero SDK lock-in; silently skip internal placeholder emails (`*@users.collegeflow.local`).
+ */
 import nodemailer from 'nodemailer';
 import type { Transporter, SentMessageInfo } from 'nodemailer';
 
@@ -280,6 +284,99 @@ College Major Database - 2026
     from: process.env.EMAIL_FROM || 'noreply@collegemajor.edu',
     to,
     subject: 'Reset your password - College Major Database',
+    html,
+    text,
+  });
+}
+
+export type EmailOtpPurpose = 'sign-in' | 'email-verification' | 'forget-password' | 'change-email';
+
+/**
+ * Send a 6-digit verification / sign-in OTP email.
+ * Silently skips internal placeholder emails (`*@users.collegeflow.local`).
+ */
+export async function sendEmailOtp(
+  transporter: Transporter<SentMessageInfo>,
+  isDevMode: boolean,
+  to: string,
+  otp: string,
+  type: EmailOtpPurpose = 'sign-in',
+): Promise<void> {
+  if (to.toLowerCase().endsWith('@users.collegeflow.local')) {
+    console.warn(`[Email] Skipped sending OTP to internal placeholder email: ${to}`);
+    return;
+  }
+
+  const purposeLabels: Record<EmailOtpPurpose, { en: string; zh: string }> = {
+    'sign-in': { en: 'Sign-In Verification Code', zh: '登录验证码' },
+    'email-verification': { en: 'Email Verification Code', zh: '邮箱验证码' },
+    'forget-password': { en: 'Password Reset Code', zh: '重置密码验证码' },
+    'change-email': { en: 'Change Email Verification Code', zh: '更换邮箱验证码' },
+  };
+  const label = purposeLabels[type] || purposeLabels['sign-in'];
+
+  if (isDevMode) {
+    console.log(`[Email] ===== DEV MODE: Email OTP (${type}) for ${to} =====`);
+    console.log(`[Email] OTP Code: ${otp} (expires in 5 minutes)`);
+    console.log(`[Email] =====================================================`);
+    return;
+  }
+
+  const html = `
+<!DOCTYPE html>
+<html>
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>${label.en} - CollegeFlow</title>
+</head>
+<body style="margin: 0; padding: 0; background-color: #f8fafc; font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;">
+  <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="background-color: #f8fafc; padding: 40px 0;">
+    <tr>
+      <td align="center">
+        <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="max-width: 560px; background-color: #ffffff; border-radius: 16px; overflow: hidden; box-shadow: 0 4px 6px rgba(0,0,0,0.05);">
+          <tr>
+            <td style="background: linear-gradient(135deg, #1e40af, #3b82f6); padding: 28px 24px; text-align: center;">
+              <h1 style="margin: 0; color: #ffffff; font-size: 22px; font-weight: 800;">CollegeFlow</h1>
+              <p style="margin: 6px 0 0; color: rgba(255,255,255,0.88); font-size: 13px;">${label.zh} · ${label.en}</p>
+            </td>
+          </tr>
+          <tr>
+            <td style="padding: 32px 28px; text-align: center;">
+              <p style="margin: 0 0 12px; color: #334155; font-size: 14px; line-height: 1.6;">
+                您的验证码如下（5 分钟内有效）：<br/>
+                Use the verification code below (valid for 5 minutes):
+              </p>
+              <div style="display: inline-block; margin: 16px 0 20px; padding: 16px 28px; background-color: #f1f5f9; border: 1px solid #cbd5e1; border-radius: 12px; font-size: 30px; font-weight: 800; letter-spacing: 8px; color: #0f172a; font-family: ui-monospace, SFMono-Regular, Menlo, monospace;">
+                ${otp}
+              </div>
+              <p style="margin: 0; color: #64748b; font-size: 12px; line-height: 1.5;">
+                如果这不是您的操作，请忽略此邮件。<br/>
+                If you didn't request this code, you can safely ignore this email.
+              </p>
+            </td>
+          </tr>
+        </table>
+      </td>
+    </tr>
+  </table>
+</body>
+</html>
+  `.trim();
+
+  const text = [
+    `CollegeFlow - ${label.zh} / ${label.en}`,
+    '',
+    `Your verification code: ${otp}`,
+    'This code expires in 5 minutes.',
+    '',
+    "If you didn't request this code, you can safely ignore this email.",
+  ].join('\n');
+
+  await transporter.sendMail({
+    from: process.env.EMAIL_FROM || 'CollegeFlow <noreply@collegeflow.local>',
+    to,
+    subject: `${otp} — ${label.zh} | ${label.en} (CollegeFlow)`,
     html,
     text,
   });

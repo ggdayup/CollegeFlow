@@ -685,7 +685,15 @@ function AppContent({
  * Wraps everything in BrowserRouter and sets up routes.
  */
 export default function App() {
-  const [language, setLanguage] = useState<'zh' | 'zht' | 'en'>('zh');
+  const [language, setLanguage] = useState<'zh' | 'zht' | 'en'>(() => {
+    try {
+      const saved = window.localStorage.getItem('collegeflow.language');
+      if (saved === 'zh' || saved === 'zht' || saved === 'en') return saved;
+    } catch {
+      // ignore storage errors
+    }
+    return 'zh';
+  });
   const { user, loading: sessionLoading } = useSession();
   const { entitlements, isLoggedIn } = useEntitlements(user);
 
@@ -696,6 +704,11 @@ export default function App() {
       en: 'en',
     };
     document.documentElement.lang = langMap[language];
+    try {
+      window.localStorage.setItem('collegeflow.language', language);
+    } catch {
+      // ignore storage errors
+    }
   }, [language]);
 
   const wrapShell = (content: React.ReactNode) => (
@@ -723,8 +736,8 @@ export default function App() {
         <Route path="/compare" element={wrapShell(<ComparisonPage language={language} />)} />
         <Route path="/share/:token" element={wrapShell(<SharedShortlistPage language={language} />)} />
 
-        <Route path="/login" element={<LoginPage />} />
-        <Route path="/register" element={<RegisterPage />} />
+        <Route path="/login" element={<LoginPage language={language} setLanguage={setLanguage} />} />
+        <Route path="/register" element={<RegisterPage language={language} setLanguage={setLanguage} />} />
         <Route path="/verify-email" element={<VerifyEmailPage />} />
         <Route path="/profile" element={<ProfilePage />} />
         <Route path="/settings" element={<SettingsPage />} />

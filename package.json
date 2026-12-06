@@ -14,7 +14,8 @@
     "lint": "tsc --noEmit",
     "test": "tsx scripts/run-tests.ts",
     "check:data": "tsx scripts/ipeds/repair_unitid_identity.ts --dry-run && tsx scripts/rankings/verify-rankings.ts",
-    "check:splits": "tsx scripts/eval/verify-guided-split-parity.ts"
+    "check:splits": "tsx scripts/eval/verify-guided-split-parity.ts",
+    "preflight:prod": "tsx scripts/deploy/preflight-check.ts"
   },
   "dependencies": {
     "@google/genai": "^2.4.0",
@@ -45,6 +46,7 @@
     "recharts": "^3.8.1",
     "stripe": "^22.2.0",
     "swr": "^2.4.1",
+    "tsx": "^4.21.0",
     "vite": "^6.2.3",
     "zod": "^4.4.3"
   },
@@ -59,7 +61,6 @@
     "esbuild": "^0.25.0",
     "prisma": "^7.8.0",
     "tailwindcss": "^4.1.14",
-    "tsx": "^4.21.0",
     "typescript": "~5.8.2",
     "vite": "^6.2.3"
   },

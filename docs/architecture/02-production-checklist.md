@@ -35,6 +35,10 @@
 
 ## Pre-Launch Checklist
 
+### Container Build & Preflight Validation
+- [ ] Build the host-agnostic application image from the root [`Dockerfile`](../../Dockerfile): `docker build -t collegeflow-app .` (multi-stage Node 22 build with `dist/`, Prisma client, and `server/`).
+- [ ] Create `.env.production` from [`.env.production.example`](../../.env.production.example) (gitignored) and verify `npm run preflight:prod -- --env-file .env.production` exits `0` (add `--live` once PostgreSQL/Redis are reachable).
+
 ### Core Application & Secrets
 - [ ] `NODE_ENV=production` set on the Express BFF.
 - [ ] `BETTER_AUTH_SECRET` generated with `openssl rand -base64 32` and stored in secrets manager (never committed; BFF fails fast on startup if missing or default).
@@ -50,6 +54,7 @@
 - [ ] Configure unique `CROWDSEC_BOUNCER_KEY` and verify CrowdSec collections (`nginx`, `http-cve`, `base-http-scenarios`, `appsec-virtual-patching`, `appsec-generic-rules`) are active.
 - [ ] Configure Anubis (`ANUBIS_COOKIE_DOMAIN`, `ANUBIS_DIFFICULTY`, `ANUBIS_ED25519_PRIVATE_KEY_HEX`) and verify `deploy/edge/anubis/botPolicies.yaml` challenges untrusted scrapers while allowing verified search crawlers on public HTML.
 - [ ] Verify `POST /api/stripe/webhook` bypasses Anubis PoW and preserves raw request bodies for Stripe signature verification.
+- [ ] Verify OAuth callbacks (`/api/auth/callback/*` and `/api/auth/oauth2/callback/*`, including Apple Sign-In `form_post` per [ADR-007](../adr/ADR-007-multi-channel-authentication-and-account-linking.md)) bypass Anubis PoW in [`deploy/edge/nginx/collegeflow.conf`](../../deploy/edge/nginx/collegeflow.conf) and [`deploy/edge/anubis/botPolicies.yaml`](../../deploy/edge/anubis/botPolicies.yaml).
 - [ ] Verify `X-Robots-Tag: noindex, nofollow` is returned on `/api/*` responses.
 - [ ] Set `TRUST_PROXY_HOPS` on Express BFF to match the exact production proxy hop count.
 

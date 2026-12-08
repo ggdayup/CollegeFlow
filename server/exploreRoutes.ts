@@ -59,6 +59,7 @@ import type {
   UsCensusRegion,
 } from '../src/types/explore.ts';
 import { CIP_2DIGIT_DICTIONARY, getCip2Label } from '../src/utils/cipDictionary.ts';
+import { normalizeSearchQueryToSimplified } from '../src/utils/chineseLocalization.ts';
 import { formatIpedsLabel } from '../src/utils/exploreDisplay.ts';
 import { parseSortByParam, REGION_TO_STATES } from '../src/utils/exploreFacets.ts';
 import { detectRankingDivergences, getPrincetonTopicLabel } from '../src/utils/rankingEngine.ts';
@@ -671,8 +672,14 @@ function resolveSearchAliases(rawQuery: string): string[] {
 
 function findMatchingCip2Codes(keyword: string): string[] {
   const q = keyword.trim().toLowerCase();
+  const simplifiedQ = normalizeSearchQueryToSimplified(keyword.trim()).toLowerCase();
   return Object.values(CIP_2DIGIT_DICTIONARY)
-    .filter((entry) => entry.nameEn.toLowerCase().includes(q) || entry.nameZh.toLowerCase().includes(q))
+    .filter(
+      (entry) =>
+        entry.nameEn.toLowerCase().includes(q) ||
+        entry.nameZh.toLowerCase().includes(q) ||
+        (simplifiedQ.length > 0 && entry.nameZh.toLowerCase().includes(simplifiedQ))
+    )
     .map((entry) => entry.code);
 }
 
@@ -902,13 +909,23 @@ export async function buildExploreWhereClause(
   const params: unknown[] = [country];
 
   if (q) {
-    const aliases = resolveSearchAliases(q);
+    const simplifiedQ = normalizeSearchQueryToSimplified(q);
+    const aliases = Array.from(
+      new Set([
+        ...resolveSearchAliases(q),
+        ...(simplifiedQ && simplifiedQ !== q ? resolveSearchAliases(simplifiedQ) : []),
+      ])
+    );
     const likeIdx = params.push(`%${q}%`);
     const orClauses = [
       `p."nameEn" ILIKE $${likeIdx}`,
       `p."nameZh" ILIKE $${likeIdx}`,
       `p."city" ILIKE $${likeIdx}`,
     ];
+    if (simplifiedQ && simplifiedQ !== q) {
+      const simplifiedIdx = params.push(`%${simplifiedQ}%`);
+      orClauses.push(`p."nameZh" ILIKE $${simplifiedIdx}`);
+    }
     if (/^[a-zA-Z]{2}$/.test(q)) {
       const stateIdx = params.push(q.toUpperCase());
       orClauses.push(`p."state" = $${stateIdx}`);
@@ -964,7 +981,12 @@ export async function buildExploreWhereClause(
       conditions.push(`p."unitId" = ANY($${idx}::text[])`);
     } else {
       const matchedCip2 = findMatchingCip2Codes(cipRaw);
+      const simplifiedCip = normalizeSearchQueryToSimplified(cipRaw);
       const likeIdx = params.push(`%${cipRaw}%`);
+      const simplifiedLikeClause =
+        simplifiedCip && simplifiedCip !== cipRaw
+          ? `OR m."nameZh" ILIKE $${params.push(`%${simplifiedCip}%`)}`
+          : '';
       const subParts = [
         `EXISTS (
           SELECT 1 FROM "InstitutionProgramField" pf
@@ -978,6 +1000,7 @@ export async function buildExploreWhereClause(
               OR (c."title" IS NOT NULL AND c."title" NOT LIKE 'CIP %' AND c."title" ILIKE $${likeIdx})
               OR m."nameEn" ILIKE $${likeIdx}
               OR m."nameZh" ILIKE $${likeIdx}
+              ${simplifiedLikeClause}
             )
         )`,
       ];

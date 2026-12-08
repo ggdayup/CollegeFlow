@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import { Bookmark, Trash2 } from 'lucide-react';
 import { type SavedItem } from '../../types';
+import { localize } from '../../utils/exploreDisplay';
 
 interface BookmarksTabProps {
   language: 'zh' | 'zht' | 'en';
@@ -9,7 +10,7 @@ interface BookmarksTabProps {
 export default function BookmarksTab({ language }: BookmarksTabProps) {
   const [items, setItems] = useState<SavedItem[]>([]);
   const [loading, setLoading] = useState(true);
-  const t = (zh: string, en: string) => language === 'en' ? en : zh;
+  const t = (zh: string, en: string) => localize(language, zh, en);
 
   const load = async () => {
     setLoading(true);

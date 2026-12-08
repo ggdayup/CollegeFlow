@@ -3,6 +3,7 @@
  * @hard-gate: Keep pure TypeScript with zero browser/DOM imports so both React pages and server routes share one source of truth.
  */
 import { CIP_4DIGIT_ZH_DICTIONARY, CIP_6DIGIT_EXTENDED_ZH_DICTIONARY } from './cipCatalogZh.ts';
+import { toSimplified, toTraditional } from './chineseLocalization.ts';
 export interface CipFamilyLabel {
   code: string;
   nameEn: string;
@@ -238,19 +239,20 @@ export function formatProgramDisplayName(
     };
   }
 
+  const zhText = (text: string) => (language === 'zht' ? toTraditional(text) : toSimplified(text));
   const zhName = resolveProgramZhName(prog.cipCode, prog.standardMajorNameZh);
   if (zhName) {
     return {
-      primary: zhName,
+      primary: zhText(zhName),
       secondary: cleanEnglishTitle,
     };
   }
 
-  const fallbackFamilyZh = prog.familyNameZh?.trim() || family.nameZh;
+  const fallbackFamilyZh = zhText(prog.familyNameZh?.trim() || family.nameZh);
   if (cleanEnglishTitle) {
     return {
       primary: cleanEnglishTitle,
-      secondary: prog.familyNameZh?.trim() || null,
+      secondary: prog.familyNameZh?.trim() ? zhText(prog.familyNameZh.trim()) : null,
     };
   }
 

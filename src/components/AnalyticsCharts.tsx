@@ -3,7 +3,7 @@ import { DetailedField } from '../types';
 import { detailedFields, getBroadFieldById } from '../data/majorsData';
 import { motion, AnimatePresence } from 'motion/react';
 import { TrendingUp, DollarSign, Briefcase, Award, CheckCircle } from 'lucide-react';
-import { toTraditional } from '../utils/chineseLocalization';
+import { localize, localizeZhText } from '../utils/exploreDisplay';
 
 interface AnalyticsChartsProps {
   onSelectField: (fieldId: string | null) => void;
@@ -15,17 +15,13 @@ export default function AnalyticsCharts({ onSelectField, selectedFieldId, langua
   const [activeTab, setActiveTab] = useState<'earnings' | 'growth' | 'unemployment'>('earnings');
   const [hoveredBarId, setHoveredBarId] = useState<string | null>(null);
 
-  const t = (zh: string, en: string) => {
-    if (language === 'zh') return zh;
-    if (language === 'zht') return toTraditional(zh);
-    return en;
-  };
+  const t = (zh: string, en: string) => localize(language, zh, en);
 
   const localizedFields = useMemo(() => {
-    if (language !== 'zht') return detailedFields;
+    if (language === 'en') return detailedFields;
     return detailedFields.map(f => ({
       ...f,
-      nameZh: toTraditional(f.nameZh)
+      nameZh: localizeZhText(language, f.nameZh)
     }));
   }, [language]);
 
@@ -175,7 +171,7 @@ export default function AnalyticsCharts({ onSelectField, selectedFieldId, langua
                   <div className="flex justify-between items-center mb-1.5">
                     <div className="flex items-center gap-2">
                       <span className="text-xs font-bold text-slate-400 group-hover:text-amber-300 transition-colors uppercase tracking-wider">
-                        {belongsBroadField ? (language !== 'en' ? toTraditional(belongsBroadField.nameZh).substring(0, 8) : belongsBroadField.nameEn) : ''}
+                        {belongsBroadField ? (language !== 'en' ? localizeZhText(language, belongsBroadField.nameZh).substring(0, 8) : belongsBroadField.nameEn) : ''}
                       </span>
                       <span className="text-sm font-semibold text-slate-800">
                         {language !== 'en' ? field.nameZh : field.nameEn}

@@ -471,7 +471,11 @@ export function buildAiShortlistDraft(
       bg,
       aidPerspective
     );
-    const sourceZh = formatOfficialDataSource('zh', uni.provenance.academicYear, 'compact');
+    const sourceZh = formatOfficialDataSource(
+      language === 'en' ? 'zh' : language,
+      uni.provenance.academicYear,
+      'compact'
+    );
     const sourceEn = formatOfficialDataSource('en', uni.provenance.academicYear, 'compact');
 
     return {

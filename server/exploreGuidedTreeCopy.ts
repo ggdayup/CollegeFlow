@@ -29,7 +29,7 @@ export function pickGuidedCopy(
 }
 
 export const PLAIN_CIP_NAMES: Record<string, TrilingualCopy> = {
-  '11': { zh: '计算机与数据科学方向', zht: '計算機與數據科學方向', en: 'Computer & Data Sciences' },
+  '11': { zh: '计算机与数据科学方向', zht: '電腦與資料科學方向', en: 'Computer & Data Sciences' },
   '52': { zh: '商科、金融与管理方向', zht: '商科、金融與管理方向', en: 'Business & Management' },
   '14': { zh: '工程学与工科方向', zht: '工程學與工科方向', en: 'Engineering' },
   '45': { zh: '经济与社会科学方向', zht: '經濟與社會科學方向', en: 'Economics & Social Sciences' },
@@ -139,7 +139,7 @@ export const SPLIT_BRANCH_LABELS = {
   },
   aidIntlAny: {
     zh: '对国际生有奖/助学金支持',
-    zht: '對國際生有獎/助學金支持',
+    zht: '對國際生有獎/助學金支援',
     en: 'Offers aid or scholarships to international students',
   },
   aidMeritGeneral: {
@@ -255,7 +255,7 @@ export const PROXY_PILL_LABELS = {
   },
   highRetention: {
     zh: '大一留存率 ≥ 90% 的高支持度学校',
-    zht: '大一留存率 ≥ 90% 的高支持度學校',
+    zht: '大一留存率 ≥ 90% 的高支援度學校',
     en: 'High-support schools (≥90% freshman retention)',
   },
   gradBudget: {
@@ -396,7 +396,7 @@ const AXIS_CONCEPT_EXPLANATIONS: Record<GuidedSplitAxis, TrilingualCopy> = {
   },
   major_cluster: {
     zh: '美国本科大多允许大一、大二再正式定专业，这里按大类筛选只是帮你先看哪些学校在对应学科有完整的本科项目。如果孩子目前还没想好具体方向，完全可以先跳过这一步，从预算或校园风格切入。',
-    zht: '美國大學部大多允許大一、大二再正式定專業，這裡按大類篩選只是幫你先看哪些學校在對應學科有完整的大學部項目。如果孩子目前還沒想好具體方向，完全可以先跳過這一步，從預算或校園風格切入。',
+    zht: '美國大學部大多允許大一、大二再正式定專業，這裡按大類篩選只是幫你先看哪些學校在對應學科有完整的大學部專案。如果孩子目前還沒想好具體方向，完全可以先跳過這一步，從預算或校園風格切入。',
     en: 'Most U.S. colleges let students declare a major in sophomore year, so picking a broad academic cluster simply confirms the school offers strong bachelor programs in that area. If your student is still undecided, feel free to skip this angle and narrow by budget or campus fit first.',
   },
   ranking_tier: {
@@ -460,7 +460,7 @@ const BUDGET_PROMPT_QUESTIONS: Record<AidPerspective, TrilingualCopy> = {
 const ANXIETY_EMPATHY_LEADS: Record<QualitativeAnxietyTag, TrilingualCopy> = {
   cost_roi: {
     zh: '非常理解家长对投入产出比的担心。需要坦诚说明的是，目前官方数据库暂未收录各校毕业起薪或就业率数据，所以我们绝不编造数字；不过我们可以先用库内真实可查的「高毕业率 + 控费用」或「奖助学金支持」来帮您缩小范围，您点选下面哪一个方向我都立刻为您筛选：',
-    zht: '非常理解家長對投入產出比的擔心。需要坦誠說明的是，目前官方資料庫暫未收錄各校畢業起薪或就業率數據，所以我們絕不編造數字；不過我們可以先用庫內真實可查的「高畢業率 + 控費用」或「獎助學金支持」來幫您縮小範圍，您點選下面哪一個方向我都立刻為您篩選：',
+    zht: '非常理解家長對投入產出比的擔心。需要坦誠說明的是，目前官方資料庫暫未收錄各校畢業起薪或就業率資料，所以我們絕不編造數字；不過我們可以先用庫內真實可查的「高畢業率 + 控費用」或「獎助學金支援」來幫您縮小範圍，您點選下面哪一個方向我都立刻為您篩選：',
     en: 'It makes total sense to weigh value carefully. To be transparent, our official catalog does not yet include post-graduation salaries or job placement rates, so we never invent estimates; instead, we can filter by verified proxies like high graduation rate within budget or strong financial aid—just tap whichever angle you prefer below:',
   },
   nurturing_small_env: {

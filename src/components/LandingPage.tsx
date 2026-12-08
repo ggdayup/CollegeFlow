@@ -1,4 +1,4 @@
-import { toTraditional } from '../utils/chineseLocalization';
+import { localize } from '../utils/exploreDisplay';
 import React, { useState, useRef, useEffect } from 'react';
 import {
   Search,
@@ -39,11 +39,7 @@ export default function LandingPage({
   onNavigateToDashboard,
   onTriggerMajorLink,
 }: LandingPageProps) {
-  const t = (zh: string, en: string) => {
-    if (language === 'zh') return zh;
-    if (language === 'zht') return toTraditional(zh);
-    return en;
-  };
+  const t = (zh: string, en: string) => localize(language, zh, en);
 
   const [searchQuery, setSearchQuery] = useState('');
   const [showPricingModal, setShowPricingModal] = useState(false);

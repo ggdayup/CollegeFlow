@@ -7,6 +7,7 @@ import SubscriptionTab from './SubscriptionTab';
 import BookmarksTab from './BookmarksTab';
 import DangerZoneTab from './DangerZoneTab';
 import { type SessionUser } from '../../utils/useSession';
+import { localize } from '../../utils/exploreDisplay';
 
 type TabId = 'profile' | 'security' | 'usertype' | 'subscription' | 'bookmarks' | 'danger';
 
@@ -48,7 +49,7 @@ export default function SettingsDrawer({ open, onClose, user, language, onUserUp
 
   if (!open) return null;
 
-  const t = (zh: string, en: string) => language === 'en' ? en : zh;
+  const t = (zh: string, en: string) => localize(language, zh, en);
 
   return (
     <div className="fixed inset-0 z-50 flex justify-end" role="dialog" aria-modal="true">

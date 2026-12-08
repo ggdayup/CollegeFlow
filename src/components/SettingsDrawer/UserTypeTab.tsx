@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { Check, Save, Users, AlertCircle } from 'lucide-react';
 import { type SessionUser } from '../../utils/useSession';
+import { localize } from '../../utils/exploreDisplay';
 
 interface UserTypeTabProps {
   user: SessionUser;
@@ -17,7 +18,7 @@ export default function UserTypeTab({ user, language, onUserUpdate }: UserTypeTa
   const [saving, setSaving] = useState(false);
   const [saved, setSaved] = useState(false);
   const [error, setError] = useState('');
-  const t = (zh: string, en: string) => language === 'en' ? en : zh;
+  const t = (zh: string, en: string) => localize(language, zh, en);
 
   const save = async () => {
     setSaving(true);

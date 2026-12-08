@@ -2,6 +2,7 @@ import { useState, useMemo, useEffect } from 'react';
 import { universities, University, UniversitySchool, MajorLink } from '../data/universitiesData';
 import { majors, getDetailedFieldById, getBroadFieldById } from '../data/majorsData';
 import { calculateSubjectDemands } from '../utils/demands';
+import { normalizeSearchQueryToSimplified } from '../utils/chineseLocalization';
 
 interface UseUniversityNavigatorOptions {
   initialUniId?: string;
@@ -141,11 +142,12 @@ export function useUniversityNavigator({
   const filteredUniversities = useMemo(() => {
     const filtered = finalUnis.filter(u => {
       const query = uniSearchQuery.trim().toLowerCase();
+      const simplifiedQuery = normalizeSearchQueryToSimplified(uniSearchQuery.trim()).toLowerCase();
       const matchesSearch = !query || 
         (u.nameEn && u.nameEn.toLowerCase().includes(query)) || 
-        (u.nameZh && u.nameZh.toLowerCase().includes(query)) || 
+        (u.nameZh && (u.nameZh.toLowerCase().includes(query) || u.nameZh.toLowerCase().includes(simplifiedQuery))) || 
         (u.shortNameEn && u.shortNameEn.toLowerCase().includes(query)) || 
-        (u.shortNameZh && u.shortNameZh.toLowerCase().includes(query)) ||
+        (u.shortNameZh && (u.shortNameZh.toLowerCase().includes(query) || u.shortNameZh.toLowerCase().includes(simplifiedQuery))) ||
         (() => {
           const words = (u.nameEn || '').toLowerCase().replace(/[^a-z\s]/g, '').split(/\s+/);
           const acronym = words.filter(w => !['of', 'and', 'at', 'the', 'in'].includes(w)).map(w => w[0]).join('');
@@ -296,6 +298,7 @@ export function useUniversityNavigator({
   const searchResults = useMemo(() => {
     const query = searchQuery.trim().toLowerCase();
     if (!query) return null;
+    const simplifiedQuery = normalizeSearchQueryToSimplified(searchQuery.trim()).toLowerCase();
 
     const matchedSchools: { school: UniversitySchool; matchingMajors: MajorLink[] }[] = [];
 
@@ -312,19 +315,21 @@ export function useUniversityNavigator({
 
       const matchingMajors = allSchoolMajors.filter(m => {
         const matchesNameEn = m.nameEn.toLowerCase().includes(query);
-        const matchesNameZh = m.nameZh.toLowerCase().includes(query);
+        const matchesNameZh = m.nameZh.toLowerCase().includes(query) || m.nameZh.toLowerCase().includes(simplifiedQuery);
         const matchesSubEn = m.submajors?.some(sm => sm.toLowerCase().includes(query)) || false;
         const matchesNotesEn = m.notesEn?.toLowerCase().includes(query) || false;
-        const matchesNotesZh = m.notesZh?.toLowerCase().includes(query) || false;
+        const matchesNotesZh = m.notesZh?.toLowerCase().includes(query) || m.notesZh?.toLowerCase().includes(simplifiedQuery) || false;
         return matchesNameEn || matchesNameZh || matchesSubEn || matchesNotesEn || matchesNotesZh;
       });
 
       const schoolMatches = 
         school.nameEn.toLowerCase().includes(query) || 
         school.nameZh.toLowerCase().includes(query) || 
+        school.nameZh.toLowerCase().includes(simplifiedQuery) || 
         school.code.toLowerCase().includes(query) ||
         school.descriptionEn.toLowerCase().includes(query) ||
-        school.descriptionZh.toLowerCase().includes(query);
+        school.descriptionZh.toLowerCase().includes(query) ||
+        school.descriptionZh.toLowerCase().includes(simplifiedQuery);
 
       if (matchingMajors.length > 0 || schoolMatches) {
         matchedSchools.push({

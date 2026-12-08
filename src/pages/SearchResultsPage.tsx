@@ -10,6 +10,7 @@ import { ArrowLeft, Search, BookOpen, School, BarChart3, Lock, TrendingUp, Users
 import { motion } from 'motion/react';
 import { searchSeedData, SearchResultMajor, SearchResultUniversity, SearchResultComparison } from '../utils/searchSeed';
 import { universities } from '../data/universitiesData';
+import { localize, localizeZhText } from '../utils/exploreDisplay';
 
 interface SearchResultsPageProps {
   query: string;
@@ -22,11 +23,8 @@ interface SearchResultsPageProps {
   studentContext?: { gpa: number | null; satScore: number | null } | null;
 }
 
-const t = (zh: string, en: string, language: 'zh' | 'zht' | 'en'): string => {
-  if (language === 'zh') return zh;
-  if (language === 'zht') return zh; // Simplified for now; could add traditional mapping
-  return en;
-};
+const t = (zh: string, en: string, language: 'zh' | 'zht' | 'en'): string =>
+  localize(language, zh, en);
 
 export default function SearchResultsPage({
   query,
@@ -156,7 +154,7 @@ function UniversityCard({ uni, isLoggedIn, language, onNavigate, onTriggerAuth, 
   studentContext?: { gpa: number | null; satScore: number | null } | null;
 }) {
   const tr = (zh: string, en: string) => t(zh, en, language);
-  const name = language === 'en' ? uni.nameEn : uni.nameZh;
+  const name = language === 'en' ? uni.nameEn : localizeZhText(language, uni.nameZh);
 
   // Compute Reach/Match/Safety badge if logged in and studentContext has GPA
   const matchCategory = (() => {
@@ -237,7 +235,7 @@ function MajorCard({ major, isLoggedIn, language, onNavigate, onTriggerAuth }: {
   onTriggerAuth: () => void;
 }) {
   const tr = (zh: string, en: string) => t(zh, en, language);
-  const name = language === 'en' ? major.nameEn : major.nameZh;
+  const name = language === 'en' ? major.nameEn : localizeZhText(language, major.nameZh);
 
   return (
     <div className="bg-white rounded-xl border border-slate-200 p-4 hover:border-blue-400 transition-all hover:shadow-md">
@@ -357,10 +355,10 @@ function renderGapState({ query, language, onBack, onTriggerAuth }: {
             >
               <div>
                 <p className="text-sm font-bold text-slate-900">
-                  {language === 'en' ? 'University of Michigan' : '密歇根大学 (UMich)'}
+                  {tr('密歇根大学 (UMich)', 'University of Michigan')}
                 </p>
                 <p className="text-xs text-slate-400">
-                  {language === 'en' ? 'Top 25 National · 200+ Majors' : '全美 Top 25 · 200+ 专业'}
+                  {tr('全美 Top 25 · 200+ 专业', 'Top 25 National · 200+ Majors')}
                 </p>
               </div>
               <Users className="w-4 h-4 text-blue-600" />
@@ -371,10 +369,10 @@ function renderGapState({ query, language, onBack, onTriggerAuth }: {
             >
               <div>
                 <p className="text-sm font-bold text-slate-900">
-                  {language === 'en' ? 'Rice University' : '莱斯大学 (Rice)'}
+                  {tr('莱斯大学 (Rice)', 'Rice University')}
                 </p>
                 <p className="text-xs text-slate-400">
-                  {language === 'en' ? 'Top 20 National · Elite ROI' : '全美 Top 20 · 精英回报'}
+                  {tr('全美 Top 20 · 精英回报', 'Top 20 National · Elite ROI')}
                 </p>
               </div>
               <Users className="w-4 h-4 text-blue-600" />

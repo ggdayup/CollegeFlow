@@ -15,6 +15,7 @@ import {
   GraduationCap
 } from 'lucide-react';
 import { universities } from '../data/universitiesData';
+import { localize, type ExploreLanguage } from '../utils/exploreDisplay';
 
 interface ReportRow {
   id: string;
@@ -30,7 +31,8 @@ interface StudentRow {
   profileComplete: boolean;
 }
 
-export default function CounselorToolsPage() {
+export default function CounselorToolsPage({ language = 'en' }: { language?: ExploreLanguage }) {
+  const t = (zh: string, en: string) => localize(language, zh, en);
   const [reports, setReports] = useState<ReportRow[]>([]);
   const [students, setStudents] = useState<StudentRow[]>([]);
   const [loading, setLoading] = useState(true);
@@ -459,7 +461,7 @@ export default function CounselorToolsPage() {
                 {/* Reach */}
                 <div className="bg-rose-50/30 border border-rose-100 rounded-xl p-4">
                   <div className="flex justify-between items-center mb-3">
-                    <span className="text-xs font-bold text-rose-800">Reach (冲刺校)</span>
+                    <span className="text-xs font-bold text-rose-800">{t('冲刺校 (Reach)', 'Reach')}</span>
                     <span className="text-[10px] bg-rose-50 border border-rose-200 text-rose-700 px-1.5 py-0.5 rounded font-bold font-mono">
                       {reachSchools.length}
                     </span>
@@ -483,7 +485,7 @@ export default function CounselorToolsPage() {
                 {/* Match */}
                 <div className="bg-blue-50/30 border border-blue-100 rounded-xl p-4">
                   <div className="flex justify-between items-center mb-3">
-                    <span className="text-xs font-bold text-blue-800">Match (合理校)</span>
+                    <span className="text-xs font-bold text-blue-800">{t('匹配校 (Match)', 'Match')}</span>
                     <span className="text-[10px] bg-blue-50 border border-blue-200 text-blue-700 px-1.5 py-0.5 rounded font-bold font-mono">
                       {matchSchools.length}
                     </span>
@@ -507,7 +509,7 @@ export default function CounselorToolsPage() {
                 {/* Safety */}
                 <div className="bg-emerald-50/30 border border-emerald-100 rounded-xl p-4">
                   <div className="flex justify-between items-center mb-3">
-                    <span className="text-xs font-bold text-emerald-800">Safety (保底校)</span>
+                    <span className="text-xs font-bold text-emerald-800">{t('保底校 (Safety)', 'Safety')}</span>
                     <span className="text-[10px] bg-emerald-50 border border-emerald-200 text-emerald-700 px-1.5 py-0.5 rounded font-bold font-mono">
                       {safetySchools.length}
                     </span>

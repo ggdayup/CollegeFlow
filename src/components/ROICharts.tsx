@@ -21,7 +21,7 @@ import {
 import { motion } from 'motion/react';
 import { DollarSign, Landmark, TrendingUp, Info, RefreshCw } from 'lucide-react';
 
-import { toTraditional } from '../utils/chineseLocalization';
+import { localize, localizeZhText } from '../utils/exploreDisplay';
 import FrostedGlass from './FrostedGlass';
 
 interface ROIChartsProps {
@@ -44,11 +44,7 @@ export default function ROICharts({ language, isEntitled = true, onUpgrade }: RO
   const [selectedColRegion, setSelectedColRegion] = useState<'national' | 'high' | 'med' | 'low'>('national');
   const [activeField, setActiveField] = useState<'all' | 'stem' | 'business' | 'healthcare' | 'humanities'>('all');
 
-  const t = (zh: string, en: string) => {
-    if (language === 'zh') return zh;
-    if (language === 'zht') return toTraditional(zh);
-    return en;
-  };
+  const t = (zh: string, en: string) => localize(language, zh, en);
 
   // COL multipliers representing real disposable income/purchasing power adjustments
   // NYC/SF has higher nominal salaries but massive taxes & housing (multiplier < 1.0 for purchasing power)
@@ -75,7 +71,7 @@ export default function ROICharts({ language, isEntitled = true, onUpgrade }: RO
     const multiplier = colMultipliers[selectedColRegion].value;
     return baseCareerData.map(pt => ({
       ...pt,
-      yearZh: language === 'zht' ? toTraditional(pt.yearZh) : pt.yearZh,
+      yearZh: localizeZhText(language, pt.yearZh),
       stem: Math.round(pt.stem * multiplier),
       business: Math.round(pt.business * multiplier),
       healthcare: Math.round(pt.healthcare * multiplier),

@@ -492,7 +492,7 @@ function LoggedInDashboard({
           path.startsWith('/dashboard/counselor/student/') ? (
             <CounselorStudentDetailPage />
           ) : path === '/dashboard/counselor/tools' ? (
-            <CounselorToolsPage />
+            <CounselorToolsPage language={language} />
           ) : path === '/dashboard/counselor/students' ? (
             <CounselorDashboardPage />
           ) : (
@@ -593,6 +593,7 @@ function ExploreView({
   filteredMajorsCount: number;
   onLinkNationalMajor: (id: string) => void;
 }) {
+  const t = (zh: string, en: string) => localize(language, zh, en);
   return (
     <div className="space-y-10 max-w-5xl">
       <div className="flex border border-slate-200 bg-white/85 p-1.5 rounded-2xl max-w-2xl mx-auto shadow-xs gap-1.5">
@@ -605,7 +606,7 @@ function ExploreView({
           }`}
         >
           <Compass className="w-4 h-4 shrink-0" />
-          <span>{language === 'zh' ? '全美专业近况透视' : 'National Career Outlook'}</span>
+          <span>{t('全美专业近况透视', 'National Career Outlook')}</span>
         </button>
         <button
           onClick={() => setActiveView('benchmark')}
@@ -616,7 +617,7 @@ function ExploreView({
           }`}
         >
           <School className={`w-4 h-4 shrink-0 transition-colors ${activeView === 'benchmark' ? 'text-amber-400 fill-amber-400' : 'text-slate-400'}`} />
-          <span>{language === 'zh' ? '标杆院校专业地图' : 'Benchmark Universities'}</span>
+          <span>{t('标杆院校专业地图', 'Benchmark Universities')}</span>
         </button>
       </div>
       <Suspense fallback={<RouteFallback language={language} />}>

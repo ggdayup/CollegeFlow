@@ -9,7 +9,7 @@
 import React, { useState, useMemo } from 'react';
 import { motion, AnimatePresence } from 'motion/react';
 import { BookOpen, CheckCircle, Percent, GraduationCap, HelpCircle } from 'lucide-react';
-import { toTraditional } from '../utils/chineseLocalization';
+import { localize, localizeZhText } from '../utils/exploreDisplay';
 
 interface CreditCategory {
   id: string;
@@ -34,11 +34,7 @@ export default function CreditBento({ language, totalCredits = 120, categories }
   const [hoveredSegment, setHoveredSegment] = useState<string | null>(null);
   const [activeCategory, setActiveCategory] = useState<string | null>('core');
 
-  const t = (zh: string, en: string) => {
-    if (language === 'zh') return zh;
-    if (language === 'zht') return toTraditional(zh);
-    return en;
-  };
+  const t = (zh: string, en: string) => localize(language, zh, en);
 
   // Realistic default categories representing a premium Bachelor of Science / Bachelor of Arts curriculum
   const defaultCategories: CreditCategory[] = [
@@ -94,12 +90,12 @@ export default function CreditBento({ language, totalCredits = 120, categories }
 
   const activeCategories = useMemo(() => {
     const raw = categories || defaultCategories;
-    if (language !== 'zht') return raw;
+    if (language === 'en') return raw;
     return raw.map(cat => ({
       ...cat,
-      nameZh: toTraditional(cat.nameZh),
-      descriptionZh: toTraditional(cat.descriptionZh),
-      coursesZh: cat.coursesZh.map(toTraditional)
+      nameZh: localizeZhText(language, cat.nameZh),
+      descriptionZh: localizeZhText(language, cat.descriptionZh),
+      coursesZh: cat.coursesZh.map((c) => localizeZhText(language, c))
     }));
   }, [categories, language]);
 

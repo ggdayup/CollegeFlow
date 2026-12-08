@@ -1,5 +1,6 @@
 import { CreditCard } from 'lucide-react';
 import { type SessionUser } from '../../utils/useSession';
+import { localize } from '../../utils/exploreDisplay';
 
 interface SubscriptionTabProps {
   user: SessionUser;
@@ -7,7 +8,7 @@ interface SubscriptionTabProps {
 }
 
 export default function SubscriptionTab({ user, language }: SubscriptionTabProps) {
-  const t = (zh: string, en: string) => language === 'en' ? en : zh;
+  const t = (zh: string, en: string) => localize(language, zh, en);
   const status = user.subscriptionStatus || 'none';
   return (
     <div className="space-y-5">

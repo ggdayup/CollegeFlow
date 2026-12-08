@@ -7,17 +7,17 @@ import type {
   MajorRankingItem,
   SubjectRankingSource,
 } from '../types/explore';
-import { toTraditional } from './chineseLocalization';
+import { toSimplified, toTraditional } from './chineseLocalization';
 
 export type SubjectLocalizationLanguage = 'zh' | 'zht' | 'en';
 
 function localizeLocal(language: SubjectLocalizationLanguage, zh: string, en: string): string {
   if (language === 'en') return en;
-  return language === 'zht' ? toTraditional(zh) : zh;
+  return language === 'zht' ? toTraditional(zh) : toSimplified(zh);
 }
 
 function localizeZhOnly(language: SubjectLocalizationLanguage, zh: string): string {
-  return language === 'zht' ? toTraditional(zh) : zh;
+  return language === 'zht' ? toTraditional(zh) : toSimplified(zh);
 }
 
 export const PRINCETON_TOPIC_LABELS_ZH: Readonly<Record<string, string>> = {

@@ -48,6 +48,7 @@ import {
   computeCriteriaDelta,
   ensureNonDeadEndReply,
 } from './exploreChatCopy.ts';
+import { localizeZhText } from '../src/utils/exploreDisplay.ts';
 import {
   ALL_GUIDED_SPLIT_AXES,
   buildDeterministicGuidedSplitReply,
@@ -976,28 +977,51 @@ export async function handleDiscoveryChat(
       effectiveSplitTurns?: number;
       guidanceStage?: DiscoveryGuidanceStage;
     }
-  ): DiscoveryChatResponse => ({
-    reply,
-    suggestedReplies,
-    ...(guidedMeta?.actionPills ? { actionPills: guidedMeta.actionPills } : {}),
-    ...(guidedMeta?.activeSplitAxis !== undefined
-      ? { activeSplitAxis: guidedMeta.activeSplitAxis }
-      : {}),
-    ...(guidedMeta?.skippedAxes !== undefined ? { skippedAxes: guidedMeta.skippedAxes } : {}),
-    ...(guidedMeta?.effectiveSplitTurns !== undefined
-      ? { effectiveSplitTurns: guidedMeta.effectiveSplitTurns }
-      : {}),
-    ...(guidedMeta?.guidanceStage !== undefined ? { guidanceStage: guidedMeta.guidanceStage } : {}),
-    extractedCriteria,
-    readyToExplore,
-    mode,
-    model,
-    criteriaDelta:
+  ): DiscoveryChatResponse => {
+    const rawDelta =
       criteriaDelta ??
-      computeCriteriaDelta(baseCriteria, extractedCriteria, previousMatchCount, preview.matchCount, language),
-    matchCount: preview.matchCount,
-    sampleSchools: preview.sampleSchools,
-  });
+      computeCriteriaDelta(baseCriteria, extractedCriteria, previousMatchCount, preview.matchCount, language);
+    const norm = (text: string) => (language === 'en' ? text : localizeZhText(language, text));
+
+    const normalizedActionPills = guidedMeta?.actionPills?.map((pill) => ({
+      ...pill,
+      label: norm(pill.label),
+      ...(pill.sublabel ? { sublabel: norm(pill.sublabel) } : {}),
+    }));
+
+    const normalizedDelta: DiscoveryCriteriaDelta = {
+      ...rawDelta,
+      added: (rawDelta.added ?? []).map(norm),
+      updated: (rawDelta.updated ?? []).map(norm),
+      removed: (rawDelta.removed ?? []).map(norm),
+    };
+
+    const normalizedSamples = preview.sampleSchools.map((school) => ({
+      ...school,
+      nameZh: school.nameZh && language !== 'en' ? localizeZhText(language, school.nameZh) : school.nameZh,
+    }));
+
+    return {
+      reply: norm(reply),
+      suggestedReplies: suggestedReplies.map(norm),
+      ...(normalizedActionPills ? { actionPills: normalizedActionPills } : {}),
+      ...(guidedMeta?.activeSplitAxis !== undefined
+        ? { activeSplitAxis: guidedMeta.activeSplitAxis }
+        : {}),
+      ...(guidedMeta?.skippedAxes !== undefined ? { skippedAxes: guidedMeta.skippedAxes } : {}),
+      ...(guidedMeta?.effectiveSplitTurns !== undefined
+        ? { effectiveSplitTurns: guidedMeta.effectiveSplitTurns }
+        : {}),
+      ...(guidedMeta?.guidanceStage !== undefined ? { guidanceStage: guidedMeta.guidanceStage } : {}),
+      extractedCriteria,
+      readyToExplore,
+      mode,
+      model,
+      criteriaDelta: normalizedDelta,
+      matchCount: preview.matchCount,
+      sampleSchools: normalizedSamples,
+    };
+  };
 
   // =========================================================================
   // PRD-313 DETERMINISTIC PILL-ACTION FAST PATH (zero LLM/NLU drift)

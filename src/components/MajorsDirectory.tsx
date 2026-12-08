@@ -5,7 +5,8 @@ import { universities } from '../data/universitiesData';
 import { Search, Filter, HelpCircle, Layers, X, Info, Trophy, AlertTriangle, ArrowUpDown, Grid, List, TrendingUp, Star, School } from 'lucide-react';
 import { motion, AnimatePresence } from 'motion/react';
 import { calculateSubjectDemands, getDemandBadgeClass, getDemandLabel, subjectData } from '../utils/demands';
-import { toTraditional } from '../utils/chineseLocalization';
+import { normalizeSearchQueryToSimplified, toTraditional } from '../utils/chineseLocalization';
+import { localize, localizeZhText } from '../utils/exploreDisplay';
 import '../styles/modern-rendering.css';
 
 interface MajorsDirectoryProps {
@@ -28,16 +29,16 @@ export default function MajorsDirectory({
   onSearchQueryChange
 }: MajorsDirectoryProps) {
 
+  const t = (zh: string, en: string) => localize(language, zh, en);
+
   const getMajorName = (m: Major) => {
     if (language === 'en') return m.nameEn;
-    if (language === 'zht') return m.nameZht || toTraditional(m.nameZh);
-    return m.nameZh;
+    return localizeZhText(language, m.nameZht || m.nameZh);
   };
 
   const getFieldName = (f: BroadField | DetailedField) => {
     if (language === 'en') return f.nameEn;
-    if (language === 'zht') return f.nameZht || toTraditional(f.nameZh);
-    return f.nameZh;
+    return localizeZhText(language, f.nameZht || f.nameZh);
   };
 
   const [viewMode, setViewMode] = useState<'grid' | 'list'>('grid');
@@ -123,14 +124,14 @@ export default function MajorsDirectory({
            list.push({
             id: `${uni.id}-${school.id}-${mLink.id}`,
             nameEn: mLink.nameEn,
-            nameZh: mLink.nameZh || mLink.nameEn,
-            nameZht: mLink.nameZht || toTraditional(mLink.nameZh || mLink.nameEn),
+            nameZh: localizeZhText('zh', mLink.nameZh || mLink.nameEn),
+            nameZht: toTraditional(mLink.nameZht || mLink.nameZh || mLink.nameEn),
             uniId: uni.id,
             uniNameEn: uni.nameEn,
-            uniNameZh: uni.nameZh || uni.nameEn,
+            uniNameZh: localizeZhText('zh', uni.nameZh || uni.nameEn),
             uniNameZht: toTraditional(uni.nameZh || uni.nameEn),
             schoolNameEn: school.nameEn,
-            schoolNameZh: school.nameZh || school.nameEn,
+            schoolNameZh: localizeZhText('zh', school.nameZh || school.nameEn),
             schoolNameZht: toTraditional(school.nameZh || school.nameEn),
             nationalMajorId: mLink.nationalMajorId,
             submajors: mLink.submajors,
@@ -187,20 +188,21 @@ export default function MajorsDirectory({
       // 4. Search text matches Bilingual Name, University name or School name
       if (searchQuery.trim()) {
         const q = searchQuery.toLowerCase().trim();
+        const sq = normalizeSearchQueryToSimplified(searchQuery.trim()).toLowerCase();
         const matchesEn = m.nameEn.toLowerCase().includes(q);
-        const matchesZh = m.nameZh.toLowerCase().includes(q);
+        const matchesZh = m.nameZh.toLowerCase().includes(q) || m.nameZh.toLowerCase().includes(sq);
         const matchesZht = (m.nameZht || toTraditional(m.nameZh)).toLowerCase().includes(q);
         
         const matchesUniEn = m.uniNameEn.toLowerCase().includes(q);
-        const matchesUniZh = m.uniNameZh.toLowerCase().includes(q);
+        const matchesUniZh = m.uniNameZh.toLowerCase().includes(q) || m.uniNameZh.toLowerCase().includes(sq);
         const matchesUniZht = (m.uniNameZht || toTraditional(m.uniNameZh)).toLowerCase().includes(q);
         
         const matchesSchoolEn = m.schoolNameEn.toLowerCase().includes(q);
-        const matchesSchoolZh = m.schoolNameZh.toLowerCase().includes(q);
+        const matchesSchoolZh = m.schoolNameZh.toLowerCase().includes(q) || m.schoolNameZh.toLowerCase().includes(sq);
         
         const matchesSub = m.submajors?.some((sm: string) => sm.toLowerCase().includes(q)) || false;
         const matchesNotesEn = m.notesEn?.toLowerCase().includes(q) || false;
-        const matchesNotesZh = m.notesZh?.toLowerCase().includes(q) || false;
+        const matchesNotesZh = m.notesZh?.toLowerCase().includes(q) || m.notesZh?.toLowerCase().includes(sq) || false;
 
         if (!matchesEn && !matchesZh && !matchesZht && 
             !matchesUniEn && !matchesUniZh && !matchesUniZht && 
@@ -249,8 +251,9 @@ export default function MajorsDirectory({
       // 4. Search text matches Bilingual Name
       if (searchQuery.trim()) {
         const q = searchQuery.toLowerCase().trim();
+        const sq = normalizeSearchQueryToSimplified(searchQuery.trim()).toLowerCase();
         const matchesEn = m.nameEn.toLowerCase().includes(q);
-        const matchesZh = m.nameZh.toLowerCase().includes(q);
+        const matchesZh = m.nameZh.toLowerCase().includes(q) || m.nameZh.toLowerCase().includes(sq);
         const matchesZht = (m.nameZht || toTraditional(m.nameZh)).toLowerCase().includes(q);
         if (!matchesEn && !matchesZh && !matchesZht) return false;
       }
@@ -326,7 +329,7 @@ export default function MajorsDirectory({
             }`}
           >
             <Layers className="w-3.5 h-3.5 text-blue-600" />
-            <span>{language === 'zh' ? '152个全美标准专业' : language === 'zht' ? '152個全美標準專業' : '152 Standard Majors'}</span>
+            <span>{t('152个全美标准专业', '152 Standard Majors')}</span>
           </button>
           <button
             onClick={() => setSearchScope('university')}
@@ -337,7 +340,7 @@ export default function MajorsDirectory({
             }`}
           >
             <School className="w-3.5 h-3.5 text-blue-600" />
-            <span>{language === 'zh' ? `具体院校开设专业 (${allUniversityMajors.length})` : language === 'zht' ? `具體院校開設專業 (${allUniversityMajors.length})` : `University Specific Majors (${allUniversityMajors.length})`}</span>
+            <span>{t(`具体院校开设专业 (${allUniversityMajors.length})`, `University Specific Majors (${allUniversityMajors.length})`)}</span>
           </button>
           <button
             onClick={() => setSearchScope('leaderboard')}
@@ -348,7 +351,7 @@ export default function MajorsDirectory({
             }`}
           >
             <Trophy className="w-3.5 h-3.5 text-blue-600" />
-            <span>{language === 'zh' ? '🏆 垂直学科名校榜' : language === 'zht' ? '🏆 垂直學科名校榜' : 'Subject Leaderboard'}</span>
+            <span>{t('🏆 垂直学科名校榜', 'Subject Leaderboard')}</span>
           </button>
         </div>
         {searchScope === 'university' && (
@@ -356,11 +359,7 @@ export default function MajorsDirectory({
             <div className="flex items-center gap-2">
               <span className="w-2 h-2 rounded-full bg-blue-600 animate-pulse shrink-0" />
               <span className="text-xs font-black text-slate-700 tracking-tight">
-                {language === 'zh'
-                  ? '🎓 筛选具体院校开设学位层级：'
-                  : language === 'zht'
-                    ? '🎓 篩選具體院校開設學位層級：'
-                    : '🎓 Filter Specific Program Degree Level:'}
+                {t('🎓 筛选具体院校开设学位层级：', '🎓 Filter Specific Program Degree Level:')}
               </span>
             </div>
             <div className="flex bg-slate-100 p-1 rounded-xl gap-1 shrink-0 shadow-inner">
@@ -381,11 +380,7 @@ export default function MajorsDirectory({
                         : 'text-slate-500 hover:text-slate-800'
                     }`}
                   >
-                    {language === 'en'
-                      ? tab.labelEn
-                      : language === 'zht'
-                        ? toTraditional(tab.labelZh)
-                        : tab.labelZh}
+                    {t(tab.labelZh, tab.labelEn)}
                   </button>
                 );
               })}
@@ -404,18 +399,17 @@ export default function MajorsDirectory({
                 </div>
                 <div>
                   <h4 className="text-sm font-bold text-slate-800 flex items-center gap-2 flex-wrap">
-                    {language === 'zh' ? '🏆 垂直学科名校排榜体系' : language === 'zht' ? '🏆 垂直學科名校排榜體系' : '🏆 Subject-Specific Leaderboards'}
+                    {t('🏆 垂直学科名校排榜体系', '🏆 Subject-Specific Leaderboards')}
                     <span className="text-[10px] font-extrabold bg-emerald-50 text-emerald-700 border border-emerald-250 px-2 py-0.5 rounded-full uppercase tracking-tight flex items-center gap-1 shadow-2xs">
                       <span className="w-1.5 h-1.5 rounded-full bg-emerald-500 animate-pulse shrink-0" />
-                      {language === 'zh' ? '官方数据源已双重核验' : language === 'zht' ? '官方數據源已雙重核驗' : 'Authoritative Sources Verified'}
+                      {t('官方数据源已双重核验', 'Authoritative Sources Verified')}
                     </span>
                   </h4>
                   <p className="text-slate-500 text-xs mt-1.5 leading-relaxed max-w-3xl">
-                    {language === 'zh' 
-                      ? '本榜单默认按照 US News 的垂直学术排名体系进行排序。同时并列对比展示 QS World 和 THE World 专业学科排名，提供多维度声誉核验与内部平台验证编码，免去繁杂跳转，助您一站式权威掌握全球顶级学府的学科实力。' 
-                      : language === 'zht'
-                        ? '本榜單默認按照 US News 的垂直學術排名體系進行排序。同時並列對比展示 QS World 和 THE World 專業學科排名，提供多維度聲譽核驗與內部平台驗證編碼，免去繁雜跳轉，助您一站式權威掌握全球頂級學府的學科實力。'
-                        : 'Sorted primarily by US News Subject Rankings. Compare QS World and THE World rankings side-by-side. Displays internal platform audit badges for source validation without external redirection.'}
+                    {t(
+                      '本榜单默认按照 US News 的垂直学术排名体系进行排序。同时并列对比展示 QS World 和 THE World 专业学科排名，提供多维度声誉核验与内部平台验证编码，免去繁杂跳转，助您一站式权威掌握全球顶级学府的学科实力。',
+                      'Sorted primarily by US News Subject Rankings. Compare QS World and THE World rankings side-by-side. Displays internal platform audit badges for source validation without external redirection.'
+                    )}
                   </p>
                 </div>
               </div>
@@ -424,15 +418,15 @@ export default function MajorsDirectory({
             {/* Subject Selector Tabs */}
             <div className="space-y-2">
               <label className="block text-xs font-bold text-slate-400 uppercase tracking-widest px-1">
-                {language === 'zh' ? '选择想要查看的优势学科名校榜单：' : language === 'zht' ? '選擇想要查看的優勢學科名校榜單：' : 'Select a ranked subject specialization:'}
+                {t('选择想要查看的优势学科名校榜单：', 'Select a ranked subject specialization:')}
               </label>
               <div className="flex flex-wrap gap-2.5">
                 {[
-                  { id: '138', icon: '💻', nameZh: '计算机科学', nameZht: '計算機科學', nameEn: 'Computer Science' },
-                  { id: '4', icon: '💼', nameZh: '商业与管理', nameZht: '商業與管理', nameEn: 'Business & Management' },
-                  { id: '79', icon: '📊', nameZh: '经济学', nameZht: '經濟學', nameEn: 'Economics' },
-                  { id: '104', icon: '⚡️', nameZh: '电气工程', nameZht: '電氣工程', nameEn: 'Electrical Eng.' },
-                  { id: '152', icon: '⚛️', nameZh: '物理学', nameZht: '物理學', nameEn: 'Physics' }
+                  { id: '138', icon: '💻', nameZh: '计算机科学', nameEn: 'Computer Science' },
+                  { id: '4', icon: '💼', nameZh: '商业与管理', nameEn: 'Business & Management' },
+                  { id: '79', icon: '📊', nameZh: '经济学', nameEn: 'Economics' },
+                  { id: '104', icon: '⚡️', nameZh: '电气工程', nameEn: 'Electrical Eng.' },
+                  { id: '152', icon: '⚛️', nameZh: '物理学', nameEn: 'Physics' }
                 ].map(subject => {
                   const isActive = rankedSubjectId === subject.id;
                   return (
@@ -447,11 +441,7 @@ export default function MajorsDirectory({
                     >
                       <span className="text-base">{subject.icon}</span>
                       <span>
-                        {language === 'en'
-                          ? subject.nameEn
-                          : language === 'zht'
-                            ? subject.nameZht
-                            : subject.nameZh}
+                        {t(subject.nameZh, subject.nameEn)}
                       </span>
                     </button>
                   );
@@ -467,8 +457,8 @@ export default function MajorsDirectory({
               <div className="col-span-1 md:col-span-6 relative">
                 <label className="block text-xs font-bold text-slate-400 uppercase tracking-widest mb-2 px-1">
                   {searchScope === 'standard' 
-                    ? (language === 'zh' ? '在 152 个大学专业目录中进行模糊搜索' : language === 'zht' ? '在 152 個大學專業目錄中進行模糊搜索' : 'Search Across 152 Accredited Majors')
-                    : (language === 'zh' ? `在 ${allUniversityMajors.length} 个院校细分专业目录中进行模糊搜索` : language === 'zht' ? `在 ${allUniversityMajors.length} 個院校細分專業目錄中進行模糊搜索` : `Search Across ${allUniversityMajors.length} University Specific Majors`)
+                    ? t('在 152 个大学专业目录中进行模糊搜索', 'Search Across 152 Accredited Majors')
+                    : t(`在 ${allUniversityMajors.length} 个院校细分专业目录中进行模糊搜索`, `Search Across ${allUniversityMajors.length} University Specific Majors`)
                   }
                 </label>
                 <div className="relative">
@@ -476,10 +466,10 @@ export default function MajorsDirectory({
                     type="text"
                     value={searchQuery}
                     onChange={(e) => onSearchQueryChange(e.target.value)}
-                    placeholder={language === 'zh' 
-                      ? (searchScope === 'standard' ? "输入专业中文或英文拼写 (例如：Computer, 会计...)" : "输入专业名称、大学、学系或课程细项 (例如：MIT, Physics, LSA...)")
-                      : "Enter major name, university, or school program (e.g. CS, Harvard, Ross...)"
-                    }
+                    placeholder={t(
+                      searchScope === 'standard' ? '输入专业中文或英文拼写 (例如：Computer, 会计...)' : '输入专业名称、大学、学系或课程细项 (例如：MIT, Physics, LSA...)',
+                      'Enter major name, university, or school program (e.g. CS, Harvard, Ross...)'
+                    )}
                     className="w-full bg-slate-50 border border-slate-200 rounded-xl pl-12 pr-10 py-3 text-sm text-slate-800 placeholder-slate-400 focus:outline-none focus:border-blue-500 focus:ring-1 focus:ring-blue-500 transition-all shadow-inner"
                   />
                   <Search className="w-5 h-5 text-slate-400 absolute left-4 top-1/2 -translate-y-1/2" />
@@ -497,7 +487,7 @@ export default function MajorsDirectory({
               {/* Quick Filters */}
               <div className="col-span-1 md:col-span-6">
                 <span className="block text-xs font-bold text-slate-400 uppercase tracking-widest mb-2 px-1">
-                  {language === 'zh' ? '高亮专业筛查' : language === 'zht' ? '高亮專業篩查' : 'Spotlight & extreme Filters'}
+                  {t('高亮专业筛查', 'Spotlight & extreme Filters')}
                 </span>
                 <div className="flex flex-wrap gap-2">
                   <button
@@ -509,8 +499,8 @@ export default function MajorsDirectory({
                     }`}
                   >
                     {searchScope === 'standard'
-                      ? (language === 'zh' ? '全部 152 个专业' : language === 'zht' ? '全部 152 個專業' : 'All 152 Majors')
-                      : (language === 'zh' ? `全部 ${allUniversityMajors.length} 个开设专业` : language === 'zht' ? `全部 ${allUniversityMajors.length} 個開設專業` : `All ${allUniversityMajors.length} Specific Majors`)
+                      ? t('全部 152 个专业', 'All 152 Majors')
+                      : t(`全部 ${allUniversityMajors.length} 个开设专业`, `All ${allUniversityMajors.length} Specific Majors`)
                     }
                   </button>
 
@@ -523,7 +513,7 @@ export default function MajorsDirectory({
                     }`}
                   >
                     <Trophy className="w-3.5 h-3.5 text-emerald-600" />
-                    {language === 'zh' ? '最高薪高亮' : 'Highest Earners'}
+                    {t('最高薪高亮', 'Highest Earners')}
                   </button>
 
                   <button
@@ -535,7 +525,7 @@ export default function MajorsDirectory({
                     }`}
                   >
                     <AlertTriangle className="w-3.5 h-3.5 text-rose-600" />
-                    {language === 'zh' ? '最低薪警示' : 'Lowest Earners'}
+                    {t('最低薪警示', 'Lowest Earners')}
                   </button>
 
                   <button
@@ -547,7 +537,7 @@ export default function MajorsDirectory({
                     }`}
                   >
                     <TrendingUp className="w-3.5 h-3.5 text-amber-600" />
-                    {language === 'zh' ? '超长线高增速 (产出增幅 >50%)' : 'High growth (>50%)'}
+                    {t('超长线高增速 (产出增幅 >50%)', 'High growth (>50%)')}
                   </button>
 
                   <button
@@ -560,7 +550,7 @@ export default function MajorsDirectory({
                   >
                     <Star className={`w-3.5 h-3.5 ${spotlightFilter === 'favorites' ? 'fill-amber-500 text-amber-500' : 'text-amber-550 text-amber-500'}`} />
                     <span>
-                      {language === 'zh' ? `我的选择/收藏 (${favorites.length})` : `My Bookmarks (${favorites.length})`}
+                      {t(`我的选择/收藏 (${favorites.length})`, `My Bookmarks (${favorites.length})`)}
                     </span>
                   </button>
                 </div>
@@ -573,10 +563,10 @@ export default function MajorsDirectory({
               <div className="flex items-center gap-2 mb-3">
                 <Filter className="w-4 h-4 text-slate-500" />
                 <h4 className="text-xs font-bold text-slate-700 uppercase tracking-widest">
-                  {language === 'zh' ? '五大学科能力需求关联检索 / 专属定位' : 'Academic Subject Strengths Filter / Bilingual Finder'}
+                  {t('五大学科能力需求关联检索 / 专属定位', 'Academic Subject Strengths Filter / Bilingual Finder')}
                 </h4>
                 <span className="text-[10px] bg-blue-50 text-blue-700 px-2.5 py-0.5 rounded-full font-bold border border-blue-100">
-                  {language === 'zh' ? '支持多选组合定位' : 'Multi-Target Combined Filters'}
+                  {t('支持多选组合定位', 'Multi-Target Combined Filters')}
                 </span>
               </div>
 
@@ -587,7 +577,7 @@ export default function MajorsDirectory({
                     <div key={subj.id} className="bg-slate-50/50 border border-slate-150 p-3 rounded-xl flex flex-col justify-between">
                       <div className="flex items-center justify-between mb-2">
                         <span className="text-xs font-bold text-slate-700">
-                          {language === 'en' ? subj.nameEn : (language === 'zht' ? toTraditional(subj.nameZh) : subj.nameZh)}
+                          {t(subj.nameZh, subj.nameEn)}
                         </span>
                         {currentVal !== 'all' && (
                           <span className={`text-[10px] px-1.5 py-0.5 rounded-md font-extrabold uppercase ${getDemandBadgeClass(currentVal as any)}`}>
@@ -615,7 +605,7 @@ export default function MajorsDirectory({
                               className={`py-1 text-[11px] font-bold rounded-lg border transition-all cursor-pointer text-center ${btnClass}`}
                             >
                               {level === 'all' 
-                                ? (language === 'en' ? 'All' : '不限')
+                                ? t('不限', 'All')
                                 : getDemandLabel(level, language)
                               }
                             </button>
@@ -633,10 +623,10 @@ export default function MajorsDirectory({
         {/* Current Active Category Summary Pills */}
         <div className="flex flex-wrap items-center justify-between border-t border-slate-100 mt-5 pt-4 gap-4">
           <div className="flex flex-wrap items-center gap-2 text-xs">
-            <span className="text-slate-400 font-medium">{language === 'en' ? 'Active Filtering Trace:' : '当前筛选链:'}</span>
+            <span className="text-slate-400 font-medium">{t('当前筛选链:', 'Active Filtering Trace:')}</span>
             <div className="flex items-center gap-1.5 flex-wrap">
               <span className="bg-slate-50 border border-slate-200 px-2.5 py-1 text-slate-600 rounded-lg font-medium">
-                {activeBroadFieldObject ? getFieldName(activeBroadFieldObject) : (language === 'en' ? 'All Broad Industries' : '全行业')}
+                {activeBroadFieldObject ? getFieldName(activeBroadFieldObject) : t('全行业', 'All Broad Industries')}
               </span>
               {activeDetailedFieldObject && (
                 <>
@@ -650,10 +640,10 @@ export default function MajorsDirectory({
                 <>
                   <span className="text-slate-350 text-slate-300">/</span>
                   <span className="bg-amber-50 border border-amber-200 text-amber-700 px-2.5 py-1 rounded-lg font-mono font-semibold">
-                    {spotlightFilter === 'highest' && (language === 'zh' ? '最高薪突出力' : 'TOP CEILING')}
-                    {spotlightFilter === 'lowest' && (language === 'zh' ? '底部预警' : 'CAUTION BASE')}
-                    {spotlightFilter === 'fast_growing' && (language === 'zh' ? '学生规模强劲扩招' : 'STUDENT SWELL')}
-                    {spotlightFilter === 'favorites' && (language === 'zh' ? '已收藏备选专业' : 'MY BOOKMARKED TARGETS')}
+                    {spotlightFilter === 'highest' && t('最高薪突出力', 'TOP CEILING')}
+                    {spotlightFilter === 'lowest' && t('底部预警', 'CAUTION BASE')}
+                    {spotlightFilter === 'fast_growing' && t('学生规模强劲扩招', 'STUDENT SWELL')}
+                    {spotlightFilter === 'favorites' && t('已收藏备选专业', 'MY BOOKMARKED TARGETS')}
                   </span>
                 </>
               )}
@@ -662,7 +652,7 @@ export default function MajorsDirectory({
                 <>
                   <span className="text-slate-350 text-slate-300">/</span>
                   <span className="bg-blue-50 border border-blue-200 text-blue-700 px-2 py-1 rounded-lg font-medium flex items-center gap-1">
-                    <span>{language === 'zh' ? '数学' : 'Math'}: {getDemandLabel(demandsFilter.math as DemandLevel, language)}</span>
+                    <span>{t('数学', 'Math')}: {getDemandLabel(demandsFilter.math as DemandLevel, language)}</span>
                     <button onClick={() => setDemandsFilter(prev => ({ ...prev, math: 'all' }))} className="hover:text-blue-900 ml-1 font-bold cursor-pointer">×</button>
                   </span>
                 </>
@@ -672,7 +662,7 @@ export default function MajorsDirectory({
                 <>
                   <span className="text-slate-350 text-slate-300">/</span>
                   <span className="bg-blue-50 border border-blue-200 text-blue-700 px-2 py-1 rounded-lg font-medium flex items-center gap-1">
-                    <span>{language === 'zh' ? '物理' : 'Phys'}: {getDemandLabel(demandsFilter.physics as DemandLevel, language)}</span>
+                    <span>{t('物理', 'Phys')}: {getDemandLabel(demandsFilter.physics as DemandLevel, language)}</span>
                     <button onClick={() => setDemandsFilter(prev => ({ ...prev, physics: 'all' }))} className="hover:text-blue-900 ml-1 font-bold cursor-pointer">×</button>
                   </span>
                 </>
@@ -682,7 +672,7 @@ export default function MajorsDirectory({
                 <>
                   <span className="text-slate-350 text-slate-300">/</span>
                   <span className="bg-blue-50 border border-blue-200 text-blue-700 px-2 py-1 rounded-lg font-medium flex items-center gap-1">
-                    <span>{language === 'zh' ? '化学' : 'Chem'}: {getDemandLabel(demandsFilter.chemistry as DemandLevel, language)}</span>
+                    <span>{t('化学', 'Chem')}: {getDemandLabel(demandsFilter.chemistry as DemandLevel, language)}</span>
                     <button onClick={() => setDemandsFilter(prev => ({ ...prev, chemistry: 'all' }))} className="hover:text-blue-900 ml-1 font-bold cursor-pointer">×</button>
                   </span>
                 </>
@@ -692,7 +682,7 @@ export default function MajorsDirectory({
                 <>
                   <span className="text-slate-350 text-slate-300">/</span>
                   <span className="bg-blue-50 border border-blue-200 text-blue-700 px-2 py-1 rounded-lg font-medium flex items-center gap-1">
-                    <span>{language === 'zh' ? '生物' : 'Bio'}: {getDemandLabel(demandsFilter.biology as DemandLevel, language)}</span>
+                    <span>{t('生物', 'Bio')}: {getDemandLabel(demandsFilter.biology as DemandLevel, language)}</span>
                     <button onClick={() => setDemandsFilter(prev => ({ ...prev, biology: 'all' }))} className="hover:text-blue-900 ml-1 font-bold cursor-pointer">×</button>
                   </span>
                 </>
@@ -702,7 +692,7 @@ export default function MajorsDirectory({
                 <>
                   <span className="text-slate-350 text-slate-300">/</span>
                   <span className="bg-blue-50 border border-blue-200 text-blue-700 px-2 py-1 rounded-lg font-medium flex items-center gap-1">
-                    <span>{language === 'zh' ? '人文' : 'Hum'}: {getDemandLabel(demandsFilter.humanities as DemandLevel, language)}</span>
+                    <span>{t('人文', 'Hum')}: {getDemandLabel(demandsFilter.humanities as DemandLevel, language)}</span>
                     <button onClick={() => setDemandsFilter(prev => ({ ...prev, humanities: 'all' }))} className="hover:text-blue-900 ml-1 font-bold cursor-pointer">×</button>
                   </span>
                 </>
@@ -726,7 +716,7 @@ export default function MajorsDirectory({
                 className="text-xs text-rose-600 hover:text-rose-700 transition-colors flex items-center gap-1 font-bold cursor-pointer"
               >
                 <X className="w-4 h-4" />
-                {language === 'zh' ? '清除全部重置' : 'Reset All Filters'}
+                {t('清除全部重置', 'Reset All Filters')}
               </button>
             )}
 
@@ -735,14 +725,14 @@ export default function MajorsDirectory({
               <button
                 onClick={() => setViewMode('grid')}
                 className={`p-1 px-2.5 rounded-md text-xs transition-colors cursor-pointer ${viewMode === 'grid' ? 'bg-white text-slate-800 shadow-xs ring-1 ring-slate-200/40' : 'text-slate-500 hover:text-slate-800'}`}
-                title={language === 'zh' ? '网格视图' : 'Grid Layout'}
+                title={t('网格视图', 'Grid Layout')}
               >
                 <Grid className="w-3.5 h-3.5" />
               </button>
               <button
                 onClick={() => setViewMode('list')}
                 className={`p-1 px-2.5 rounded-md text-xs transition-colors cursor-pointer ${viewMode === 'list' ? 'bg-white text-slate-800 shadow-xs ring-1 ring-slate-200/40' : 'text-slate-500 hover:text-slate-800'}`}
-                title={language === 'zh' ? '表格列表视图' : 'Table List Layout'}
+                title={t('表格列表视图', 'Table List Layout')}
               >
                 <List className="w-3.5 h-3.5" />
               </button>
@@ -773,27 +763,27 @@ export default function MajorsDirectory({
                   </div>
                   <div>
                     <h3 className="text-sm font-bold text-slate-800 flex items-center gap-1.5">
-                      {language === 'zh' ? '🌟 已收藏的目标备选专业备忘库' : '🌟 My Bookmarked Target Majors Shortlist'}
+                      {t('🌟 已收藏的目标备选专业备忘库', '🌟 My Bookmarked Target Majors Shortlist')}
                       <span className="bg-amber-500 text-white text-[11px] px-2 py-0.5 rounded-full font-extrabold shadow-sm">
                         {favorites.length}
                       </span>
                     </h3>
                     <p className="text-slate-500 text-xs mt-0.5">
-                      {language === 'zh' ? '您规划并标星的目标学科已在此处集中横向展示，可在下方专业列表中点击星号随时增减：' : 'Self-selected target majors preserved here for direct cross-subject comparison.'}
+                      {t('您规划并标星的目标学科已在此处集中横向展示，可在下方专业列表中点击星号随时增减：', 'Self-selected target majors preserved here for direct cross-subject comparison.')}
                     </p>
                   </div>
                 </div>
 
                 <button
                   onClick={() => {
-                    if (confirm(language === 'zh' ? '确定要清空您收藏的所有目标专业吗？' : 'Are you sure you want to clear your saved majors?')) {
+                    if (confirm(t('确定要清空您收藏的所有目标专业吗？', 'Are you sure you want to clear your saved majors?'))) {
                       setFavorites([]);
                       localStorage.setItem('favorited_majors', JSON.stringify([]));
                     }
                   }}
                   className="text-xs text-rose-650 hover:text-rose-700 hover:bg-rose-50 border border-rose-100 rounded-lg px-2.5 py-1.5 transition-colors font-bold cursor-pointer"
                 >
-                  {language === 'zh' ? '清空收藏库' : 'Clear All'}
+                  {t('清空收藏库', 'Clear All')}
                 </button>
               </div>
 
@@ -821,7 +811,7 @@ export default function MajorsDirectory({
                           <button
                             onClick={() => toggleFavorite(favId)}
                             className="text-slate-400 hover:text-rose-600 p-1 rounded hover:bg-slate-50 transition-all cursor-pointer"
-                            title={language === 'zh' ? '移除收藏' : 'Remove Favorited'}
+                            title={t('移除收藏', 'Remove Favorited')}
                           >
                             <X className="w-3.5 h-3.5" />
                           </button>
@@ -837,31 +827,31 @@ export default function MajorsDirectory({
                         {/* Subject requirements indicator strip */}
                         <div className="grid grid-cols-5 gap-1 border-t border-slate-50 pt-2 mb-2 bg-slate-50/50 p-1 rounded-lg border border-slate-100">
                           <div className="text-center">
-                            <div className="text-[8px] font-bold text-slate-400">{language === 'zh' ? '数' : 'M'}</div>
+                            <div className="text-[8px] font-bold text-slate-400">{t('数', 'M')}</div>
                             <div className={`text-[9px] font-extrabold rounded-md mt-0.5 border ${getDemandBadgeClass(demands.math)}`}>
                               {getDemandLabel(demands.math, language)}
                             </div>
                           </div>
                           <div className="text-center">
-                            <div className="text-[8px] font-bold text-slate-400">{language === 'zh' ? '物' : 'P'}</div>
+                            <div className="text-[8px] font-bold text-slate-400">{t('物', 'P')}</div>
                             <div className={`text-[9px] font-extrabold rounded-md mt-0.5 border ${getDemandBadgeClass(demands.physics)}`}>
                               {getDemandLabel(demands.physics, language)}
                             </div>
                           </div>
                           <div className="text-center">
-                            <div className="text-[8px] font-bold text-slate-400">{language === 'zh' ? '化' : 'C'}</div>
+                            <div className="text-[8px] font-bold text-slate-400">{t('化', 'C')}</div>
                             <div className={`text-[9px] font-extrabold rounded-md mt-0.5 border ${getDemandBadgeClass(demands.chemistry)}`}>
                               {getDemandLabel(demands.chemistry, language)}
                             </div>
                           </div>
                           <div className="text-center">
-                            <div className="text-[8px] font-bold text-slate-400">{language === 'zh' ? '生' : 'B'}</div>
+                            <div className="text-[8px] font-bold text-slate-400">{t('生', 'B')}</div>
                             <div className={`text-[9px] font-extrabold rounded-md mt-0.5 border ${getDemandBadgeClass(demands.biology)}`}>
                               {getDemandLabel(demands.biology, language)}
                             </div>
                           </div>
                           <div className="text-center">
-                            <div className="text-[8px] font-bold text-slate-400">{language === 'zh' ? '人' : 'H'}</div>
+                            <div className="text-[8px] font-bold text-slate-400">{t('人', 'H')}</div>
                             <div className={`text-[9px] font-extrabold rounded-md mt-0.5 border ${getDemandBadgeClass(demands.humanities)}`}>
                               {getDemandLabel(demands.humanities, language)}
                             </div>
@@ -871,15 +861,15 @@ export default function MajorsDirectory({
 
                       <div className="border-t border-slate-100 pt-2 flex items-center justify-between text-[11px] font-bold">
                         <span className="text-slate-400 font-medium">
-                          {language === 'zh' ? '成熟期中位年薪:' : 'Prime Median:'}
+                          {t('成熟期中位年薪:', 'Prime Median:')}
                         </span>
                         <span className="font-mono text-emerald-800">
                            {major.specialTag === 'highest' && major.earningsValue
-                            ? `$${(major.earningsValue / 1000).toFixed(0)}k/年`
+                            ? `$${(major.earningsValue / 1000).toFixed(0)}k/${t('年', 'yr')}`
                             : major.specialTag === 'lowest' && major.earningsValue
-                              ? `$${(major.earningsValue / 1000).toFixed(0)}k/年`
+                              ? `$${(major.earningsValue / 1000).toFixed(0)}k/${t('年', 'yr')}`
                               : df 
-                                ? `$${(df.primeMedianEarningsVal / 1000).toFixed(0)}k/年`
+                                ? `$${(df.primeMedianEarningsVal / 1000).toFixed(0)}k/${t('年', 'yr')}`
                                 : '-'
                           }
                         </span>
@@ -893,12 +883,13 @@ export default function MajorsDirectory({
             <div className="bg-slate-105 border border-dashed border-slate-200 py-4 px-6 rounded-2xl flex flex-col items-center justify-center text-center mb-6">
               <Star className="w-5 h-5 text-slate-300 mb-1.5" />
               <h4 className="text-slate-600 font-bold text-xs">
-                {language === 'zh' ? '🌟 暂无收藏的目标计划专业' : '🌟 Bookmark Shortlist is empty'}
+                {t('🌟 暂无收藏的目标计划专业', '🌟 Bookmark Shortlist is empty')}
               </h4>
               <p className="text-slate-400 text-[11px] max-w-md mt-1 leading-relaxed">
-                {language === 'zh' 
-                  ? '下方专业卡片上点击星号 ⭐️ 按钮，即可将该学科加入此处进行单独集中横向展示与核心对比。' 
-                  : 'Click the star ⭐️ button on any major card below to bookmark it here for detailed comparison.'}
+                {t(
+                  '下方专业卡片上点击星号 ⭐️ 按钮，即可将该学科加入此处进行单独集中横向展示与核心对比。',
+                  'Click the star ⭐️ button on any major card below to bookmark it here for detailed comparison.'
+                )}
               </p>
             </div>
           )}
@@ -910,31 +901,23 @@ export default function MajorsDirectory({
         <div className="flex justify-between items-center mb-4">
           <div className="text-slate-500 text-sm">
             {searchScope === 'leaderboard' ? (
-              language === 'zh' ? (
-                <>
-                  已核验并载入该垂直学科名校共 <strong className="text-slate-800 font-bold">{leaderboardItems.length}</strong> 所顶级学府
-                </>
-              ) : language === 'zht' ? (
-                <>
-                  已核驗並載入該垂直學科名校共 <strong className="text-slate-800 font-bold">{leaderboardItems.length}</strong> 所頂級學府
-                </>
-              ) : (
+              language === 'en' ? (
                 <>
                   Loaded <strong className="text-slate-800 font-bold">{leaderboardItems.length}</strong> verified prestigious universities for this subject
                 </>
+              ) : (
+                <>
+                  {t('已核验并载入该垂直学科名校共 ', '')}<strong className="text-slate-800 font-bold">{leaderboardItems.length}</strong>{t(' 所顶级学府', '')}
+                </>
               )
             ) : (
-              language === 'zh' ? (
+              language === 'en' ? (
                 <>
-                  已为您检索出 <strong className="text-slate-800 font-bold">{activeFilteredMajors.length}</strong> / {activeTotalCount} 个专业结果
-                </>
-              ) : language === 'zht' ? (
-                <>
-                  已為您檢索出 <strong className="text-slate-800 font-bold">{activeFilteredMajors.length}</strong> / {activeTotalCount} 個專業結果
+                  Mapped <strong className="text-slate-800 font-bold">{activeFilteredMajors.length}</strong> out of {activeTotalCount} potential majors
                 </>
               ) : (
                 <>
-                  Mapped <strong className="text-slate-800 font-bold">{activeFilteredMajors.length}</strong> out of {activeTotalCount} potential majors
+                  {t('已为您检索出 ', '')}<strong className="text-slate-800 font-bold">{activeFilteredMajors.length}</strong> / {activeTotalCount}{t(' 个专业结果', '')}
                 </>
               )
             )}
@@ -943,15 +926,15 @@ export default function MajorsDirectory({
           {/* Sorters */}
           {searchScope !== 'leaderboard' && (
             <div className="flex items-center gap-1 text-xs">
-              <span className="text-slate-400 font-medium">{language === 'zh' ? '排序方式:' : 'Sort Order:'}</span>
+              <span className="text-slate-400 font-medium">{t('排序方式:', 'Sort Order:')}</span>
               <button
                 onClick={() => setSortOrder(prev => prev === 'name' ? 'category' : 'name')}
                 className="text-slate-700 hover:text-slate-900 transition-colors font-semibold flex items-center gap-1 bg-white border border-slate-200 px-3 py-1.5 rounded-lg shadow-xs cursor-pointer"
               >
                 <ArrowUpDown className="w-3.5 h-3.5 text-slate-450" />
                 {sortOrder === 'name'
-                  ? (language === 'zh' ? '名称首字母' : language === 'zht' ? '名稱首字母' : 'Alphabetical Name')
-                  : (language === 'zh' ? '学科大分类' : language === 'zht' ? '學科大分類' : 'Detailed Class Category')
+                  ? t('名称首字母', 'Alphabetical Name')
+                  : t('学科大分类', 'Detailed Class Category')
                 }
               </button>
             </div>
@@ -1013,20 +996,20 @@ export default function MajorsDirectory({
                           {rankText}
                         </div>
                         <span className="text-[10px] font-bold text-slate-400 uppercase tracking-widest">
-                          {language === 'zh' ? 'US NEWS 排名' : language === 'zht' ? 'US NEWS 排名' : 'US NEWS RANK'}
+                          {t('US NEWS 排名', 'US NEWS RANK')}
                         </span>
                       </div>
 
                       {/* Audit Verification badge (No outbound redirects, internal check endorsement) */}
                       <div className="flex items-center gap-1 bg-emerald-50/70 border border-emerald-150 rounded-lg px-2 py-1 text-emerald-700 font-bold text-[9px] shrink-0 shadow-3xs">
                         <span className="w-1.5 h-1.5 rounded-full bg-emerald-500 animate-pulse shrink-0" />
-                        <span>{language === 'zh' ? '核验认证' : language === 'zht' ? '核驗認證' : 'VERIFIED'}</span>
+                        <span>{t('核验认证', 'VERIFIED')}</span>
                       </div>
                     </div>
 
                     {/* University Names (Bilingual) */}
                     <h4 className="font-extrabold text-slate-800 text-base leading-snug group-hover:text-blue-700 transition-colors line-clamp-1 relative z-10">
-                      {language === 'en' ? item.uniNameEn : (language === 'zht' ? item.uniNameZht : item.uniNameZh)}
+                      {language === 'en' ? item.uniNameEn : localizeZhText(language, item.uniNameZh)}
                     </h4>
                     <p className="text-slate-450 text-slate-400 text-xs font-semibold uppercase tracking-wider mb-3 truncate relative z-10">
                       {language === 'en' ? item.uniNameZh : item.uniNameEn}
@@ -1039,8 +1022,8 @@ export default function MajorsDirectory({
                         style={{ backgroundColor: item.uniPrimaryColor || '#3b82f6' }}
                       />
                       <div className="text-[11px] font-bold text-slate-700 truncate leading-relaxed">
-                        <span className="text-slate-500 font-semibold">{language === 'zh' ? '开设院系:' : language === 'zht' ? '開設院系:' : 'Dept:'}</span>{' '}
-                        {language === 'en' ? item.schoolNameEn : (language === 'zht' ? item.schoolNameZht : item.schoolNameZh)}
+                        <span className="text-slate-500 font-semibold">{t('开设院系:', 'Dept:')}</span>{' '}
+                        {language === 'en' ? item.schoolNameEn : localizeZhText(language, item.schoolNameZh)}
                       </div>
                     </div>
 
@@ -1103,7 +1086,7 @@ export default function MajorsDirectory({
                       }}
                       className="text-[10px] font-extrabold text-blue-650 hover:text-white hover:bg-blue-600 border border-blue-200 hover:border-blue-600 bg-blue-50/70 px-3 py-1.5 rounded-xl shadow-3xs transition-all duration-200 cursor-pointer flex items-center gap-1 hover:scale-[1.03]"
                     >
-                      <span>{language === 'zh' ? '🏫 直达该校院系导航' : language === 'zht' ? '🏫 直達該校院系導航' : '🏫 View Departments'}</span>
+                      <span>{t('🏫 直达该校院系导航', '🏫 View Departments')}</span>
                     </button>
                   </div>
                 </motion.div>
@@ -1114,14 +1097,13 @@ export default function MajorsDirectory({
           <div className="bg-white border border-slate-200 text-center rounded-2xl py-14 px-6 shadow-xs">
             <Info className="w-10 h-10 text-amber-500 mx-auto mb-3" />
             <h4 className="text-slate-800 font-bold text-lg">
-              {language === 'zh' ? '没有找到符合条件的大学专业' : language === 'zht' ? '沒有找到符合條件的大學專業' : 'No Academic Majors Match Your Search'}
+              {t('没有找到符合条件的大学专业', 'No Academic Majors Match Your Search')}
             </h4>
             <p className="text-slate-500 text-sm max-w-sm mx-auto mt-2 leading-relaxed">
-              {language === 'zh' 
-                ? '我们未能找到符合当前筛选条件的专业。您可以尝试清空搜索文本或点击上方的重置过滤器。' 
-                : language === 'zht'
-                  ? '我們未能找到符合當前篩選條件的專業。您可以嘗試清空搜索文本或點擊上方的重置過濾器。'
-                  : 'Try adjusting your search query or subject demands settings.'}
+              {t(
+                '我们未能找到符合当前筛选条件的专业。您可以尝试清空搜索文本或点击上方的重置过滤器。',
+                'Try adjusting your search query or subject demands settings.'
+              )}
             </p>
           </div>
         ) : (
@@ -1144,11 +1126,11 @@ export default function MajorsDirectory({
                   const isFavorite = favorites.includes(majorId);
 
                   const cardTitle = isUni 
-                    ? (language === 'en' ? major.nameEn : (language === 'zht' ? major.nameZht : major.nameZh))
+                    ? (language === 'en' ? major.nameEn : localizeZhText(language, major.nameZh))
                     : getMajorName(major);
                   
                   const cardSubtitle = isUni
-                    ? (language === 'en' ? major.standardMajor.nameEn : (language === 'zht' ? (major.standardMajor.nameZht || toTraditional(major.standardMajor.nameZh || '')) : major.standardMajor.nameZh))
+                    ? (language === 'en' ? major.standardMajor.nameEn : getMajorName(major.standardMajor))
                     : (language === 'en' ? major.nameZh : major.nameEn);
 
                   return (
@@ -1201,14 +1183,14 @@ export default function MajorsDirectory({
                             {isHighestSpotlight && (
                               <span className="px-1.5 py-0.5 rounded-full text-[9px] font-bold bg-emerald-100 text-emerald-800 border border-emerald-200 flex items-center gap-0.5 shadow-xs shrink-0">
                                 <Trophy className="w-2.5 h-2.5 text-emerald-600" />
-                                {language === 'zh' ? '最高薪' : 'Highest'}
+                                {t('最高薪', 'Highest')}
                               </span>
                             )}
 
                             {isLowestSpotlight && (
                               <span className="px-1.5 py-0.5 rounded-full text-[9px] font-bold bg-rose-100 text-rose-800 border border-rose-200 flex items-center gap-0.5 shadow-xs shrink-0">
                                 <AlertTriangle className="w-2.5 h-2.5 text-rose-600" />
-                                {language === 'zh' ? '起步低' : 'Lower'}
+                                {t('起步低', 'Lower')}
                               </span>
                             )}
 
@@ -1222,7 +1204,7 @@ export default function MajorsDirectory({
                                   ? 'bg-amber-100/70 text-amber-500 border-amber-200 shadow-xs' 
                                   : 'bg-slate-50 hover:bg-slate-100 text-slate-350 hover:text-amber-500 border-slate-200'
                               }`}
-                              title={language === 'zh' ? (isFavorite ? "取消收藏" : "收藏专业") : (isFavorite ? "Remove from targets" : "Add to targets")}
+                              title={t(isFavorite ? '取消收藏' : '收藏专业', isFavorite ? 'Remove from targets' : 'Add to targets')}
                             >
                               <Star className={`w-3.5 h-3.5 ${isFavorite ? 'fill-amber-500' : ''}`} />
                             </button>
@@ -1245,10 +1227,10 @@ export default function MajorsDirectory({
                               style={{ backgroundColor: (major as any).uniPrimaryColor || '#2563eb' }}
                             />
                             <div className="text-[11px] font-bold text-slate-700 truncate">
-                              {language === 'en' ? (major as any).uniNameEn : (language === 'zht' ? (major as any).uniNameZht : (major as any).uniNameZh)}
+                              {language === 'en' ? (major as any).uniNameEn : localizeZhText(language, (major as any).uniNameZh)}
                               <span className="text-slate-300 font-medium mx-1">/</span>
                               <span className="text-slate-500 font-medium">
-                                {language === 'en' ? (major as any).schoolNameEn : (language === 'zht' ? (major as any).schoolNameZht : (major as any).schoolNameZh)}
+                                {language === 'en' ? (major as any).schoolNameEn : localizeZhText(language, (major as any).schoolNameZh)}
                               </span>
                             </div>
                           </div>
@@ -1257,31 +1239,31 @@ export default function MajorsDirectory({
                         {/* Subject requirements indicator */}
                         <div className="mt-2 grid grid-cols-5 gap-1 border-t border-slate-100 pt-2">
                           <div className="text-center">
-                            <div className="text-[9px] font-bold text-slate-400">{language === 'zh' ? '数学' : 'Math'}</div>
+                            <div className="text-[9px] font-bold text-slate-400">{t('数学', 'Math')}</div>
                             <div className={`text-[10px] font-extrabold rounded-lg py-0.5 mt-0.5 border ${getDemandBadgeClass(demands.math)}`}>
                               {getDemandLabel(demands.math, language)}
                             </div>
                           </div>
                           <div className="text-center">
-                            <div className="text-[9px] font-bold text-slate-400">{language === 'zh' ? '物理' : 'Phys'}</div>
+                            <div className="text-[9px] font-bold text-slate-400">{t('物理', 'Phys')}</div>
                             <div className={`text-[10px] font-extrabold rounded-lg py-0.5 mt-0.5 border ${getDemandBadgeClass(demands.physics)}`}>
                               {getDemandLabel(demands.physics, language)}
                             </div>
                           </div>
                           <div className="text-center">
-                            <div className="text-[9px] font-bold text-slate-400">{language === 'zh' ? '化学' : 'Chem'}</div>
+                            <div className="text-[9px] font-bold text-slate-400">{t('化学', 'Chem')}</div>
                             <div className={`text-[10px] font-extrabold rounded-lg py-0.5 mt-0.5 border ${getDemandBadgeClass(demands.chemistry)}`}>
                               {getDemandLabel(demands.chemistry, language)}
                             </div>
                           </div>
                           <div className="text-center">
-                            <div className="text-[9px] font-bold text-slate-400">{language === 'zh' ? '生物' : 'Bio'}</div>
+                            <div className="text-[9px] font-bold text-slate-400">{t('生物', 'Bio')}</div>
                             <div className={`text-[10px] font-extrabold rounded-lg py-0.5 mt-0.5 border ${getDemandBadgeClass(demands.biology)}`}>
                               {getDemandLabel(demands.biology, language)}
                             </div>
                           </div>
                           <div className="text-center">
-                            <div className="text-[9px] font-bold text-slate-400">{language === 'zh' ? '人文' : 'Hum'}</div>
+                            <div className="text-[9px] font-bold text-slate-400">{t('人文', 'Hum')}</div>
                             <div className={`text-[10px] font-extrabold rounded-lg py-0.5 mt-0.5 border ${getDemandBadgeClass(demands.humanities)}`}>
                               {getDemandLabel(demands.humanities, language)}
                             </div>
@@ -1292,7 +1274,7 @@ export default function MajorsDirectory({
                       {/* Footer Details */}
                       <div className="border-t border-slate-200 mt-3 pt-2.5 flex items-center justify-between text-xs">
                         <div className="text-slate-400 font-semibold font-medium truncate max-w-[150px]">
-                          {language === 'zh' ? '归属大类:' : language === 'zht' ? '歸屬大類:' : 'Field:'}{' '}
+                          {t('归属大类:', 'Field:')}{' '}
                           <span className="text-slate-700 font-bold underline decoration-slate-300 underline-offset-2">
                             {df ? getFieldName(df) : ''}
                           </span>
@@ -1303,10 +1285,10 @@ export default function MajorsDirectory({
                           {df && (
                             <span className="font-mono text-[10px] font-bold bg-slate-100 border border-slate-200 px-2 py-0.5 rounded-md text-slate-700">
                               {standardMajorObj.specialTag === 'highest' && standardMajorObj.earningsValue
-                                ? `$${(standardMajorObj.earningsValue / 1000).toFixed(0)}k/年`
+                                ? `$${(standardMajorObj.earningsValue / 1000).toFixed(0)}k/${t('年', 'yr')}`
                                 : standardMajorObj.specialTag === 'lowest' && standardMajorObj.earningsValue
-                                  ? `$${(standardMajorObj.earningsValue / 1000).toFixed(0)}k/年`
-                                  : `$${(df.primeMedianEarningsVal / 1000).toFixed(0)}k/年`
+                                  ? `$${(standardMajorObj.earningsValue / 1000).toFixed(0)}k/${t('年', 'yr')}`
+                                  : `$${(df.primeMedianEarningsVal / 1000).toFixed(0)}k/${t('年', 'yr')}`
                               }
                             </span>
                           )}
@@ -1321,7 +1303,7 @@ export default function MajorsDirectory({
                               }}
                               className="text-[10px] font-extrabold text-blue-650 hover:text-blue-700 hover:underline flex items-center gap-0.5 cursor-pointer bg-blue-50/70 hover:bg-blue-100 px-2 py-1 rounded-lg border border-blue-200 shadow-2xs transition-all"
                             >
-                              <span>{language === 'zh' ? '前往地图' : language === 'zht' ? '前往地圖' : 'Map'}</span>
+                              <span>{t('前往地图', 'Map')}</span>
                               <School className="w-2.5 h-2.5 text-blue-650" />
                             </button>
                           )}
@@ -1341,14 +1323,14 @@ export default function MajorsDirectory({
                   <thead>
                     <tr className="bg-slate-50 border-b border-slate-200 text-xs font-bold uppercase tracking-widest text-slate-500">
                       <th className="py-4 px-4 text-center w-12">⭐</th>
-                      <th className="py-4 px-6">{language === 'zh' ? '学位专业名称' : language === 'zht' ? '學位專業名稱' : 'Degree Major Title'}</th>
-                      <th className="py-4 px-6">{language === 'zh' ? '归属大类分类' : language === 'zht' ? '歸屬大類分類' : 'Detailed Field Segment'}</th>
-                      <th className="py-4 px-6">{language === 'zh' ? '核心学科关联需求' : language === 'zht' ? '核心學科關聯需求' : 'Subject Demands'}</th>
-                      <th className="py-4 px-6">{language === 'zh' ? '所属产业模块' : language === 'zht' ? '所屬產業模塊' : 'Industry Module'}</th>
-                      <th className="py-4 px-6 text-right">{language === 'zh' ? '黄金年龄大类收入' : language === 'zht' ? '黃金年齡大類收入' : 'Prime-age Field Earnings'}</th>
-                      <th className="py-4 px-6 text-right">{language === 'zh' ? '失业率' : language === 'zht' ? '失業率' : 'Unemployment'}</th>
+                      <th className="py-4 px-6">{t('学位专业名称', 'Degree Major Title')}</th>
+                      <th className="py-4 px-6">{t('归属大类分类', 'Detailed Field Segment')}</th>
+                      <th className="py-4 px-6">{t('核心学科关联需求', 'Subject Demands')}</th>
+                      <th className="py-4 px-6">{t('所属产业模块', 'Industry Module')}</th>
+                      <th className="py-4 px-6 text-right">{t('黄金年龄大类收入', 'Prime-age Field Earnings')}</th>
+                      <th className="py-4 px-6 text-right">{t('失业率', 'Unemployment')}</th>
                       {searchScope === 'university' && (
-                        <th className="py-4 px-6 text-right">{language === 'zh' ? '院校地图' : language === 'zht' ? '院校地圖' : 'Map Detail'}</th>
+                        <th className="py-4 px-6 text-right">{t('院校地图', 'Map Detail')}</th>
                       )}
                     </tr>
                   </thead>
@@ -1366,11 +1348,11 @@ export default function MajorsDirectory({
                       const isFavorite = favorites.includes(majorId);
 
                       const rowTitle = isUni 
-                        ? (language === 'en' ? major.nameEn : (language === 'zht' ? major.nameZht : major.nameZh))
+                        ? (language === 'en' ? major.nameEn : localizeZhText(language, major.nameZh))
                         : getMajorName(major);
                       
                       const rowSubtitle = isUni
-                        ? (language === 'en' ? major.standardMajor.nameEn : (language === 'zht' ? (major.standardMajor.nameZht || toTraditional(major.standardMajor.nameZh || '')) : major.standardMajor.nameZh))
+                        ? (language === 'en' ? major.standardMajor.nameEn : getMajorName(major.standardMajor))
                         : (language === 'en' ? major.nameZh : major.nameEn);
 
                       return (
@@ -1389,7 +1371,7 @@ export default function MajorsDirectory({
                                   ? 'bg-amber-50 text-amber-500 border-amber-200 shadow-xs' 
                                   : 'bg-white hover:bg-slate-100 text-slate-350 hover:text-amber-500 border-slate-200'
                               }`}
-                              title={language === 'zh' ? (isFavorite ? '取消收藏' : '添加收藏') : (isFavorite ? 'Remove bookmark' : 'Add bookmark')}
+                              title={t(isFavorite ? '取消收藏' : '添加收藏', isFavorite ? 'Remove bookmark' : 'Add bookmark')}
                             >
                               <Star className={`w-3 h-3 ${isFavorite ? 'fill-amber-500 text-amber-500' : ''}`} />
                             </button>
@@ -1401,13 +1383,13 @@ export default function MajorsDirectory({
                                 {isHighestSpotlight && (
                                   <span className="scale-90 bg-emerald-100 text-emerald-800 px-1.5 py-0.5 rounded-md text-[9px] font-bold border border-emerald-200 flex items-center gap-0.5 shrink-0 animate-pulse">
                                     <Trophy className="w-2 h-2" />
-                                    {language === 'zh' ? '高薪' : language === 'zht' ? '高薪' : 'Highest'}
+                                    {t('高薪', 'Highest')}
                                   </span>
                                 )}
                                 {isLowestSpotlight && (
                                   <span className="scale-90 bg-rose-100 text-rose-800 px-1.5 py-0.5 rounded-md text-[9px] font-bold border border-rose-200 flex items-center gap-0.5 shrink-0">
                                     <AlertTriangle className="w-2 h-2" />
-                                    {language === 'zh' ? '起步低' : language === 'zht' ? '起步低' : 'Lower'}
+                                    {t('起步低', 'Lower')}
                                   </span>
                                 )}
                               </div>
@@ -1420,9 +1402,9 @@ export default function MajorsDirectory({
                                 <div className="text-[10px] text-blue-600 font-bold mt-1 flex items-center gap-1">
                                   <div className="w-1.5 h-1.5 rounded-full shrink-0" style={{ backgroundColor: (major as any).uniPrimaryColor || '#2563eb' }} />
                                   <span className="truncate">
-                                    {language === 'en' ? (major as any).uniNameEn : (language === 'zht' ? (major as any).uniNameZht : (major as any).uniNameZh)}
+                                    {language === 'en' ? (major as any).uniNameEn : localizeZhText(language, (major as any).uniNameZh)}
                                     {' '}-{' '}
-                                    {language === 'en' ? (major as any).schoolNameEn : (language === 'zht' ? (major as any).schoolNameZht : (major as any).schoolNameZh)}
+                                    {language === 'en' ? (major as any).schoolNameEn : localizeZhText(language, (major as any).schoolNameZh)}
                                   </span>
                                 </div>
                               )}
@@ -1434,31 +1416,31 @@ export default function MajorsDirectory({
                           <td className="py-3 px-6">
                             <div className="flex flex-wrap items-center gap-1">
                               <span className="flex items-center gap-0.5 bg-slate-50 border border-slate-150 px-1 py-0.5 rounded">
-                                <span className="text-[9px] text-slate-400 font-bold">{language === 'zh' ? '数' : 'M'}</span>
+                                <span className="text-[9px] text-slate-400 font-bold">{t('数', 'M')}</span>
                                 <span className={`px-1 text-[9px] font-extrabold rounded border ${getDemandBadgeClass(demands.math)}`}>
                                   {getDemandLabel(demands.math, language)}
                                 </span>
                               </span>
                               <span className="flex items-center gap-0.5 bg-slate-50 border border-slate-150 px-1 py-0.5 rounded">
-                                <span className="text-[9px] text-slate-400 font-bold">{language === 'zh' ? '物' : 'P'}</span>
+                                <span className="text-[9px] text-slate-400 font-bold">{t('物', 'P')}</span>
                                 <span className={`px-1 text-[9px] font-extrabold rounded border ${getDemandBadgeClass(demands.physics)}`}>
                                   {getDemandLabel(demands.physics, language)}
                                 </span>
                               </span>
                               <span className="flex items-center gap-0.5 bg-slate-50 border border-slate-150 px-1 py-0.5 rounded">
-                                <span className="text-[9px] text-slate-400 font-bold">{language === 'zh' ? '化' : 'C'}</span>
+                                <span className="text-[9px] text-slate-400 font-bold">{t('化', 'C')}</span>
                                 <span className={`px-1 text-[9px] font-extrabold rounded border ${getDemandBadgeClass(demands.chemistry)}`}>
                                   {getDemandLabel(demands.chemistry, language)}
                                 </span>
                               </span>
                               <span className="flex items-center gap-0.5 bg-slate-50 border border-slate-150 px-1 py-0.5 rounded">
-                                <span className="text-[9px] text-slate-400 font-bold">{language === 'zh' ? '生' : 'B'}</span>
+                                <span className="text-[9px] text-slate-400 font-bold">{t('生', 'B')}</span>
                                 <span className={`px-1 text-[9px] font-extrabold rounded border ${getDemandBadgeClass(demands.biology)}`}>
                                   {getDemandLabel(demands.biology, language)}
                                 </span>
                               </span>
                               <span className="flex items-center gap-0.5 bg-slate-50 border border-slate-150 px-1 py-0.5 rounded">
-                                <span className="text-[9px] text-slate-400 font-bold">{language === 'zh' ? '人' : 'H'}</span>
+                                <span className="text-[9px] text-slate-400 font-bold">{t('人', 'H')}</span>
                                 <span className={`px-1 text-[9px] font-extrabold rounded border ${getDemandBadgeClass(demands.humanities)}`}>
                                   {getDemandLabel(demands.humanities, language)}
                                 </span>
@@ -1470,11 +1452,11 @@ export default function MajorsDirectory({
                           </td>
                           <td className="py-3 px-6 text-right font-mono font-bold text-slate-700 whitespace-nowrap">
                             {standardMajorObj.specialTag === 'highest' && standardMajorObj.earningsValue
-                              ? `$${standardMajorObj.earningsValue.toLocaleString()} /年`
+                              ? `$${standardMajorObj.earningsValue.toLocaleString()} /${t('年', 'yr')}`
                               : standardMajorObj.specialTag === 'lowest' && standardMajorObj.earningsValue
-                                ? `$${standardMajorObj.earningsValue.toLocaleString()} /年`
+                                ? `$${standardMajorObj.earningsValue.toLocaleString()} /${t('年', 'yr')}`
                                 : df 
-                                  ? `$${df.primeMedianEarningsVal.toLocaleString()} /年` 
+                                  ? `$${df.primeMedianEarningsVal.toLocaleString()} /${t('年', 'yr')}` 
                                   : '-'
                             }
                           </td>
@@ -1482,7 +1464,7 @@ export default function MajorsDirectory({
                             {df ? (
                               <div className="flex flex-col text-right">
                                 <span className="text-slate-800 font-bold">{df.unemploymentRecentPercent}%</span>
-                                <span className="text-[10px] text-slate-400 font-medium">{language === 'zh' ? '成熟期' : 'Prime-Age'}: {df.unemploymentPrimePercent}%</span>
+                                <span className="text-[10px] text-slate-400 font-medium">{t('成熟期', 'Prime-Age')}: {df.unemploymentPrimePercent}%</span>
                               </div>
                             ) : '-'}
                           </td>
@@ -1497,7 +1479,7 @@ export default function MajorsDirectory({
                                 }}
                                 className="text-[10px] font-extrabold text-blue-650 hover:underline flex items-center justify-end gap-0.5 cursor-pointer bg-blue-50/70 hover:bg-blue-100/85 px-2 py-1 rounded-lg border border-blue-200 transition-all inline-flex ml-auto"
                               >
-                                <span>{language === 'zh' ? '前往地图' : language === 'zht' ? '前往地圖' : 'Map'}</span>
+                                <span>{t('前往地图', 'Map')}</span>
                                 <School className="w-2.5 h-2.5 text-blue-650" />
                               </button>
                             </td>

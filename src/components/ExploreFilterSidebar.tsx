@@ -622,7 +622,7 @@ export default function ExploreFilterSidebar({
           </div>
         </FilterSection>
 
-        <FilterSection title={t('榜单层级与 Niche 评级', 'Ranking Tier & Niche Grade')} defaultOpen>
+        <FilterSection title={t('榜单层级与 Niche 评级', 'Ranking Tier & Niche Grade')}>
           <div className="space-y-1.5">
             {RANK_MAX_OPTIONS.map((opt) => {
               const checked = rankMaxParam === opt.value;

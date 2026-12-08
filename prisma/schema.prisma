@@ -625,6 +625,7 @@ model SharedShortlistSnapshot {
   familySummary String?
   backgroundJson Json?
   itemsJson     Json
+  feedbackJson  Json?
   viewCount     Int      @default(0)
   createdAt     DateTime @default(now())
 

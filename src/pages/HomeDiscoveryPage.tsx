@@ -21,6 +21,7 @@ import {
   X,
 } from 'lucide-react';
 import { fetchExploreFiltersOnce } from '../components/BackgroundBar';
+import { triggerOpenAiDraft } from '../components/AiDraftDrawer';
 import DataSourceBadge from '../components/DataSourceBadge';
 import type {
   DiscoveryActionPill,
@@ -950,7 +951,7 @@ export default function HomeDiscoveryPage({ language }: HomeDiscoveryPageProps) 
             }
           />
 
-          <h1 className="mt-5 text-3xl font-extrabold tracking-tight text-slate-900 sm:text-4xl">
+          <h1 className="font-editorial mt-5 text-3xl font-bold tracking-tight text-stone-900 sm:text-4xl">
             {t('先聊聊想法，再看真实学校', 'Start with a conversation, then explore verified schools')}
           </h1>
 
@@ -1545,27 +1546,45 @@ export default function HomeDiscoveryPage({ language }: HomeDiscoveryPageProps) 
                 <span />
               )}
 
-              <button
-                type="button"
-                onClick={handleHandoffToExplore}
-                className={`inline-flex w-full items-center justify-center gap-2 rounded-xl px-4 py-2.5 text-xs font-bold text-white transition-all focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600 focus-visible:ring-offset-2 cursor-pointer sm:w-auto sm:text-sm ${
-                  isConverged
-                    ? 'bg-blue-600 shadow-md shadow-blue-600/20 ring-2 ring-blue-500/35 ring-offset-1 hover:bg-blue-700'
-                    : 'bg-blue-600 shadow-xs hover:bg-blue-700'
-                }`}
-              >
-                <span>
-                  {matchCount != null && matchCount > 0
-                    ? t(
-                        `查看匹配的 ${matchCount.toLocaleString('en-US')} 所真实学校`,
-                        `View ${matchCount.toLocaleString('en-US')} Matching Schools`
-                      )
-                    : matchCount === 0
-                      ? t('放宽条件或查看全部院校数据表', 'Broaden Filters or Browse All Schools')
-                      : t('进入真实院校数据表', 'Open Verified Schools Table')}
-                </span>
-                <ArrowRight className="h-4 w-4" />
-              </button>
+              <div className="flex flex-wrap items-center gap-2 w-full sm:w-auto">
+                {matchCount != null && matchCount > 0 && (
+                  <button
+                    type="button"
+                    onClick={() =>
+                      triggerOpenAiDraft({
+                        criteria,
+                        aidPerspective: criteria.aidPerspective ?? undefined,
+                      })
+                    }
+                    className="inline-flex flex-1 sm:flex-initial items-center justify-center gap-1.5 rounded-xl border border-indigo-200 bg-indigo-50/90 px-3.5 py-2.5 text-xs font-bold text-indigo-900 transition-colors hover:border-indigo-300 hover:bg-indigo-100 cursor-pointer sm:text-sm"
+                  >
+                    <Sparkles className="h-3.5 w-3.5 text-indigo-600" />
+                    <span>{t('生成 AI 选校草案', 'Generate AI Draft')}</span>
+                  </button>
+                )}
+
+                <button
+                  type="button"
+                  onClick={handleHandoffToExplore}
+                  className={`inline-flex flex-1 sm:flex-initial items-center justify-center gap-2 rounded-xl px-4 py-2.5 text-xs font-bold text-white transition-all focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-600 focus-visible:ring-offset-2 cursor-pointer sm:w-auto sm:text-sm ${
+                    isConverged
+                      ? 'bg-indigo-700 shadow-md shadow-indigo-700/20 ring-2 ring-indigo-500/35 ring-offset-1 hover:bg-indigo-800'
+                      : 'bg-indigo-700 shadow-xs hover:bg-indigo-800'
+                  }`}
+                >
+                  <span>
+                    {matchCount != null && matchCount > 0
+                      ? t(
+                          `查看匹配的 ${matchCount.toLocaleString('en-US')} 所真实学校`,
+                          `View ${matchCount.toLocaleString('en-US')} Matching Schools`
+                        )
+                      : matchCount === 0
+                        ? t('放宽条件或查看全部院校数据表', 'Broaden Filters or Browse All Schools')
+                        : t('进入真实院校数据表', 'Open Verified Schools Table')}
+                  </span>
+                  <ArrowRight className="h-4 w-4" />
+                </button>
+              </div>
             </div>
           </section>
         )}

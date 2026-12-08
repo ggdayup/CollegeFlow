@@ -10,8 +10,10 @@ import {
   Award,
   Bookmark,
   BookmarkCheck,
+  ChevronDown,
   ChevronLeft,
   ChevronRight,
+  ChevronUp,
   Database,
   FilterX,
   Info,
@@ -20,16 +22,26 @@ import {
   Search,
   ShieldCheck,
   SlidersHorizontal,
+  Sparkles,
   X,
 } from 'lucide-react';
 import BackgroundBar, { fetchExploreFiltersOnce } from '../components/BackgroundBar';
+import { triggerOpenAiDraft } from '../components/AiDraftDrawer';
 import DataSourceBadge from '../components/DataSourceBadge';
 import ExploreChatAssistant from '../components/ExploreChatAssistant';
 import ExploreFilterSidebar from '../components/ExploreFilterSidebar';
 import ExploreMultiSortBar from '../components/ExploreMultiSortBar';
 import FinancialAidBadges from '../components/FinancialAidBadges';
+import {
+  AdmissionsFitRuler,
+  BudgetComparisonBar,
+  RankingDivergenceInlinePill,
+} from '../components/InsightVisuals';
 import RankingBadge from '../components/RankingBadge';
+import SmartNudgeBanner from '../components/SmartNudgeBanner';
 import { getCip2Label } from '../utils/cipDictionary';
+import { evaluateExploreNudge, type PortfolioNudge } from '../utils/compareInsights';
+import { parseExploreCriteriaFromSearchParams } from '../utils/discoveryChatStore';
 import {
   ACCEPT_TIER_OPTIONS,
   ALL_AID_POLICY_OPTIONS,
@@ -49,9 +61,11 @@ import type {
   ExploreUniversityItem,
   InstitutionRankingSource,
   OrdinalInstitutionRankingSource,
+  RankingSnapshot,
   SubjectRankingSource,
 } from '../types/explore';
 import {
+  detectRankingDivergences,
   getPrincetonTopicLabel,
   RANKING_SOURCE_META,
   SUBJECT_RANKING_SOURCE_META,
@@ -168,7 +182,7 @@ const PHASE2_REGIONS: ReadonlyArray<{ labelZh: string; labelEn: string }> = [
 
 export default function ExploreSchoolsPage({ language }: ExploreSchoolsPageProps) {
   const [searchParams, setSearchParams] = useSearchParams();
-  const { background, toggleShortlist, getShortlistItem } = useExploreWorkspace();
+  const { background, shortlist, toggleShortlist, getShortlistItem } = useExploreWorkspace();
   const t = (zh: string, en: string) => localize(language, zh, en);
 
   const queryParam = searchParams.get('q') ?? '';
@@ -211,6 +225,12 @@ export default function ExploreSchoolsPage({ language }: ExploreSchoolsPageProps
   const highlightTimerRef = useRef<number | null>(null);
   const [searchDraft, setSearchDraft] = useState(queryParam);
   const [princetonPanelOpen, setPrincetonPanelOpen] = useState(Boolean(princetonTopicParam));
+  const [rankingsStripOpen, setRankingsStripOpen] = useState(
+    Boolean(majorRankingSourceParam) ||
+      Boolean(princetonTopicParam) ||
+      (sortParam !== 'default' && sortParam in SORT_TO_INSTITUTION_SOURCE)
+  );
+  const [dismissedNudges, setDismissedNudges] = useState<Set<string>>(() => new Set());
   const [mobileFiltersOpen, setMobileFiltersOpen] = useState(false);
   const [filters, setFilters] = useState<ExploreFiltersResponse | null>(null);
   const [result, setResult] = useState<ExploreUniversitiesResponse | null>(null);
@@ -810,11 +830,47 @@ export default function ExploreSchoolsPage({ language }: ExploreSchoolsPageProps
     searchParams,
   ]);
 
+  const activeNudge = useMemo(() => {
+    const candidate = evaluateExploreNudge({
+      matchTotal: result?.pagination.total ?? null,
+      activeFilterCount: activeFilterChips.length,
+      shortlist,
+      background,
+    });
+    if (!candidate || dismissedNudges.has(candidate.id)) return null;
+    return candidate;
+  }, [result?.pagination.total, activeFilterChips.length, shortlist, background, dismissedNudges]);
+
+  const openCurrentContextDraft = useCallback(
+    (focusTier: 'REACH' | 'TARGET' | 'SAFETY' | null = null) => {
+      const parsed = parseExploreCriteriaFromSearchParams(searchParams);
+      triggerOpenAiDraft({
+        criteria: parsed,
+        focusTier,
+        aidPerspective: effectiveAidPerspective,
+      });
+    },
+    [searchParams, effectiveAidPerspective]
+  );
+
+  const handleNudgeAction = useCallback(
+    (actionKind: PortfolioNudge['actionKind']) => {
+      if (actionKind === 'RESET_FILTERS') {
+        resetFilters();
+      } else if (actionKind === 'OPEN_DRAFT_SAFETY') {
+        openCurrentContextDraft('SAFETY');
+      } else {
+        openCurrentContextDraft(null);
+      }
+    },
+    [resetFilters, openCurrentContextDraft]
+  );
+
   return (
-    <div className="mx-auto max-w-7xl space-y-5 px-4 py-6 sm:px-6 lg:px-8">
-      <div className="flex flex-wrap items-center justify-between gap-3">
+    <div className="mx-auto max-w-7xl space-y-4 px-4 py-5 sm:px-6 lg:px-8">
+      <div className="flex flex-wrap items-center justify-between gap-2.5">
         <div className="flex flex-wrap items-center gap-2">
-          <div className="inline-flex items-center gap-2 rounded-xl border border-blue-200 bg-blue-600 px-3.5 py-2 text-xs font-bold text-white shadow-xs">
+          <div className="inline-flex items-center gap-2 rounded-xl border border-indigo-200/80 bg-indigo-900 px-3.5 py-1.5 text-xs font-bold text-white shadow-2xs">
             <span>
               {totalCatalogCount != null
                 ? t(
@@ -823,7 +879,7 @@ export default function ExploreSchoolsPage({ language }: ExploreSchoolsPageProps
                   )
                 : t('美国本科', 'US Undergrad')}
             </span>
-            <span className="rounded-md bg-white/20 px-1.5 py-0.5 text-[10px] font-semibold tracking-wide">
+            <span className="rounded-md bg-white/15 px-1.5 py-0.5 text-[10px] font-semibold tracking-wide">
               {t(
                 catalogAcademicYear ? `教育部数据 ${catalogAcademicYear}` : '教育部官方数据',
                 catalogAcademicYear ? `Dept. of Ed. ${catalogAcademicYear}` : 'Dept. of Ed.'
@@ -831,34 +887,30 @@ export default function ExploreSchoolsPage({ language }: ExploreSchoolsPageProps
             </span>
           </div>
 
-          <div className="flex flex-wrap items-center gap-1.5">
-            {PHASE2_REGIONS.map((region) => (
-              <span
-                key={region.labelEn}
-                title={t('Phase 2 权威数据接入筹备中', 'Authoritative data in preparation for Phase 2')}
-                className="inline-flex items-center gap-1.5 rounded-xl border border-dashed border-slate-200 bg-slate-100/80 px-3 py-1.5 text-xs font-medium text-slate-400 select-none"
-              >
-                <span>{t(region.labelZh, region.labelEn)}</span>
-                <span className="rounded bg-slate-200/70 px-1 py-0.5 text-[10px] font-semibold text-slate-500">
-                  {t('Phase 2 筹备中', 'Phase 2')}
-                </span>
-              </span>
-            ))}
-          </div>
+          <span
+            title={PHASE2_REGIONS.map((r) => t(r.labelZh, r.labelEn)).join(' · ')}
+            className="hidden items-center gap-1 rounded-xl border border-dashed border-stone-200 bg-white/70 px-2.5 py-1.5 text-[11px] font-medium text-stone-400 select-none sm:inline-flex"
+          >
+            {t('英/港/新/澳/加 · Phase 2 筹备中', 'UK/HK/SG/AU/CA · Phase 2')}
+          </span>
         </div>
 
-        <div className="flex flex-wrap items-center gap-1 text-xs text-slate-500">
-          <span>{t('数据来源：', 'Source:')}</span>
+        <div className="flex flex-wrap items-center gap-2 text-xs text-stone-500">
           <DataSourceBadge
             variant="inline"
             align="right"
             language={language}
             academicYear={catalogAcademicYear}
-            suffixText={t(
-              '全美四年制公立与非营利私立高校依法年度申报',
-              'Mandatory annual filings by U.S. 4-yr public & private nonprofit colleges'
-            )}
+            suffixText={t('全美四年制官方年度申报', 'U.S. 4-yr official annual filings')}
           />
+          <button
+            type="button"
+            onClick={() => openCurrentContextDraft(null)}
+            className="inline-flex items-center gap-1.5 rounded-xl bg-indigo-700 px-3 py-1.5 text-xs font-bold text-white shadow-2xs transition-colors hover:bg-indigo-800 cursor-pointer"
+          >
+            <Sparkles className="h-3.5 w-3.5" />
+            <span>{t('一键生成 AI 选校草案', 'Generate AI Draft')}</span>
+          </button>
         </div>
       </div>
 
@@ -994,7 +1046,41 @@ export default function ExploreSchoolsPage({ language }: ExploreSchoolsPageProps
           </div>
         </div>
 
-        <div className="mt-3 space-y-2.5 border-t border-slate-100 pt-3 text-xs">
+        <div className="mt-3 flex flex-wrap items-center justify-between gap-2 border-t border-stone-100 pt-2.5 text-xs">
+          <button
+            type="button"
+            onClick={() => setRankingsStripOpen((prev) => !prev)}
+            aria-expanded={rankingsStripOpen}
+            className="inline-flex items-center gap-1.5 rounded-xl border border-stone-200 bg-stone-50/80 px-3 py-1.5 text-xs font-semibold text-stone-700 transition-colors hover:border-indigo-300 hover:bg-indigo-50/50 hover:text-indigo-800 cursor-pointer"
+          >
+            <Award className="h-3.5 w-3.5 text-indigo-600" />
+            <span>
+              {t(
+                `多源综合 / 学科榜单快捷切换 (${INSTITUTION_RANKING_PILLS.length + 1 + availableMajorSources.length})`,
+                `Rankings & Subject Lists (${INSTITUTION_RANKING_PILLS.length + 1 + availableMajorSources.length})`
+              )}
+            </span>
+            {rankingsStripOpen ? (
+              <ChevronUp className="h-3.5 w-3.5 text-stone-400" />
+            ) : (
+              <ChevronDown className="h-3.5 w-3.5 text-stone-400" />
+            )}
+          </button>
+
+          <div className="text-xs font-medium text-stone-600 tabular-nums">
+            {pagination
+              ? t(
+                  `共找到 ${pagination.total.toLocaleString('en-US')} 所院校 · 第 ${pagination.page} / ${pagination.totalPages} 页`,
+                  `${pagination.total.toLocaleString('en-US')} schools · Page ${pagination.page} of ${pagination.totalPages}`
+                )
+              : loading
+                ? t('正在加载院校数据...', 'Loading institutions...')
+                : null}
+          </div>
+        </div>
+
+        {rankingsStripOpen && (
+        <div className="mt-3 space-y-2.5 border-t border-stone-100 pt-3 text-xs">
           <div className="flex flex-wrap items-center gap-1.5">
             <span className="font-semibold text-slate-500">
               {t('综合 / 特色榜 (6)：', 'Institution & Experience Rankings (6):')}
@@ -1159,6 +1245,7 @@ export default function ExploreSchoolsPage({ language }: ExploreSchoolsPageProps
             </div>
           )}
         </div>
+        )}
 
         {activeMethodologyWarning && (
           <div className="mt-3 flex items-start gap-2 rounded-xl border border-amber-200/80 bg-amber-50/70 px-3 py-2 text-xs text-amber-900">
@@ -1171,50 +1258,30 @@ export default function ExploreSchoolsPage({ language }: ExploreSchoolsPageProps
           </div>
         )}
 
-        <div className="mt-3 flex flex-wrap items-center justify-between gap-3 border-t border-slate-100 pt-3">
-          <div className="flex flex-wrap items-center gap-2">
+        <div className="mt-2.5 flex flex-wrap items-center justify-between gap-2 lg:hidden">
+          <button
+            type="button"
+            onClick={() => setMobileFiltersOpen(true)}
+            className="inline-flex items-center gap-1.5 rounded-xl border border-stone-200 bg-white px-3 py-1.5 text-xs font-semibold text-stone-700 shadow-2xs transition-colors hover:border-indigo-300 hover:bg-indigo-50/60 hover:text-indigo-700 cursor-pointer"
+          >
+            <SlidersHorizontal className="h-3.5 w-3.5" />
+            <span>
+              {activeFilterChips.length > 0
+                ? t(`筛选条件 (${activeFilterChips.length})`, `Filters (${activeFilterChips.length})`)
+                : t('筛选条件', 'Filters')}
+            </span>
+          </button>
+
+          {hasAnyFilter && (
             <button
               type="button"
-              onClick={() => setMobileFiltersOpen(true)}
-              className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3 py-1.5 text-xs font-semibold text-slate-700 shadow-2xs transition-colors hover:border-blue-300 hover:bg-blue-50/60 hover:text-blue-700 cursor-pointer lg:hidden"
+              onClick={resetFilters}
+              className="inline-flex items-center gap-1 rounded-lg px-2.5 py-1 text-xs font-semibold text-indigo-700 transition-colors hover:bg-indigo-50 cursor-pointer"
             >
-              <SlidersHorizontal className="h-3.5 w-3.5" />
-              <span>
-                {activeFilterChips.length > 0
-                  ? t(`筛选条件 (${activeFilterChips.length})`, `Filters (${activeFilterChips.length})`)
-                  : t('筛选条件', 'Filters')}
-              </span>
+              <FilterX className="h-3.5 w-3.5" />
+              {t('清除全部筛选', 'Clear all filters')}
             </button>
-
-            <span className="hidden text-xs text-slate-500 lg:inline">
-              {t(
-                '左侧支持多选组合筛选，条件之间自动实时联动计数',
-                'Combine multiple filters in the left sidebar with live matching counts'
-              )}
-            </span>
-
-            {hasAnyFilter && (
-              <button
-                type="button"
-                onClick={resetFilters}
-                className="inline-flex items-center gap-1 rounded-lg px-2.5 py-1 text-xs font-semibold text-blue-600 transition-colors hover:bg-blue-50 cursor-pointer"
-              >
-                <FilterX className="h-3.5 w-3.5" />
-                {t('清除全部筛选', 'Clear all filters')}
-              </button>
-            )}
-          </div>
-
-          <div className="text-xs font-medium text-slate-600 tabular-nums">
-            {pagination
-              ? t(
-                  `共找到 ${pagination.total.toLocaleString('en-US')} 所院校 · 第 ${pagination.page} / ${pagination.totalPages} 页`,
-                  `${pagination.total.toLocaleString('en-US')} schools · Page ${pagination.page} of ${pagination.totalPages}`
-                )
-              : loading
-                ? t('正在加载院校数据...', 'Loading institutions...')
-                : null}
-          </div>
+          )}
         </div>
       </section>
 
@@ -1311,6 +1378,19 @@ export default function ExploreSchoolsPage({ language }: ExploreSchoolsPageProps
             language={language}
             searchParams={searchParams}
             setSearchParams={setSearchParams}
+          />
+
+          <SmartNudgeBanner
+            nudge={activeNudge}
+            language={language}
+            onDismiss={(id) =>
+              setDismissedNudges((prev) => {
+                const next = new Set(prev);
+                next.add(id);
+                return next;
+              })
+            }
+            onTriggerAction={handleNudgeAction}
           />
 
           {error && (
@@ -1450,11 +1530,22 @@ function UniversityExploreCard({
 }: UniversityExploreCardProps) {
   const [showProvenance, setShowProvenance] = useState(false);
   const [showReason, setShowReason] = useState(false);
+  const [showAllBadges, setShowAllBadges] = useState(false);
 
   const t = (zh: string, en: string) => localize(language, zh, en);
 
   const tierAssessment = useMemo(() => evaluateUniversityTier(uni, background), [uni, background]);
   const budgetAssessment = useMemo(() => evaluateBudgetFit(uni, background), [uni, background]);
+  const divergences = useMemo(
+    () =>
+      detectRankingDivergences({
+        overallSnapshots: uni.rankingsSummary
+          ? Object.values(uni.rankingsSummary).filter((s): s is RankingSnapshot => Boolean(s))
+          : [],
+        majorRankings: uni.matchedMajorRanking ? [uni.matchedMajorRanking] : [],
+      }),
+    [uni.rankingsSummary, uni.matchedMajorRanking]
+  );
 
   const effectiveTier = manualTier ?? tierAssessment.tier;
   const showTierBadge = manualTier !== null || (hasScores && tierAssessment.tier !== 'UNRATED');
@@ -1588,7 +1679,7 @@ function UniversityExploreCard({
               language={language}
             />
           )}
-          {activeRankingSource !== 'THE' && uni.rankingThe != null && (
+          {showAllBadges && activeRankingSource !== 'THE' && uni.rankingThe != null && (
             <RankingBadge
               source="THE"
               snapshot={uni.rankingsSummary?.THE ?? { rankInteger: uni.rankingThe }}
@@ -1597,7 +1688,7 @@ function UniversityExploreCard({
               language={language}
             />
           )}
-          {activeRankingSource !== 'WSJ' && uni.rankingWsj != null && (
+          {showAllBadges && activeRankingSource !== 'WSJ' && uni.rankingWsj != null && (
             <RankingBadge
               source="WSJ"
               snapshot={uni.rankingsSummary?.WSJ ?? { rankInteger: uni.rankingWsj }}
@@ -1606,7 +1697,7 @@ function UniversityExploreCard({
               language={language}
             />
           )}
-          {activeRankingSource !== 'NICHE' && (uni.rankingNiche != null || uni.nicheGrade) && (
+          {showAllBadges && activeRankingSource !== 'NICHE' && (uni.rankingNiche != null || uni.nicheGrade) && (
             <RankingBadge
               source="NICHE"
               snapshot={
@@ -1619,6 +1710,17 @@ function UniversityExploreCard({
               verificationId={uni.rankingsSummary?.NICHE?.verificationId}
               language={language}
             />
+          )}
+          {((activeRankingSource !== 'THE' && uni.rankingThe != null) ||
+            (activeRankingSource !== 'WSJ' && uni.rankingWsj != null) ||
+            (activeRankingSource !== 'NICHE' && (uni.rankingNiche != null || Boolean(uni.nicheGrade)))) && (
+            <button
+              type="button"
+              onClick={() => setShowAllBadges((prev) => !prev)}
+              className="rounded-md border border-stone-200 bg-stone-50 px-1.5 py-0.5 text-[10px] font-semibold text-stone-500 transition-colors hover:border-stone-300 hover:text-stone-800 cursor-pointer"
+            >
+              {showAllBadges ? t('收起榜单', 'Less') : t('+ 更多榜单', '+ More ranks')}
+            </button>
           )}
           {!activeMajorSource && uni.matchedMajorRanking && (
             <RankingBadge
@@ -1753,32 +1855,48 @@ function UniversityExploreCard({
           </div>
         )}
 
-        <dl className="mt-4 grid grid-cols-2 gap-2.5 border-t border-slate-100 pt-3.5">
-          <div className="rounded-xl bg-slate-50/80 px-3 py-2">
-            <dt className="text-[11px] font-medium text-slate-500">{t('官方录取率', 'Acceptance Rate')}</dt>
-            <dd className="mt-0.5 text-sm font-bold text-slate-900 tabular-nums">
-              {acceptStr ?? <span className="text-xs font-normal text-slate-400">{missingLabel}</span>}
+        <dl className="mt-3.5 grid grid-cols-3 gap-2 border-t border-stone-100 pt-3">
+          <div className="rounded-xl bg-stone-50/90 px-2.5 py-2">
+            <dt className="text-[10.5px] font-medium text-stone-500">{t('官方录取率', 'Accept Rate')}</dt>
+            <dd className="mt-0.5 font-mono text-sm font-bold text-stone-900 tabular-nums">
+              {acceptStr ?? <span className="font-sans text-xs font-normal text-stone-400">{missingLabel}</span>}
             </dd>
           </div>
-          <div className="rounded-xl bg-slate-50/80 px-3 py-2">
-            <dt className="text-[11px] font-medium text-slate-500">{testLabel}</dt>
-            <dd className="mt-0.5 text-sm font-bold text-slate-900 tabular-nums">
-              {testValue ?? <span className="text-xs font-normal text-slate-400">{missingLabel}</span>}
+          <div className="rounded-xl bg-stone-50/90 px-2.5 py-2">
+            <dt className="text-[10.5px] font-medium text-stone-500">{t('州外总费用', 'Est. COA')}</dt>
+            <dd className="mt-0.5 font-mono text-sm font-bold text-stone-900 tabular-nums">
+              {coaStr ? `${coaStr}/${t('年', 'yr')}` : <span className="font-sans text-xs font-normal text-stone-400">{missingLabel}</span>}
             </dd>
           </div>
-          <div className="rounded-xl bg-slate-50/80 px-3 py-2">
-            <dt className="text-[11px] font-medium text-slate-500">{t('预估州外总费用', 'Est. Out-of-State COA')}</dt>
-            <dd className="mt-0.5 text-sm font-bold text-slate-900 tabular-nums">
-              {coaStr ? `${coaStr}/${t('年', 'yr')}` : <span className="text-xs font-normal text-slate-400">{missingLabel}</span>}
-            </dd>
-          </div>
-          <div className="rounded-xl bg-slate-50/80 px-3 py-2">
-            <dt className="text-[11px] font-medium text-slate-500">{t('6年毕业率', '6-Yr Grad Rate')}</dt>
-            <dd className="mt-0.5 text-sm font-bold text-slate-900 tabular-nums">
-              {gradStr ?? <span className="text-xs font-normal text-slate-400">{missingLabel}</span>}
+          <div className="rounded-xl bg-stone-50/90 px-2.5 py-2">
+            <dt className="text-[10.5px] font-medium text-stone-500">{t('6年毕业率', '6-Yr Grad')}</dt>
+            <dd className="mt-0.5 font-mono text-sm font-bold text-stone-900 tabular-nums">
+              {gradStr ?? <span className="font-sans text-xs font-normal text-stone-400">{missingLabel}</span>}
             </dd>
           </div>
         </dl>
+
+        <div className="mt-3 space-y-2.5">
+          <AdmissionsFitRuler
+            admissions={uni.admissions}
+            background={background}
+            language={language}
+            compact
+          />
+          <BudgetComparisonBar
+            cost={uni.cost}
+            financialAid={uni.financialAid}
+            annualBudgetUsd={background.annualBudgetUsd}
+            aidPerspective={aidPerspective}
+            language={language}
+          />
+          {!testValue && (
+            <div className="text-[11px] text-stone-400">
+              {testLabel}: {missingLabel}
+            </div>
+          )}
+          <RankingDivergenceInlinePill divergences={divergences} language={language} />
+        </div>
       </div>
 
       <div className="mt-4 border-t border-slate-100 pt-3">

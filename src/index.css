@@ -1,5 +1,24 @@
 @import "tailwindcss";
 
+@layer base {
+  :root {
+    --cf-canvas: #fafaf9;
+    --cf-surface: #ffffff;
+    --cf-ink: #1c1917;
+    --cf-accent: #3730a3;
+  }
+
+  body {
+    background-color: var(--cf-canvas);
+    color: var(--cf-ink);
+  }
+}
+
+.font-editorial {
+  font-family: 'Newsreader', 'Noto Serif SC', 'Songti SC', Georgia, Cambria, 'Times New Roman', serif;
+  letter-spacing: -0.015em;
+}
+
 @layer components {
   dialog.cf-explore-chat-drawer {
     margin: 0;

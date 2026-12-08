@@ -14,6 +14,7 @@ import { useSession } from './utils/useSession';
 import { useEntitlements } from './utils/useEntitlements';
 import HomeDiscoveryPage from './pages/HomeDiscoveryPage';
 import ShortlistDrawer, { ShortlistTriggerButton } from './components/ShortlistDrawer';
+import AiDraftDrawer, { OPEN_AI_DRAFT_EVENT, type OpenAiDraftEventDetail } from './components/AiDraftDrawer';
 import { localize } from './utils/exploreDisplay';
 import Sidebar from './components/Sidebar';
 import {
@@ -23,6 +24,7 @@ import {
   Shield,
   School,
   Columns3,
+  Sparkles,
 } from 'lucide-react';
 import { motion, AnimatePresence } from 'motion/react';
 
@@ -86,8 +88,20 @@ function ExploreShell({
   children: React.ReactNode;
 }) {
   const [shortlistOpen, setShortlistOpen] = useState(false);
+  const [aiDraftOpen, setAiDraftOpen] = useState(false);
+  const [aiDraftDetail, setAiDraftDetail] = useState<OpenAiDraftEventDetail>({});
   const location = useLocation();
   const t = (zh: string, en: string) => localize(language, zh, en);
+
+  useEffect(() => {
+    const handleOpenDraft = (event: Event) => {
+      const custom = event as CustomEvent<OpenAiDraftEventDetail>;
+      setAiDraftDetail(custom.detail ?? {});
+      setAiDraftOpen(true);
+    };
+    window.addEventListener(OPEN_AI_DRAFT_EVENT, handleOpenDraft);
+    return () => window.removeEventListener(OPEN_AI_DRAFT_EVENT, handleOpenDraft);
+  }, []);
 
   const isHomeActive = location.pathname === '/';
   const isExploreActive =
@@ -97,110 +111,163 @@ function ExploreShell({
 
   return (
     <div
-      className={`min-h-screen bg-slate-50 text-slate-800 font-sans selection:bg-blue-100 selection:text-blue-900 ${
+      className={`min-h-screen bg-[#FAFAF9] text-stone-800 font-sans selection:bg-indigo-100 selection:text-indigo-900 ${
         isHomeActive ? 'pb-0' : 'pb-16'
       } print:bg-white print:pb-0`}
     >
       <header
         id="main-header"
-        className="sticky top-0 z-40 border-b border-slate-200 bg-white/95 backdrop-blur-xl shadow-xs print:hidden"
+        className="sticky top-0 z-40 border-b border-stone-200/80 bg-white/95 backdrop-blur-xl shadow-2xs print:hidden"
       >
-        <div className="mx-auto flex h-16 max-w-7xl items-center justify-between gap-3 px-4 sm:px-6 lg:px-8">
-          <div className="flex items-center gap-5">
-            <Link to="/" className="flex items-center gap-2.5 group">
-              <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-blue-600 text-white shadow-xs transition-transform group-hover:scale-105">
-                <GraduationCap className="h-5 w-5" />
+        <div className="mx-auto flex h-14 max-w-7xl items-center justify-between gap-2 px-3 sm:h-16 sm:gap-3 sm:px-6 lg:px-8">
+          <div className="flex min-w-0 items-center gap-2 sm:gap-5">
+            <Link to="/" className="flex shrink-0 items-center gap-2 group sm:gap-2.5">
+              <div className="flex h-8 w-8 items-center justify-center rounded-xl bg-indigo-900 text-white shadow-xs transition-transform group-hover:scale-105 sm:h-9 sm:w-9">
+                <GraduationCap className="h-4 w-4 sm:h-5 sm:w-5" />
               </div>
               <div className="leading-tight">
-                <div className="text-sm font-extrabold tracking-tight text-slate-900">
+                <div className="font-editorial text-sm font-bold tracking-tight text-stone-900 sm:text-base">
                   CollegeFlow
                 </div>
-                <div className="text-[10px] font-semibold tracking-wide text-slate-500">
-                  {t('本科选校工作台', 'Undergrad Explorer')}
+                <div className="hidden text-[10px] font-semibold tracking-wide text-stone-500 sm:block">
+                  {t('本科选校决策工作台', 'Undergrad Decision Studio')}
                 </div>
               </div>
             </Link>
 
-            <nav className="flex items-center gap-1" aria-label="Main">
+            <nav className="hidden items-center gap-1 sm:flex" aria-label="Main">
               <Link
                 to="/"
                 className={`inline-flex items-center gap-1.5 rounded-xl px-2.5 py-1.5 text-xs font-semibold transition-colors sm:px-3 ${
                   isHomeActive
-                    ? 'bg-blue-50 text-blue-700'
-                    : 'text-slate-600 hover:bg-slate-100 hover:text-slate-900'
+                    ? 'bg-indigo-50 text-indigo-800'
+                    : 'text-stone-600 hover:bg-stone-100 hover:text-stone-900'
                 }`}
               >
                 <MessageSquare className="h-3.5 w-3.5" />
-                <span className="hidden sm:inline">{t('对话选校', 'Discovery')}</span>
+                <span>{t('对话选校', 'Discovery')}</span>
               </Link>
               <Link
                 to="/explore"
                 className={`inline-flex items-center gap-1.5 rounded-xl px-2.5 py-1.5 text-xs font-semibold transition-colors sm:px-3 ${
                   isExploreActive
-                    ? 'bg-blue-50 text-blue-700'
-                    : 'text-slate-600 hover:bg-slate-100 hover:text-slate-900'
+                    ? 'bg-indigo-50 text-indigo-800'
+                    : 'text-stone-600 hover:bg-stone-100 hover:text-stone-900'
                 }`}
               >
                 <Compass className="h-3.5 w-3.5" />
-                <span className="hidden sm:inline">{t('院校数据表', 'Schools Table')}</span>
+                <span>{t('院校工作台', 'Explore')}</span>
               </Link>
               <Link
                 to="/compare"
                 className={`inline-flex items-center gap-1.5 rounded-xl px-2.5 py-1.5 text-xs font-semibold transition-colors sm:px-3 ${
                   isCompareActive
-                    ? 'bg-blue-50 text-blue-700'
-                    : 'text-slate-600 hover:bg-slate-100 hover:text-slate-900'
+                    ? 'bg-indigo-50 text-indigo-800'
+                    : 'text-stone-600 hover:bg-stone-100 hover:text-stone-900'
                 }`}
               >
                 <Columns3 className="h-3.5 w-3.5" />
-                <span className="hidden sm:inline">{t('选校对比', 'Compare')}</span>
+                <span>{t('选校对比', 'Compare')}</span>
               </Link>
             </nav>
           </div>
 
-          <div className="flex items-center gap-2">
+          <div className="flex shrink-0 items-center gap-1.5 sm:gap-2">
+            <button
+              type="button"
+              onClick={() => {
+                setAiDraftDetail({});
+                setAiDraftOpen(true);
+              }}
+              aria-label={t('AI 选校草案', 'AI Draft')}
+              className="inline-flex items-center gap-1.5 rounded-xl border border-indigo-200/90 bg-indigo-50/80 px-2 py-1.5 text-xs font-semibold text-indigo-900 shadow-2xs transition-all hover:border-indigo-300 hover:bg-indigo-100 cursor-pointer sm:px-3"
+            >
+              <Sparkles className="h-3.5 w-3.5 text-indigo-600" />
+              <span className="hidden md:inline">{t('AI 选校草案', 'AI Draft')}</span>
+            </button>
+
             <ShortlistTriggerButton
               language={language}
               onClick={() => setShortlistOpen(true)}
             />
 
-            <div className="inline-flex rounded-xl border border-slate-200 bg-slate-50 p-0.5 text-[11px] font-semibold">
+            <div className="inline-flex rounded-xl border border-stone-200 bg-stone-50 p-0.5 text-[11px] font-semibold">
               {(
                 [
-                  { code: 'zh', label: '简体' },
-                  { code: 'zht', label: '繁體' },
-                  { code: 'en', label: 'EN' },
+                  { code: 'zh', label: '简', desktopLabel: '简体' },
+                  { code: 'zht', label: '繁', desktopLabel: '繁體' },
+                  { code: 'en', label: 'EN', desktopLabel: 'EN' },
                 ] as const
               ).map((opt) => (
                 <button
                   key={opt.code}
                   type="button"
                   onClick={() => setLanguage(opt.code)}
-                  className={`rounded-lg px-2 py-1 transition-colors cursor-pointer ${
+                  className={`rounded-lg px-1.5 py-1 transition-colors cursor-pointer sm:px-2 ${
                     language === opt.code
-                      ? 'bg-white text-slate-900 shadow-xs'
-                      : 'text-slate-500 hover:text-slate-800'
+                      ? 'bg-white text-stone-900 shadow-xs'
+                      : 'text-stone-500 hover:text-stone-800'
                   }`}
                 >
-                  {opt.label}
+                  <span className="sm:hidden">{opt.label}</span>
+                  <span className="hidden sm:inline">{opt.desktopLabel}</span>
                 </button>
               ))}
             </div>
 
             {sessionLoading ? (
-              <div className="h-7 w-7 animate-spin rounded-full border-2 border-slate-300 border-t-transparent" />
+              <div className="h-7 w-7 animate-spin rounded-full border-2 border-stone-300 border-t-transparent" />
             ) : isLoggedIn && user ? (
               <UserMenu user={user} language={language} />
             ) : (
               <Link
                 to="/login"
-                className="rounded-xl border border-slate-200 bg-white px-3 py-1.5 text-xs font-semibold text-slate-700 transition-colors hover:border-slate-300 hover:bg-slate-50"
+                className="rounded-xl border border-stone-200 bg-white px-2.5 py-1.5 text-xs font-semibold text-stone-700 transition-colors hover:border-stone-300 hover:bg-stone-50 sm:px-3"
               >
                 {t('登录', 'Sign In')}
               </Link>
             )}
           </div>
         </div>
+
+        <nav
+          className="grid grid-cols-3 border-t border-stone-100 bg-stone-50/70 px-2 py-1 sm:hidden"
+          aria-label="Mobile Navigation"
+        >
+          <Link
+            to="/"
+            className={`inline-flex items-center justify-center gap-1 rounded-lg py-1.5 text-[11px] font-semibold transition-colors ${
+              isHomeActive
+                ? 'bg-white text-indigo-800 shadow-2xs'
+                : 'text-stone-600'
+            }`}
+          >
+            <MessageSquare className="h-3.5 w-3.5" />
+            <span>{t('对话选校', 'Discovery')}</span>
+          </Link>
+          <Link
+            to="/explore"
+            className={`inline-flex items-center justify-center gap-1 rounded-lg py-1.5 text-[11px] font-semibold transition-colors ${
+              isExploreActive
+                ? 'bg-white text-indigo-800 shadow-2xs'
+                : 'text-stone-600'
+            }`}
+          >
+            <Compass className="h-3.5 w-3.5" />
+            <span>{t('院校工作台', 'Explore')}</span>
+          </Link>
+          <Link
+            to="/compare"
+            className={`inline-flex items-center justify-center gap-1 rounded-lg py-1.5 text-[11px] font-semibold transition-colors ${
+              isCompareActive
+                ? 'bg-white text-indigo-800 shadow-2xs'
+                : 'text-stone-600'
+            }`}
+          >
+            <Columns3 className="h-3.5 w-3.5" />
+            <span>{t('选校对比', 'Compare')}</span>
+          </Link>
+        </nav>
       </header>
 
       <main>
@@ -233,6 +300,15 @@ function ExploreShell({
         open={shortlistOpen}
         onClose={() => setShortlistOpen(false)}
         language={language}
+      />
+
+      <AiDraftDrawer
+        open={aiDraftOpen}
+        onClose={() => setAiDraftOpen(false)}
+        language={language}
+        initialCriteria={aiDraftDetail.criteria}
+        initialFocusTier={aiDraftDetail.focusTier ?? null}
+        initialAidPerspective={aiDraftDetail.aidPerspective}
       />
     </div>
   );

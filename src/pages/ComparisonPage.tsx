@@ -19,11 +19,18 @@ import {
   Search,
   Share2,
   ShieldCheck,
+  Sparkles,
   X,
 } from 'lucide-react';
 import BackgroundBar from '../components/BackgroundBar';
+import { triggerOpenAiDraft } from '../components/AiDraftDrawer';
 import DataSourceBadge from '../components/DataSourceBadge';
 import { formatAidPercent } from '../components/FinancialAidBadges';
+import {
+  AdmissionsFitRuler,
+  BudgetComparisonBar,
+  CompareWinnerBadge,
+} from '../components/InsightVisuals';
 import RankingBadge from '../components/RankingBadge';
 import RankingDivergenceCallout from '../components/RankingDivergenceCallout';
 import ShareShortlistModal from '../components/ShareShortlistModal';
@@ -36,6 +43,7 @@ import type {
   SharedShortlistInputItem,
 } from '../types/explore';
 import { formatProgramDisplayName } from '../utils/cipDictionary';
+import { computeCompareWinners } from '../utils/compareInsights';
 import { resolveAidPerspective } from '../utils/exploreFacets';
 import {
   BUDGET_META,
@@ -264,6 +272,11 @@ export default function ComparisonPage({ language = 'zh' }: ComparisonPageProps)
 
   const itemsAcademicYear = useMemo(() => deriveItemsAcademicYear(items), [items]);
 
+  const winners = useMemo(
+    () => computeCompareWinners(items, aidPerspective),
+    [items, aidPerspective]
+  );
+
   const divergenceGroups = useMemo(
     () =>
       items
@@ -295,10 +308,10 @@ export default function ComparisonPage({ language = 'zh' }: ComparisonPageProps)
     <div className="mx-auto max-w-7xl space-y-5 px-4 py-6 sm:px-6 lg:px-8 print:max-w-none print:px-2 print:py-2">
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div>
-          <h1 className="text-xl font-extrabold tracking-tight text-slate-900 sm:text-2xl">
+          <h1 className="font-editorial text-2xl font-bold tracking-tight text-stone-900 sm:text-3xl">
             {t('院校横向对比表', 'Side-by-Side University Comparison')}
           </h1>
-          <div className="mt-1 flex flex-wrap items-center gap-x-1.5 gap-y-1 text-xs text-slate-500 sm:text-sm">
+          <div className="mt-1 flex flex-wrap items-center gap-x-1.5 gap-y-1 text-xs text-stone-500 sm:text-sm">
             <span>
               {t(
                 `免登录开放使用 · 最多同时对比 ${MAX_COMPARE_SCHOOLS} 所美国本科院校 ·`,
@@ -315,6 +328,21 @@ export default function ComparisonPage({ language = 'zh' }: ComparisonPageProps)
         </div>
 
         <div className="flex flex-wrap items-center gap-2 print:hidden">
+          {items.length < 6 && (
+            <button
+              type="button"
+              onClick={() =>
+                triggerOpenAiDraft({
+                  criteria: intendedCip ? { cip: intendedCip, aidPerspective } : { aidPerspective },
+                  aidPerspective,
+                })
+              }
+              className="inline-flex items-center gap-1.5 rounded-xl border border-indigo-200 bg-indigo-50/85 px-3.5 py-2 text-xs font-semibold text-indigo-900 transition-colors hover:bg-indigo-100 cursor-pointer"
+            >
+              <Sparkles className="h-3.5 w-3.5 text-indigo-600" />
+              {t('AI 补齐选校草案', 'AI Fill Portfolio')}
+            </button>
+          )}
           {shortlistDiffers && (
             <button
               type="button"
@@ -913,31 +941,47 @@ export default function ComparisonPage({ language = 'zh' }: ComparisonPageProps)
               <CompareRow label={t('官方录取率', 'Acceptance Rate')}>
                 {items.map((uni) => {
                   const val = formatAcceptanceRate(uni.admissions.acceptanceRate);
+                  const isMostAccessible = winners.mostAccessibleIds.has(uni.universityId);
                   return (
-                    <td key={uni.universityId} className="border-r border-slate-100 px-4 py-3 font-mono font-bold text-slate-900 tabular-nums last:border-r-0">
-                      {val ?? <span className="font-sans text-xs font-normal text-slate-400">{missingLabel}</span>}
+                    <td key={uni.universityId} className="border-r border-slate-100 px-4 py-3 align-top font-mono font-bold text-slate-900 tabular-nums last:border-r-0">
+                      <div>
+                        {val ?? <span className="font-sans text-xs font-normal text-slate-400">{missingLabel}</span>}
+                      </div>
+                      {isMostAccessible && (
+                        <CompareWinnerBadge
+                          labelZh="最友好录取"
+                          labelEn="Most Accessible"
+                          language={language}
+                        />
+                      )}
                     </td>
                   );
                 })}
               </CompareRow>
 
-              <CompareRow label="SAT 25–75%">
+              <CompareRow label="SAT / ACT 25–75%">
                 {items.map((uni) => {
-                  const val = formatRange(uni.admissions.satTotal25, uni.admissions.satTotal75);
+                  const satVal = formatRange(uni.admissions.satTotal25, uni.admissions.satTotal75);
+                  const actVal = formatRange(uni.admissions.actComposite25, uni.admissions.actComposite75);
                   return (
-                    <td key={uni.universityId} className="border-r border-slate-100 px-4 py-3 font-mono font-semibold text-slate-800 tabular-nums last:border-r-0">
-                      {val ?? <span className="font-sans text-xs font-normal text-slate-400">{missingLabel}</span>}
-                    </td>
-                  );
-                })}
-              </CompareRow>
-
-              <CompareRow label="ACT 25–75%">
-                {items.map((uni) => {
-                  const val = formatRange(uni.admissions.actComposite25, uni.admissions.actComposite75);
-                  return (
-                    <td key={uni.universityId} className="border-r border-slate-100 px-4 py-3 font-mono font-semibold text-slate-800 tabular-nums last:border-r-0">
-                      {val ?? <span className="font-sans text-xs font-normal text-slate-400">{missingLabel}</span>}
+                    <td key={uni.universityId} className="border-r border-slate-100 px-4 py-3 align-top last:border-r-0">
+                      {satVal || actVal ? (
+                        <div className="space-y-2">
+                          <AdmissionsFitRuler
+                            admissions={uni.admissions}
+                            background={background}
+                            language={language}
+                            compact
+                          />
+                          {satVal && actVal && (
+                            <div className="font-mono text-[10.5px] text-slate-500 tabular-nums">
+                              ACT {actVal}
+                            </div>
+                          )}
+                        </div>
+                      ) : (
+                        <span className="font-sans text-xs font-normal text-slate-400">{missingLabel}</span>
+                      )}
                     </td>
                   );
                 })}
@@ -949,18 +993,37 @@ export default function ComparisonPage({ language = 'zh' }: ComparisonPageProps)
                   const budgetFit = evaluateBudgetFit(uni, background);
                   const fitLabel =
                     language === 'en' ? budgetFit.labelEn : localizeZhText(language, budgetFit.labelZh);
+                  const isLowestCoa = winners.lowestCoaIds.has(uni.universityId);
                   return (
                     <td key={uni.universityId} className="border-r border-slate-100 px-4 py-3 align-top last:border-r-0">
                       <div className="font-mono font-bold text-slate-900 tabular-nums">
                         {coa ? `${coa}/${t('年', 'yr')}` : <span className="font-sans text-xs font-normal text-slate-400">{missingLabel}</span>}
                       </div>
-                      {hasBudget && (
-                        <span
-                          className={`mt-1 inline-flex rounded-md border px-2 py-0.5 text-[11px] font-semibold ${BUDGET_META[budgetFit.fit].badgeClass}`}
-                        >
-                          {fitLabel}
-                        </span>
-                      )}
+                      <div className="mt-1 flex flex-wrap items-center gap-1">
+                        {isLowestCoa && (
+                          <CompareWinnerBadge
+                            labelZh="最低标价总费"
+                            labelEn="Lowest COA"
+                            language={language}
+                          />
+                        )}
+                        {hasBudget && (
+                          <span
+                            className={`mt-1 inline-flex rounded-md border px-2 py-0.5 text-[11px] font-semibold ${BUDGET_META[budgetFit.fit].badgeClass}`}
+                          >
+                            {fitLabel}
+                          </span>
+                        )}
+                      </div>
+                      <div className="mt-2">
+                        <BudgetComparisonBar
+                          cost={uni.cost}
+                          financialAid={uni.financialAid}
+                          annualBudgetUsd={background.annualBudgetUsd}
+                          aidPerspective={aidPerspective}
+                          language={language}
+                        />
+                      </div>
                     </td>
                   );
                 })}
@@ -1135,6 +1198,7 @@ export default function ComparisonPage({ language = 'zh' }: ComparisonPageProps)
                 {items.map((uni) => {
                   const fa = uni.financialAid;
                   const netPrice = formatUsd(fa?.avgNetPrice);
+                  const isLowestNet = winners.lowestNetPriceIds.has(uni.universityId);
                   return (
                     <td key={uni.universityId} className="border-r border-slate-100 px-4 py-3 align-top last:border-r-0">
                       {netPrice ? (
@@ -1142,6 +1206,13 @@ export default function ComparisonPage({ language = 'zh' }: ComparisonPageProps)
                           <div className="font-mono text-sm font-bold text-slate-900 tabular-nums">
                             {netPrice}/{t('年', 'yr')}
                           </div>
+                          {isLowestNet && (
+                            <CompareWinnerBadge
+                              labelZh="最低平均净费"
+                              labelEn="Lowest Net Price"
+                              language={language}
+                            />
+                          )}
                           {aidPerspective === 'international' && (
                             <div className="text-[10.5px] text-slate-500">
                               {t('本土生口径', 'Domestic cohort')}
@@ -1238,6 +1309,7 @@ export default function ComparisonPage({ language = 'zh' }: ComparisonPageProps)
                   const fa = uni.financialAid;
                   const intlAvg = formatUsd(fa?.intlAvgAward);
                   const recipients = formatCount(fa?.intlAidRecipients);
+                  const isHighestIntlAid = winners.highestIntlAidIds.has(uni.universityId);
                   const hasIntlInfo =
                     fa?.intlNeedAidAvailable != null ||
                     fa?.intlMeritAidAvailable != null ||
@@ -1273,6 +1345,13 @@ export default function ComparisonPage({ language = 'zh' }: ComparisonPageProps)
                               {t(`人均 ${intlAvg}`, `Avg ${intlAvg}`)}
                             </div>
                           )}
+                          {isHighestIntlAid && (
+                            <CompareWinnerBadge
+                              labelZh="最高国际均助"
+                              labelEn="Highest Intl Aid"
+                              language={language}
+                            />
+                          )}
                           {recipients && (
                             <div className="text-[10.5px] text-slate-500 tabular-nums">
                               {t(`${recipients} 名国际生获助`, `${recipients} intl recipients`)}
@@ -1289,11 +1368,23 @@ export default function ComparisonPage({ language = 'zh' }: ComparisonPageProps)
               </CompareRow>
 
               <CompareRow label={t('6年毕业率', '6-Yr Grad Rate')}>
-                {items.map((uni) => (
-                  <td key={uni.universityId} className="border-r border-slate-100 px-4 py-3 font-mono font-semibold text-slate-800 tabular-nums last:border-r-0">
-                    {formatPercent(uni.outcomes.gradRate6yr) ?? <span className="font-sans text-xs font-normal text-slate-400">{missingLabel}</span>}
-                  </td>
-                ))}
+                {items.map((uni) => {
+                  const isHighestGrad = winners.highestGradRateIds.has(uni.universityId);
+                  return (
+                    <td key={uni.universityId} className="border-r border-slate-100 px-4 py-3 align-top font-mono font-semibold text-slate-800 tabular-nums last:border-r-0">
+                      <div>
+                        {formatPercent(uni.outcomes.gradRate6yr) ?? <span className="font-sans text-xs font-normal text-slate-400">{missingLabel}</span>}
+                      </div>
+                      {isHighestGrad && (
+                        <CompareWinnerBadge
+                          labelZh="最高毕业率"
+                          labelEn="Highest Grad Rate"
+                          language={language}
+                        />
+                      )}
+                    </td>
+                  );
+                })}
               </CompareRow>
 
               <CompareRow label={t('大一留存率', '1st-Yr Retention')}>

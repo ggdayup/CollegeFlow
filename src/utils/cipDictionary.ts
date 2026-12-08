@@ -1,7 +1,8 @@
 /**
- * @intent: Bilingual NCES CIP 2020 2-digit family and 6-digit undergraduate major dictionaries with display formatting.
+ * @intent: Bilingual NCES CIP 2020 2-digit family, 4-digit sub-family, and 6-digit undergraduate major dictionaries with display formatting.
  * @hard-gate: Keep pure TypeScript with zero browser/DOM imports so both React pages and server routes share one source of truth.
  */
+import { CIP_4DIGIT_ZH_DICTIONARY, CIP_6DIGIT_EXTENDED_ZH_DICTIONARY } from './cipCatalogZh.ts';
 export interface CipFamilyLabel {
   code: string;
   nameEn: string;
@@ -61,7 +62,7 @@ export const CIP_2DIGIT_DICTIONARY: Record<string, CipFamilyLabel> = {
   '54': { code: '54', nameEn: 'History', nameZh: '历史学' },
 };
 
-export const CIP_6DIGIT_ZH_DICTIONARY: Record<string, string> = {
+const CIP_6DIGIT_CORE_ZH_DICTIONARY: Record<string, string> = {
   '01.0000': '农学（通识）',
   '01.0901': '动物科学',
   '03.0104': '环境科学',
@@ -159,6 +160,11 @@ export const CIP_6DIGIT_ZH_DICTIONARY: Record<string, string> = {
   '54.0101': '历史学',
 };
 
+export const CIP_6DIGIT_ZH_DICTIONARY: Record<string, string> = {
+  ...CIP_6DIGIT_CORE_ZH_DICTIONARY,
+  ...CIP_6DIGIT_EXTENDED_ZH_DICTIONARY,
+};
+
 const LEGACY_CIP_TITLE_RE = /^CIP\s+\d{2}(?:\.\d{4})?(?:\s*\/\s*Level\s*\d+)?$/i;
 
 function normalizeCip6Code(cipCode: string): string {
@@ -183,6 +189,39 @@ export function getCip6ZhLabel(cipCode: string): string | null {
   return CIP_6DIGIT_ZH_DICTIONARY[normalizeCip6Code(cipCode)] ?? null;
 }
 
+export function getCip4ZhLabel(cipCode: string): string | null {
+  const normalized = normalizeCip6Code(cipCode);
+  const dotIdx = normalized.indexOf('.');
+  const cip4 = dotIdx === 2 && normalized.length >= 5 ? normalized.slice(0, 5) : normalized.slice(0, 5);
+  return CIP_4DIGIT_ZH_DICTIONARY[cip4] ?? null;
+}
+
+export function resolveProgramZhName(
+  cipCode: string,
+  standardMajorNameZh?: string | null
+): string | null {
+  const customZh = standardMajorNameZh?.trim();
+  if (customZh) return customZh;
+
+  const normalized = normalizeCip6Code(cipCode);
+  const exact6 = CIP_6DIGIT_ZH_DICTIONARY[normalized];
+  if (exact6) return exact6;
+
+  const cip4Zh = getCip4ZhLabel(normalized);
+  if (cip4Zh) {
+    if (normalized.endsWith('99')) {
+      return `${cip4Zh}（其他方向）`;
+    }
+    if (normalized.endsWith('00') || normalized.endsWith('01')) {
+      return cip4Zh.includes('通识') ? cip4Zh : `${cip4Zh}（通识）`;
+    }
+    return cip4Zh;
+  }
+
+  const cip2 = normalized.slice(0, 2);
+  return CIP_2DIGIT_DICTIONARY[cip2]?.nameZh ?? null;
+}
+
 export function formatProgramDisplayName(
   prog: ProgramDisplayInput,
   language: 'zh' | 'zht' | 'en'
@@ -199,7 +238,7 @@ export function formatProgramDisplayName(
     };
   }
 
-  const zhName = prog.standardMajorNameZh?.trim() || getCip6ZhLabel(prog.cipCode);
+  const zhName = resolveProgramZhName(prog.cipCode, prog.standardMajorNameZh);
   if (zhName) {
     return {
       primary: zhName,

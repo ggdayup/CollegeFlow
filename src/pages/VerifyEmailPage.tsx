@@ -2,6 +2,8 @@ import { useState, useEffect } from 'react';
 import { useNavigate, useSearchParams, Link } from 'react-router-dom';
 import { Sparkles, Mail, AlertCircle, CheckCircle2, Clock, RefreshCw } from 'lucide-react';
 import { useSession } from '../utils/useSession';
+import { getAltchaHeader } from '../utils/altchaClient';
+import { clearClientUserStorage } from '../utils/safeUrl';
 
 type VerificationState =
   | 'idle'
@@ -22,8 +24,16 @@ export default function VerifyEmailPage() {
   const [resendMessage, setResendMessage] = useState('');
   const [isResending, setIsResending] = useState(false);
 
-  const token = searchParams.get('token');
-  const emailParam = searchParams.get('email')?.trim().toLowerCase() || '';
+  const [token] = useState(() => searchParams.get('token')?.trim() || '');
+  const [emailParam] = useState(() => searchParams.get('email')?.trim().toLowerCase() || '');
+  const userEmail = user?.email || emailParam;
+
+  // Scrub token/email params from URL bar once captured in state
+  useEffect(() => {
+    if (searchParams.has('token') || searchParams.has('email')) {
+      window.history.replaceState({}, '', window.location.pathname);
+    }
+  }, [searchParams]);
 
   // Auto-verify when token is present
   useEffect(() => {
@@ -77,9 +87,13 @@ export default function VerifyEmailPage() {
     setIsResending(true);
     setResendMessage('');
     try {
+      const altchaHeaders = await getAltchaHeader();
       const res = await fetch('/api/auth/resend-verification', {
         method: 'PATCH',
-        headers: { 'Content-Type': 'application/json' },
+        headers: {
+          'Content-Type': 'application/json',
+          ...altchaHeaders,
+        },
         credentials: 'include',
         body: JSON.stringify({ email: userEmail }),
       });
@@ -91,7 +105,7 @@ export default function VerifyEmailPage() {
         return;
       }
 
-      setResendMessage('A new verification email has been sent!');
+      setResendMessage('If your account requires verification, a new verification email has been sent.');
     } catch {
       setResendMessage('Network error. Please try again.');
     } finally {
@@ -239,7 +253,6 @@ export default function VerifyEmailPage() {
   }
 
   // No token: check-email flow (user navigated directly, or expired link)
-  const userEmail = user?.email || emailParam;
   const isAlreadyVerified = !!(user as { emailVerified?: boolean } | null)?.emailVerified;
 
   // If user is logged in or the page has an email query, default to check-email.
@@ -349,6 +362,7 @@ export default function VerifyEmailPage() {
                 <button
                 onClick={async () => {
                   if (!user) {
+                    clearClientUserStorage();
                     window.location.href = '/login';
                     return;
                   }
@@ -358,6 +372,7 @@ export default function VerifyEmailPage() {
                         credentials: 'include',
                       });
                       if (res.ok) {
+                        clearClientUserStorage();
                         window.location.href = '/login';
                       }
                     } catch { /* ignore */ }

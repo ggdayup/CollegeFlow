@@ -73,12 +73,14 @@ export interface DecisionCreateRequest {
   timeoutMs?: number;
   maxRetries?: number;
   fetchImpl?: typeof fetch;
+  signal?: AbortSignal;
 }
 
 export type DecisionFallbackReason =
   | 'disabled'
   | 'missing_api_key'
   | 'empty_questions'
+  | 'aborted'
   | 'timeout'
   | 'rate_limited'
   | 'http_error'
@@ -308,13 +310,23 @@ export async function callDecisionsApi(
     questions: req.questions,
   });
 
+  if (req.signal?.aborted) {
+    return failOpen('aborted', 0);
+  }
+
   let lastReason: DecisionFallbackReason = 'network_error';
   let lastHttpStatus: number | undefined;
   let lastErrorDetail: string | undefined;
 
   for (let attempt = 1; attempt <= maxRetries + 1; attempt += 1) {
+    if (req.signal?.aborted) {
+      return failOpen('aborted', attempt - 1);
+    }
+
     const controller = new AbortController();
     const timer = setTimeout(() => controller.abort(), timeoutMs);
+    const onExternalAbort = () => controller.abort();
+    req.signal?.addEventListener('abort', onExternalAbort, { once: true });
 
     try {
       const response = await fetchFn(DECISIONS_API_ENDPOINT, {
@@ -343,7 +355,7 @@ export async function callDecisionsApi(
           apiKey
         );
 
-        if (attempt <= maxRetries && isRetryableStatus(response.status)) {
+        if (attempt <= maxRetries && isRetryableStatus(response.status) && !req.signal?.aborted) {
           const backoffMs = Math.min(2_000, 250 * 2 ** (attempt - 1)) + Math.floor(Math.random() * 150);
           await sleep(backoffMs);
           continue;
@@ -359,12 +371,12 @@ export async function callDecisionsApi(
       try {
         rawBody = await response.text();
       } catch (err) {
-        lastReason = 'parse_error';
+        lastReason = req.signal?.aborted ? 'aborted' : 'parse_error';
         lastErrorDetail = scrubSecretFromMessage(
           err instanceof Error ? err.message : String(err),
           apiKey
         );
-        return failOpen('parse_error', attempt, {
+        return failOpen(lastReason, attempt, {
           httpStatus: response.status,
           errorDetail: lastErrorDetail,
         });
@@ -425,16 +437,17 @@ export async function callDecisionsApi(
       };
     } catch (err) {
       clearTimeout(timer);
+      const externallyAborted = Boolean(req.signal?.aborted);
       const isAbort =
         controller.signal.aborted ||
         (err instanceof Error && err.name === 'AbortError');
-      lastReason = isAbort ? 'timeout' : 'network_error';
+      lastReason = externallyAborted ? 'aborted' : isAbort ? 'timeout' : 'network_error';
       lastErrorDetail = scrubSecretFromMessage(
         err instanceof Error ? err.message : String(err),
         apiKey
       );
 
-      if (attempt <= maxRetries) {
+      if (!externallyAborted && attempt <= maxRetries) {
         const backoffMs = Math.min(2_000, 250 * 2 ** (attempt - 1)) + Math.floor(Math.random() * 150);
         await sleep(backoffMs);
         continue;
@@ -443,6 +456,9 @@ export async function callDecisionsApi(
       return failOpen(lastReason, attempt, {
         errorDetail: lastErrorDetail,
       });
+    } finally {
+      clearTimeout(timer);
+      req.signal?.removeEventListener('abort', onExternalAbort);
     }
   }
 

@@ -5,6 +5,7 @@ import { useState, useEffect, useCallback } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { AlertTriangle, Check, CheckCircle2, CreditCard, Loader2, Sparkles, XCircle } from 'lucide-react';
 import { localize } from '../utils/exploreDisplay';
+import { assertSafeUrl } from '../utils/safeUrl';
 
 type Language = 'zh' | 'zht' | 'en';
 type PaidPlanId = 'pro_monthly' | 'pro_season_pass' | 'counselor_monthly';
@@ -181,14 +182,15 @@ export default function SubscriptionPage({ language = 'zh', view = 'pricing' }: 
         return;
       }
       const data = (await res.json()) as { checkoutUrl?: string; error?: string };
-      if (!res.ok || !data.checkoutUrl) {
+      const safeCheckoutUrl = assertSafeUrl(data.checkoutUrl);
+      if (!res.ok || !safeCheckoutUrl) {
         setErrorMessage(
           t('支付通道暂未就绪，请稍后再试或联系支持邮箱。', 'Checkout is currently unavailable. Please try again or contact support.'),
         );
         setCheckoutLoading(null);
         return;
       }
-      window.location.href = data.checkoutUrl;
+      window.location.href = safeCheckoutUrl;
     } catch {
       setErrorMessage(t('网络请求失败，请检查网络连接后重试。', 'Network error while starting checkout. Please try again.'));
       setCheckoutLoading(null);
@@ -204,8 +206,9 @@ export default function SubscriptionPage({ language = 'zh', view = 'pricing' }: 
         credentials: 'include',
       });
       const data = (await res.json()) as { manageUrl?: string };
-      if (res.ok && data.manageUrl) {
-        window.location.href = data.manageUrl;
+      const safeManageUrl = assertSafeUrl(data.manageUrl);
+      if (res.ok && safeManageUrl) {
+        window.location.href = safeManageUrl;
         return;
       }
       setErrorMessage(t('无法打开账单管理门户，请稍后再试。', 'Unable to open billing portal. Please try again later.'));

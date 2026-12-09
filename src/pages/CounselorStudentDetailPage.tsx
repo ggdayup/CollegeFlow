@@ -18,6 +18,7 @@ import {
 } from 'lucide-react';
 import { universities } from '../data/universitiesData';
 import { majors } from '../data/majorsData';
+import { assertSafeUrl } from '../utils/safeUrl';
 
 interface StudentWorkspaceDetails {
   id: string;
@@ -109,7 +110,9 @@ export default function CounselorStudentDetailPage() {
 
   const fetchWorkspaceDetails = async () => {
     try {
-      const res = await fetch(`/api/counselor/student/${workspaceId}`, { credentials: 'include' });
+      const res = await fetch(`/api/counselor/student/${encodeURIComponent(workspaceId || '')}`, {
+        credentials: 'include',
+      });
       if (res.ok) {
         const data = await res.json();
         setWorkspace(data.workspace);
@@ -125,7 +128,9 @@ export default function CounselorStudentDetailPage() {
 
   const fetchNotes = async () => {
     try {
-      const res = await fetch(`/api/counselor/notes/${workspaceId}`, { credentials: 'include' });
+      const res = await fetch(`/api/counselor/notes/${encodeURIComponent(workspaceId || '')}`, {
+        credentials: 'include',
+      });
       if (res.ok) {
         const data = await res.json();
         setNotes(data.notes || []);
@@ -171,7 +176,9 @@ export default function CounselorStudentDetailPage() {
     setSelectedSessionId(sessionId);
     setLoadingSession(true);
     try {
-      const res = await fetch(`/api/comparison/${sessionId}`, { credentials: 'include' });
+      const res = await fetch(`/api/comparison/${encodeURIComponent(sessionId)}`, {
+        credentials: 'include',
+      });
       if (res.ok) {
         const data = await res.json();
         setSessionDetail(data);
@@ -410,12 +417,15 @@ export default function CounselorStudentDetailPage() {
                     </div>
 
                     {/* PDF Generation Success Alert */}
-                    {pdfSuccess && selectedSessionId === session.id && (
-                      <div className="mt-3 p-2 bg-green-50 border border-green-200 rounded-lg text-xs flex justify-between items-center text-green-800">
-                        <span>PDF Report ready!</span>
-                        <a href={pdfSuccess} download className="font-bold underline hover:text-green-950">Download PDF</a>
-                      </div>
-                    )}
+                    {pdfSuccess && selectedSessionId === session.id && (() => {
+                      const safePdfUrl = assertSafeUrl(pdfSuccess, { sameOriginOnly: true });
+                      return safePdfUrl ? (
+                        <div className="mt-3 p-2 bg-green-50 border border-green-200 rounded-lg text-xs flex justify-between items-center text-green-800">
+                          <span>PDF Report ready!</span>
+                          <a href={safePdfUrl} download className="font-bold underline hover:text-green-950">Download PDF</a>
+                        </div>
+                      ) : null;
+                    })()}
 
                     {/* Dynamic Session Detail / Inspector */}
                     {selectedSessionId === session.id && (

@@ -4,49 +4,68 @@
  * @rejected: Never instantiate `new PrismaClient()` without `@prisma/adapter-pg`; never move Better Auth tables into Prisma; never reintroduce `syncAppUserFromAuthUser()`.
  * @hard-gate: Mount `requireSession` + `requireEntitlement('PRO' | 'COUNSELOR')` (`GUEST < FREE < PRO < COUNSELOR < ADMIN`) on paid routes; register all API routes before static file serving.
  */
-import express from 'express';
-import path from 'path';
+import './loadEnv';
+import crypto from 'crypto';
 import fs from 'fs/promises';
+import { readFileSync } from 'fs';
+import path from 'path';
 import { fileURLToPath } from 'url';
-import dotenv from 'dotenv';
+import express from 'express';
 import pg from 'pg';
+import pLimit from 'p-limit';
+import { z } from 'zod';
 import { PrismaPg } from '@prisma/adapter-pg';
-import { PrismaClient } from '@prisma/client';
+import { Prisma, PrismaClient } from '@prisma/client';
+import { hashPassword } from 'better-auth/crypto';
 import {
   createAuthInstance,
   getAuthProviderCapabilities,
   isPlaceholderEmail,
 } from './auth';
-import { sendVerificationEmail } from './email';
+import { escapeHtml } from './email';
 import {
   setBillingPrisma,
+  isBillingEnabled,
   getBillingPublicConfig,
   createCheckout,
   createPortal,
   getSubscriptionStatus,
   processWebhook,
+  WebhookVerificationError,
 } from './billing/service';
 import { isBillingProviderId, normalizePlanId } from './billing/types';
 import { generateComparisonPdf } from './pdfGenerator';
 import { createExploreRouter } from './exploreRoutes';
-import { expressProxyMiddleware } from '../src/utils/apiProxy.ts';
-import bcrypt from 'bcryptjs';
+import { expressProxyMiddleware } from './apiProxy';
 import {
   altchaChallengeHandler,
   altchaChallengeRateLimiter,
+  billingWebhookRateLimiter,
   checkIpBlockMiddleware,
+  consumePdfUserRateLimit,
+  consumeResendVerificationEmailLimit,
   corsMiddleware,
   createHoneypotRouter,
+  cspNonceMiddleware,
+  exploreCatalogRateLimiter,
+  extraSecurityHeadersMiddleware,
+  fetchMetadataMiddleware,
+  getSecurityRedis,
   globalApiRateLimiter,
   helmetMiddleware,
+  normalizeClientIp,
+  requireAltcha,
+  resendVerificationIpRateLimiter,
+  validateProductionSecurityEnv,
 } from './security';
-import { setRlsPrisma } from './prismaRls';
-import { getDecisionRuntimeConfig, isDecisionApiConfigured } from './decisionClient';
-
-dotenv.config({ path: '.env.local' });
-dotenv.config();
-
-const SERVER_STARTED_AT = new Date().toISOString();
+import {
+  forTenant,
+  setRlsPrisma,
+  withInviteAcceptTx,
+  withInviteTokenTx,
+  withTenantTx,
+} from './prismaRls';
+import { getDecisionRuntimeConfig } from './decisionClient';
 
 function isExploreFastFilterBypassEnabled(): boolean {
   const raw = (process.env.EXPLORE_FAST_FILTER_BYPASS ?? 'true').trim().toLowerCase();
@@ -54,10 +73,12 @@ function isExploreFastFilterBypassEnabled(): boolean {
 }
 
 const IS_PROD = process.env.NODE_ENV === 'production';
-const BETTER_AUTH_SECRET = process.env.BETTER_AUTH_SECRET?.trim();
-if (IS_PROD && (!BETTER_AUTH_SECRET || BETTER_AUTH_SECRET === 'dev-secret-change-in-production')) {
-  console.error('[BFF] FATAL: BETTER_AUTH_SECRET must be set to a strong secret in production.');
-  process.exit(1);
+if (IS_PROD) {
+  const envCheck = validateProductionSecurityEnv();
+  if (!envCheck.ok) {
+    console.error('[BFF] FATAL production security env validation failed:', envCheck.errors.join(' | '));
+    process.exit(1);
+  }
 }
 
 const __filename = fileURLToPath(import.meta.url);
@@ -65,10 +86,15 @@ const __dirname = path.dirname(__filename);
 
 const app = express();
 const PORT = process.env.BFF_PORT || 38090;
+const pdfConcurrencyLimit = pLimit(2);
 
+app.disable('x-powered-by');
 app.set('trust proxy', Number(process.env.TRUST_PROXY_HOPS || 1));
+app.use(cspNonceMiddleware);
 app.use(helmetMiddleware);
+app.use(extraSecurityHeadersMiddleware);
 app.use(corsMiddleware);
+app.use(fetchMetadataMiddleware);
 
 // Create connection pool and Prisma client with PG adapter for Prisma 7
 const pool = new pg.Pool({
@@ -84,29 +110,60 @@ setBillingPrisma(prisma);
 setRlsPrisma(prisma);
 
 // Mounted before express.json() so raw request bodies are preserved for webhook HMAC verification
-app.post('/api/billing/webhook/:provider', express.raw({ type: 'application/json' }), async (req, res) => {
-  const provider = String(req.params.provider || '').toLowerCase();
-  if (!isBillingProviderId(provider)) {
-    return res.status(400).json({ error: 'UNSUPPORTED_BILLING_PROVIDER' });
-  }
-  try {
-    const result = await processWebhook(provider, req.body as Buffer, req.headers);
-    res.json(result);
-  } catch (err: unknown) {
-    console.error(`[BFF] Billing webhook error (${provider}):`, err);
-    res.status(400).json({ error: 'Webhook signature verification failed' });
-  }
-});
+app.post(
+  '/api/billing/webhook/:provider',
+  billingWebhookRateLimiter,
+  express.raw({ type: 'application/json', limit: '256kb' }),
+  async (req, res) => {
+    if (!isBillingEnabled()) {
+      return res.status(503).json({ error: 'BILLING_DISABLED', message: 'Billing is currently disabled.' });
+    }
+    const provider = String(req.params.provider || '').toLowerCase();
+    if (!isBillingProviderId(provider)) {
+      return res.status(400).json({ error: 'UNSUPPORTED_BILLING_PROVIDER' });
+    }
+    try {
+      const result = await processWebhook(provider, req.body as Buffer, req.headers);
+      res.json(result);
+    } catch (err: unknown) {
+      if (err instanceof WebhookVerificationError) {
+        console.warn(`[BFF] Billing webhook verification failed (${provider}):`, err.message);
+        return res.status(400).json({ error: 'WEBHOOK_VERIFICATION_FAILED' });
+      }
+      console.error(`[BFF] Billing webhook processing error (${provider}):`, err);
+      res.status(500).json({ error: 'INTERNAL_SERVER_ERROR' });
+    }
+  },
+);
 
-app.post('/api/stripe/webhook', express.raw({ type: 'application/json' }), async (req, res) => {
-  try {
-    const result = await processWebhook('stripe', req.body as Buffer, req.headers);
-    res.json(result);
-  } catch (err: unknown) {
-    console.error('[BFF] Stripe webhook error:', err);
-    res.status(400).json({ error: 'Webhook signature verification failed' });
-  }
-});
+app.post(
+  '/api/stripe/webhook',
+  billingWebhookRateLimiter,
+  express.raw({ type: 'application/json', limit: '256kb' }),
+  async (req, res) => {
+    if (!isBillingEnabled()) {
+      return res.status(503).json({ error: 'BILLING_DISABLED', message: 'Billing is currently disabled.' });
+    }
+    try {
+      const result = await processWebhook('stripe', req.body as Buffer, req.headers);
+      res.json(result);
+    } catch (err: unknown) {
+      if (err instanceof WebhookVerificationError) {
+        console.warn('[BFF] Stripe webhook verification failed:', err.message);
+        return res.status(400).json({ error: 'WEBHOOK_VERIFICATION_FAILED' });
+      }
+      console.error('[BFF] Stripe webhook processing error:', err);
+      res.status(500).json({ error: 'INTERNAL_SERVER_ERROR' });
+    }
+  },
+);
+
+// Tighter pre-global 16kb JSON body limits for AI/public interactive Explore routes
+const exploreJson16kb = express.json({ limit: '16kb' });
+app.use('/api/explore/chat', exploreJson16kb);
+app.use('/api/explore/chat/preview', exploreJson16kb);
+app.use('/api/explore/copilot/draft', exploreJson16kb);
+app.use('/api/explore/shortlists/:token/feedback', exploreJson16kb);
 
 app.use(express.json({ limit: '100kb' }));
 app.use(express.urlencoded({ extended: true, limit: '100kb' }));
@@ -121,14 +178,7 @@ app.use('/api', checkIpBlockMiddleware);
 app.get('/api/security/altcha-challenge', altchaChallengeRateLimiter, altchaChallengeHandler);
 
 app.get('/api/health', (_req, res) => {
-  const decisionConfig = getDecisionRuntimeConfig();
-  res.json({
-    status: 'ok',
-    startedAt: SERVER_STARTED_AT,
-    decisionApiConfigured: isDecisionApiConfigured(),
-    decisionTimeoutMs: decisionConfig.timeoutMs,
-    exploreFastFilterBypass: isExploreFastFilterBypassEnabled(),
-  });
+  res.json({ status: 'ok' });
 });
 
 // Global API rate limiter
@@ -146,6 +196,138 @@ const {
 export { auth };
 
 // ============================================
+// Auth & Session Helpers
+// ============================================
+
+const SAFE_USER_SELECT = {
+  id: true,
+  email: true,
+  name: true,
+  role: true,
+  userType: true,
+  schoolName: true,
+  gradYear: true,
+  counselorSpecialty: true,
+  teacherSubject: true,
+  customNote: true,
+  counselorInviteCode: true,
+  subscriptionStatus: true,
+  subscriptionEndsAt: true,
+  emailVerified: true,
+  emailVerifiedAt: true,
+  phoneNumber: true,
+  phoneNumberVerified: true,
+  disabled: true,
+  lastLoginAt: true,
+  createdAt: true,
+  updatedAt: true,
+} as const;
+
+type SafeUser = Prisma.UserGetPayload<{ select: typeof SAFE_USER_SELECT }>;
+
+function isValidUuid(val: unknown): val is string {
+  return typeof val === 'string' && /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(val.trim());
+}
+
+/** Extract current session user info from Better Auth via request cookies. */
+async function fetchSession(
+  req: express.Request,
+): Promise<{ id?: string; email?: string; name?: string | null; emailVerified?: boolean } | null> {
+  try {
+    const baseUrl = process.env.BETTER_AUTH_URL || 'http://localhost:38090';
+    const url = `${baseUrl}/api/auth/get-session`;
+
+    const requestHeaders: Record<string, string> = {};
+    for (const [key, value] of Object.entries(req.headers)) {
+      if (value !== undefined && key !== 'content-length' && key !== 'host') {
+        requestHeaders[key] = Array.isArray(value) ? value.join(', ') : String(value);
+      }
+    }
+
+    const sessionRes = await auth.handler(new Request(url, { headers: requestHeaders }));
+    if (!sessionRes.ok) return null;
+
+    const text = await sessionRes.text();
+    const data = JSON.parse(text) as {
+      user?: { id?: string; email?: string; name?: string | null; emailVerified?: boolean };
+    };
+    return data.user || null;
+  } catch {
+    return null;
+  }
+}
+
+async function resolveActiveSessionUser(req: express.Request): Promise<{
+  user: SafeUser | null;
+  disabled: boolean;
+  session: { id?: string; email?: string; name?: string | null; emailVerified?: boolean } | null;
+}> {
+  const session = await fetchSession(req);
+  if (!session?.id && !session?.email) {
+    return { user: null, disabled: false, session: null };
+  }
+
+  let dbUser = session.id
+    ? await prisma.user.findUnique({ where: { id: session.id }, select: SAFE_USER_SELECT })
+    : null;
+
+  if (!dbUser && session.email) {
+    dbUser = await prisma.user.findUnique({
+      where: { email: session.email.toLowerCase() },
+      select: SAFE_USER_SELECT,
+    });
+  }
+
+  if (!dbUser) {
+    return { user: null, disabled: false, session };
+  }
+  if (dbUser.disabled) {
+    return { user: null, disabled: true, session };
+  }
+  return { user: dbUser, disabled: false, session };
+}
+
+async function revokeAllUserSessions(userId: string): Promise<void> {
+  try {
+    const sessRes = await pool.query<{ token: string }>(
+      `DELETE FROM "session" WHERE "userId" = $1 RETURNING "token"`,
+      [userId],
+    );
+    const redis = getSecurityRedis();
+    if (redis) {
+      const keysToDelete: string[] = [`ba:active-sessions-${userId}`];
+      for (const row of sessRes.rows) {
+        if (row.token) {
+          keysToDelete.push(`ba:${row.token}`);
+        }
+      }
+      if (keysToDelete.length > 0) {
+        await redis.del(...keysToDelete).catch(() => {});
+      }
+    }
+  } catch (err) {
+    console.warn('[BFF] Failed to revoke sessions for user:', userId, err);
+  }
+}
+
+function clearBetterAuthSessionCookies(res: express.Response): void {
+  const cookieNames = [
+    'better-auth.session_token',
+    '__Secure-better-auth.session_token',
+    'better-auth.session_data',
+    '__Secure-better-auth.session_data',
+  ];
+  for (const name of cookieNames) {
+    res.clearCookie(name, {
+      path: '/',
+      httpOnly: true,
+      sameSite: 'lax',
+      secure: IS_PROD,
+    });
+  }
+}
+
+// ============================================
 // Auth Routes
 // ============================================
 
@@ -157,54 +339,35 @@ app.get('/api/auth/providers', (_req, res) => {
 // GET /api/auth/linked-accounts - list linked OAuth/credential accounts for current user
 app.get('/api/auth/linked-accounts', async (req, res) => {
   try {
-    const session = await fetchSession(req);
-    if (!session?.id && !session?.email) {
+    const { user: dbUser, disabled } = await resolveActiveSessionUser(req);
+    if (disabled) {
+      return res.status(403).json({ error: 'Account has been disabled', code: 'ACCOUNT_DISABLED' });
+    }
+    if (!dbUser) {
       return res.status(401).json({ error: 'Not authenticated' });
     }
 
-    const dbUser = session.id
-      ? await prisma.user.findUnique({
-          where: { id: session.id },
-          select: {
-            id: true,
-            email: true,
-            emailVerified: true,
-            phoneNumber: true,
-            phoneNumberVerified: true,
-            passwordHash: true,
-          },
-        })
-      : await prisma.user.findUnique({
-          where: { email: session.email!.toLowerCase() },
-          select: {
-            id: true,
-            email: true,
-            emailVerified: true,
-            phoneNumber: true,
-            phoneNumberVerified: true,
-            passwordHash: true,
-          },
-        });
-
-    if (!dbUser) {
-      return res.status(404).json({ error: 'User not found' });
-    }
-
-    const accountsRes = await pool.query<{
-      id: string;
-      providerId: string;
-      accountId: string;
-      createdAt: Date;
-    }>(
-      `SELECT id, "providerId", "accountId", "createdAt"
-       FROM account
-       WHERE "userId" = $1
-       ORDER BY "createdAt" ASC`,
-      [dbUser.id],
-    );
+    const [accountsRes, pwRow] = await Promise.all([
+      pool.query<{
+        id: string;
+        providerId: string;
+        accountId: string;
+        createdAt: Date;
+      }>(
+        `SELECT id, "providerId", "accountId", "createdAt"
+         FROM account
+         WHERE "userId" = $1
+         ORDER BY "createdAt" ASC`,
+        [dbUser.id],
+      ),
+      prisma.user.findUnique({
+        where: { id: dbUser.id },
+        select: { passwordHash: true },
+      }),
+    ]);
 
     const hasCredentialRow = accountsRes.rows.some((row) => row.providerId === 'credential');
-    const hasPassword = hasCredentialRow || Boolean(dbUser.passwordHash);
+    const hasPassword = hasCredentialRow || Boolean(pwRow?.passwordHash);
     const hasRealEmail = !isPlaceholderEmail(dbUser.email);
 
     res.json({
@@ -231,8 +394,11 @@ app.get('/api/auth/linked-accounts', async (req, res) => {
 // POST /api/auth/unlink-account - safely unlink a connected OAuth provider with anti-lockout guard
 app.post('/api/auth/unlink-account', async (req, res) => {
   try {
-    const session = await fetchSession(req);
-    if (!session?.id && !session?.email) {
+    const { user: dbUser, disabled } = await resolveActiveSessionUser(req);
+    if (disabled) {
+      return res.status(403).json({ error: 'Account has been disabled', code: 'ACCOUNT_DISABLED' });
+    }
+    if (!dbUser) {
       return res.status(401).json({ error: 'Not authenticated' });
     }
 
@@ -243,20 +409,6 @@ app.post('/api/auth/unlink-account', async (req, res) => {
     }
     if (providerId === 'credential') {
       return res.status(400).json({ error: 'Cannot unlink password credential directly.' });
-    }
-
-    const dbUser = session.id
-      ? await prisma.user.findUnique({
-          where: { id: session.id },
-          select: { id: true, email: true, emailVerified: true, phoneNumberVerified: true },
-        })
-      : await prisma.user.findUnique({
-          where: { email: session.email!.toLowerCase() },
-          select: { id: true, email: true, emailVerified: true, phoneNumberVerified: true },
-        });
-
-    if (!dbUser) {
-      return res.status(404).json({ error: 'User not found' });
     }
 
     const accountsRes = await pool.query<{ id: string; providerId: string; accountId: string }>(
@@ -299,78 +451,17 @@ app.post('/api/auth/unlink-account', async (req, res) => {
 // Must be BEFORE the generic /api/auth middleware so it's not intercepted
 app.get('/api/auth/me', async (req, res) => {
   try {
-    const baseUrl = process.env.BETTER_AUTH_URL || 'http://localhost:38090';
-    const url = `${baseUrl}/api/auth/get-session`;
+    const { user: dbUser, disabled, session: baUser } = await resolveActiveSessionUser(req);
 
-    const requestHeaders: Record<string, string> = {};
-    for (const [key, value] of Object.entries(req.headers)) {
-      if (value !== undefined && key !== 'content-length' && key !== 'host') {
-        requestHeaders[key] = Array.isArray(value) ? value.join(', ') : String(value);
-      }
+    if (disabled) {
+      return res.status(403).json({ error: 'Account has been disabled', code: 'ACCOUNT_DISABLED' });
     }
-    // Add Origin for Better Auth
-    if (!requestHeaders['origin']) {
-      requestHeaders['origin'] = baseUrl;
-    }
-    const sessionResponse = await auth.handler(
-      new Request(url, { headers: requestHeaders }),
-    );
 
-    if (!sessionResponse.ok) {
+    if (!baUser) {
       return res.status(401).json({ error: 'Not authenticated' });
     }
 
-    const responseText = await sessionResponse.text();
-    const sessionData = JSON.parse(responseText) as {
-      user?: { id?: string; email?: string; name?: string; emailVerified?: boolean };
-      session?: { id?: string; expiresAt?: string };
-    };
-
-    if (!sessionData?.user || (!sessionData.user.id && !sessionData.user.email)) {
-      return res.status(401).json({ error: 'Not authenticated' });
-    }
-
-    const baUser = sessionData.user;
-
-    const userSelect = {
-      id: true,
-      email: true,
-      name: true,
-      role: true,
-      userType: true,
-      schoolName: true,
-      gradYear: true,
-      counselorSpecialty: true,
-      teacherSubject: true,
-      customNote: true,
-      subscriptionStatus: true,
-      subscriptionEndsAt: true,
-      emailVerified: true,
-      emailVerifiedAt: true,
-      phoneNumber: true,
-      phoneNumberVerified: true,
-      disabled: true,
-      lastLoginAt: true,
-      createdAt: true,
-    } as const;
-
-    // Look up by unified User.id first (supports email-less Phone / WeChat accounts), fallback to email
-    let dbUser = baUser.id
-      ? await prisma.user.findUnique({ where: { id: baUser.id }, select: userSelect })
-      : null;
-
-    if (!dbUser && baUser.email) {
-      dbUser = await prisma.user.findUnique({
-        where: { email: baUser.email.toLowerCase() },
-        select: userSelect,
-      });
-    }
-
-    if (dbUser?.disabled) {
-      return res.status(401).json({ error: 'Account has been disabled' });
-    }
-
-    // If the Prisma User doesn't exist yet (legacy account), create it
+    // If the Prisma User doesn't exist yet (legacy account), create it using SAFE_USER_SELECT
     if (!dbUser && baUser.email) {
       const newUser = await prisma.user.create({
         data: {
@@ -384,6 +475,7 @@ app.get('/api/auth/me', async (req, res) => {
           emailVerified: !!baUser.emailVerified,
           emailVerifiedAt: baUser.emailVerified ? new Date() : null,
         },
+        select: SAFE_USER_SELECT,
       });
       const hasRealEmail = !isPlaceholderEmail(newUser.email);
       return res.json({
@@ -434,9 +526,9 @@ app.use('/api/auth', async (req, res, next) => {
     req.method === 'POST' &&
     (req.path === '/sign-in/email' || req.path === '/sign-in/email-otp');
   const isSignUp = req.method === 'POST' && req.path === '/sign-up/email';
-  if (isSignIn && req.body?.email) {
+  if (isSignIn && typeof req.body?.email === 'string') {
     const user = await prisma.user.findUnique({
-      where: { email: (req.body.email as string).toLowerCase() },
+      where: { email: req.body.email.trim().toLowerCase() },
       select: { disabled: true },
     });
     if (user?.disabled) {
@@ -459,19 +551,18 @@ app.use('/api/auth', async (req, res, next) => {
       requestHeaders[key] = Array.isArray(value) ? value.join(', ') : String(value);
     }
   }
+  // Overwrite forwarded client IP headers with normalized socket/trusted-proxy IP to stop rate-limit spoofing
+  const normalizedIp = normalizeClientIp(req.ip || req.socket.remoteAddress);
+  requestHeaders['x-real-ip'] = normalizedIp;
+  requestHeaders['x-forwarded-for'] = normalizedIp;
+
   // Ensure Content-Type matches body serialization (preserve form_post for Sign in with Apple)
   if (hasBody && !requestHeaders['content-type']) {
     requestHeaders['content-type'] = isFormUrlEncoded
       ? 'application/x-www-form-urlencoded'
       : 'application/json';
   }
-  // Add Origin and Referer for Better Auth CSRF protection
-  if (!requestHeaders['origin']) {
-    requestHeaders['origin'] = baseUrl;
-  }
-  if (!requestHeaders['referer']) {
-    requestHeaders['referer'] = `${baseUrl}/`;
-  }
+  // Note: intentionally do NOT inject synthetic Origin/Referer headers so Better Auth enforces browser CSRF checks
 
   let serializedBody: string | undefined;
   if (hasBody) {
@@ -507,10 +598,10 @@ app.use('/api/auth', async (req, res, next) => {
   }
 
   // After successful sign-up or sign-in, update lastLoginAt
-  if ((isSignUp || isSignIn) && response.ok && req.body?.email) {
-    const email = req.body.email as string;
+  if ((isSignUp || isSignIn) && response.ok && typeof req.body?.email === 'string') {
+    const email = req.body.email.trim().toLowerCase();
     prisma.user.update({
-      where: { email: email.toLowerCase() },
+      where: { email },
       data: { lastLoginAt: new Date() },
     }).catch(() => { /* ignore - user may not exist yet */ });
   }
@@ -524,11 +615,11 @@ app.use('/api/auth', async (req, res, next) => {
     }
   }
   // Forward other headers
-  for (const [key, value] of response.headers.entries()) {
+  response.headers.forEach((value, key) => {
     if (key !== 'set-cookie') {
       res.setHeader(key, value);
     }
-  }
+  });
 
   if (responseText) {
     if (responseJson !== null) {
@@ -548,26 +639,21 @@ app.use('/api/auth', async (req, res, next) => {
 // GET /api/auth/verify-status - returns email verification status for current user
 app.get('/api/auth/verify-status', async (req, res) => {
   try {
-    const session = await fetchSession(req);
-    if (!session?.email) {
+    const { user, disabled } = await resolveActiveSessionUser(req);
+    if (disabled) {
+      return res.status(403).json({ error: 'ACCOUNT_DISABLED', message: 'Account has been disabled' });
+    }
+    if (!user) {
       return res.status(401).json({ error: 'Not authenticated' });
     }
 
-    const dbUser = await prisma.user.findUnique({
-      where: { email: session.email.toLowerCase() },
-      select: { emailVerified: true, emailVerifiedAt: true },
-    });
-
-    // demo@college.edu bypass
-    const isDemoEmail = session.email.toLowerCase() === 'demo@college.edu';
-    const isVerified = isDemoEmail || !!session.emailVerified || !!dbUser?.emailVerified;
+    const hasRealEmail = !isPlaceholderEmail(user.email);
+    const isVerified = hasRealEmail && Boolean(user.emailVerified);
 
     res.json({
       emailVerified: isVerified,
-      emailVerifiedAt: isDemoEmail || (session.emailVerified && !dbUser?.emailVerifiedAt)
-        ? new Date().toISOString()
-        : dbUser?.emailVerifiedAt || null,
-      email: session.email,
+      emailVerifiedAt: user.emailVerifiedAt || null,
+      email: hasRealEmail ? user.email : null,
     });
   } catch (e: unknown) {
     console.error('[BFF] Error fetching verify status:', e);
@@ -575,59 +661,84 @@ app.get('/api/auth/verify-status', async (req, res) => {
   }
 });
 
-// PATCH /api/auth/resend-verification - resend verification email to current user
-app.patch('/api/auth/resend-verification', async (req, res) => {
-  try {
-    const session = await fetchSession(req);
-    const email = (session?.email || req.body?.email || '').toString().trim().toLowerCase();
-    if (!email) {
-      return res.status(400).json({ error: 'Email is required' });
-    }
-
-    const dbUser = await prisma.user.findUnique({
-      where: { email },
-      select: { emailVerified: true },
-    });
-
-    if (dbUser?.emailVerified) {
-      return res.status(400).json({ error: 'Email is already verified' });
-    }
-
-    // Generate a new verification token via Better Auth
-    const baseUrl = process.env.BETTER_AUTH_URL || 'http://localhost:38090';
-    const requestHeaders: Record<string, string> = {};
-    for (const [key, value] of Object.entries(req.headers)) {
-      if (value !== undefined && key !== 'content-length' && key !== 'host') {
-        requestHeaders[key] = Array.isArray(value) ? value.join(',') : String(value);
+// PATCH /api/auth/resend-verification - resend verification email (IP rate limited + ALTCHA + per-email cooldown)
+app.patch(
+  '/api/auth/resend-verification',
+  resendVerificationIpRateLimiter,
+  requireAltcha,
+  async (req, res) => {
+    try {
+      const { user: activeUser, disabled } = await resolveActiveSessionUser(req);
+      if (disabled) {
+        return res.status(403).json({ error: 'ACCOUNT_DISABLED', message: 'Account has been disabled' });
       }
+
+      const rawEmail = activeUser?.email
+        ? activeUser.email
+        : typeof req.body?.email === 'string'
+          ? req.body.email
+          : '';
+      const parsedEmail = z.string().trim().email().max(254).safeParse(rawEmail.toLowerCase());
+      if (!parsedEmail.success) {
+        return res.status(400).json({ error: 'VALIDATION_ERROR', message: 'Valid email is required' });
+      }
+      const email = parsedEmail.data;
+
+      const allowed = await consumeResendVerificationEmailLimit(email);
+      if (!allowed) {
+        return res.status(429).json({
+          error: 'TOO_MANY_REQUESTS',
+          message: 'Verification email requested too frequently. Please try again later.',
+        });
+      }
+
+      const dbUser = await prisma.user.findUnique({
+        where: { email },
+        select: { emailVerified: true, disabled: true },
+      });
+
+      const genericSuccessPayload = {
+        ok: true,
+        message: 'If your account requires verification, an email has been sent.',
+      };
+
+      if (!dbUser || dbUser.disabled || dbUser.emailVerified || isPlaceholderEmail(email)) {
+        return res.json(genericSuccessPayload);
+      }
+
+      // Generate a new verification token via Better Auth
+      const baseUrl = process.env.BETTER_AUTH_URL || 'http://localhost:38090';
+      const requestHeaders: Record<string, string> = {};
+      for (const [key, value] of Object.entries(req.headers)) {
+        if (value !== undefined && key !== 'content-length' && key !== 'host') {
+          requestHeaders[key] = Array.isArray(value) ? value.join(',') : String(value);
+        }
+      }
+      if (!requestHeaders['origin']) requestHeaders['origin'] = baseUrl;
+      if (!requestHeaders['content-type']) requestHeaders['content-type'] = 'application/json';
+      const normalizedIp = normalizeClientIp(req.ip || req.socket.remoteAddress);
+      requestHeaders['x-real-ip'] = normalizedIp;
+      requestHeaders['x-forwarded-for'] = normalizedIp;
+
+      const resendReq = new Request(`${baseUrl}/api/auth/send-verification-email`, {
+        method: 'POST',
+        headers: requestHeaders,
+        body: JSON.stringify({ email }),
+      });
+
+      await auth.handler(resendReq);
+      res.json(genericSuccessPayload);
+    } catch (e: unknown) {
+      console.error('[BFF] Error resending verification:', e);
+      res.status(500).json({ error: 'Internal Server Error' });
     }
-    if (!requestHeaders['origin']) requestHeaders['origin'] = baseUrl;
-    if (!requestHeaders['content-type']) requestHeaders['content-type'] = 'application/json';
-
-    // Use Better Auth's send-verification-email endpoint
-    const resendReq = new Request(`${baseUrl}/api/auth/send-verification-email`, {
-      method: 'POST',
-      headers: requestHeaders,
-      body: JSON.stringify({ email }),
-    });
-
-    const resendRes = await auth.handler(resendReq);
-    if (!resendRes.ok) {
-      const errorText = await resendRes.text();
-      return res.status(resendRes.status).json({ error: errorText });
-    }
-
-    res.json({ message: 'Verification email resent' });
-  } catch (e: unknown) {
-    console.error('[BFF] Error resending verification:', e);
-    res.status(500).json({ error: 'Internal Server Error' });
-  }
-});
+  },
+);
 
 // POST /api/auth/verify-email - verify email using token from verification link
 app.post('/api/auth/verify-email', async (req, res) => {
   try {
-    const { token } = req.body;
+    const token = typeof req.body?.token === 'string' ? req.body.token.trim() : '';
     if (!token) {
       return res.status(400).json({ error: 'Token is required' });
     }
@@ -643,7 +754,6 @@ app.post('/api/auth/verify-email', async (req, res) => {
     if (!requestHeaders['origin']) requestHeaders['origin'] = baseUrl;
     if (!requestHeaders['content-type']) requestHeaders['content-type'] = 'application/json';
 
-    // Better Auth email verification endpoint
     const verifyReq = new Request(`${baseUrl}/api/auth/verify-email?token=${encodeURIComponent(token)}`, {
       method: 'GET',
       headers: requestHeaders,
@@ -667,7 +777,6 @@ app.post('/api/auth/verify-email', async (req, res) => {
       }
     }
 
-    // Parse the response to get user email
     const responseText = await verifyRes.text();
     let responseData: { user?: { email?: string } } = {};
     try { responseData = JSON.parse(responseText); } catch { /* ignore */ }
@@ -688,62 +797,21 @@ app.post('/api/auth/verify-email', async (req, res) => {
 });
 
 // ============================================
-// Session Helper
+// Authorization Middlewares
 // ============================================
 
-/** Extract current session user info from Better Auth via request cookies. */
-async function fetchSession(
-  req: express.Request,
-): Promise<{ id?: string; email?: string; name?: string | null; emailVerified?: boolean } | null> {
-  try {
-    const baseUrl = process.env.BETTER_AUTH_URL || 'http://localhost:38090';
-    const url = `${baseUrl}/api/auth/get-session`;
-
-    const requestHeaders: Record<string, string> = {};
-    for (const [key, value] of Object.entries(req.headers)) {
-      if (value !== undefined && key !== 'content-length' && key !== 'host') {
-        requestHeaders[key] = Array.isArray(value) ? value.join(', ') : String(value);
-      }
-    }
-    if (!requestHeaders['origin']) requestHeaders['origin'] = baseUrl;
-
-    const sessionRes = await auth.handler(new Request(url, { headers: requestHeaders }));
-    if (!sessionRes.ok) return null;
-
-    const text = await sessionRes.text();
-    const data = JSON.parse(text) as {
-      user?: { id?: string; email?: string; name?: string | null; emailVerified?: boolean };
-    };
-    return data.user || null;
-  } catch {
-    return null;
-  }
-}
-
 async function requireAdmin(req: express.Request, res: express.Response, next: express.NextFunction) {
-  const session = await fetchSession(req);
-  if (!session?.id && !session?.email) {
+  const { user, disabled } = await resolveActiveSessionUser(req);
+  if (disabled) {
+    return res.status(403).json({ error: 'ACCOUNT_DISABLED', message: 'Account has been disabled' });
+  }
+  if (!user) {
     return res.status(401).json({ error: 'Not authenticated' });
   }
-
-  const user = session.id
-    ? await prisma.user.findUnique({
-        where: { id: session.id },
-        select: { role: true, disabled: true },
-      })
-    : await prisma.user.findUnique({
-        where: { email: session.email!.toLowerCase() },
-        select: { role: true, disabled: true },
-      });
-
-  if (!user || user.disabled) {
-    return res.status(401).json({ error: 'Not authenticated' });
-  }
-
   if (user.role !== 'ADMIN') {
     return res.status(403).json({ error: 'Admin access required' });
   }
-
+  (req as express.Request & { user: SafeUser }).user = user;
   next();
 }
 
@@ -753,20 +821,16 @@ async function requireAdmin(req: express.Request, res: express.Response, next: e
  */
 function requireEntitlement(requiredRole: 'PRO' | 'COUNSELOR') {
   return async (req: express.Request, res: express.Response, next: express.NextFunction) => {
-    const session = await fetchSession(req);
-    if (!session?.id && !session?.email) {
-      return res.status(401).json({ error: 'UNAUTHORIZED' });
+    const existing = (req as express.Request & { user?: SafeUser }).user;
+    let user: SafeUser | null = existing && !existing.disabled ? existing : null;
+    if (!user) {
+      const resolved = await resolveActiveSessionUser(req);
+      if (resolved.disabled) {
+        return res.status(403).json({ error: 'ACCOUNT_DISABLED', message: 'Account has been disabled' });
+      }
+      user = resolved.user;
     }
-    const user = session.id
-      ? await prisma.user.findUnique({
-          where: { id: session.id },
-          select: { role: true, disabled: true },
-        })
-      : await prisma.user.findUnique({
-          where: { email: session.email!.toLowerCase() },
-          select: { role: true, disabled: true },
-        });
-    if (!user || user.disabled) {
+    if (!user) {
       return res.status(401).json({ error: 'UNAUTHORIZED' });
     }
     const tierOrder = ['GUEST', 'FREE', 'PRO', 'COUNSELOR', 'ADMIN'];
@@ -779,6 +843,7 @@ function requireEntitlement(requiredRole: 'PRO' | 'COUNSELOR') {
         requiredTier: requiredRole,
       });
     }
+    (req as express.Request & { user: SafeUser }).user = user;
     next();
   };
 }
@@ -787,18 +852,31 @@ function requireEntitlement(requiredRole: 'PRO' | 'COUNSELOR') {
 // User Settings Endpoints (Session-based)
 // ============================================
 
+const updateMeSchema = z.object({
+  name: z.string().trim().min(1).max(100).optional(),
+  userType: z.enum(['STUDENT', 'TEACHER', 'COUNSELOR', 'PARENT', 'OTHER']).optional(),
+  schoolName: z.string().trim().max(150).nullable().optional(),
+  gradYear: z
+    .union([
+      z.number().int().min(1990).max(2045),
+      z.string().trim().regex(/^\d{4}$/),
+      z.null(),
+    ])
+    .optional(),
+  counselorSpecialty: z.string().trim().max(150).nullable().optional(),
+  teacherSubject: z.string().trim().max(150).nullable().optional(),
+  customNote: z.string().trim().max(2000).nullable().optional(),
+});
+
 // GET /api/users/me - get current user profile
 app.get('/api/users/me', async (req, res) => {
   try {
-    const sessionRes = await fetchSession(req);
-    if (!sessionRes) return res.status(401).json({ error: 'Not authenticated' });
-
-    const user = await prisma.user.findUnique({
-      where: { email: sessionRes.email?.toLowerCase() },
-    });
-
+    const { user, disabled } = await resolveActiveSessionUser(req);
+    if (disabled) {
+      return res.status(403).json({ error: 'ACCOUNT_DISABLED', message: 'Account has been disabled' });
+    }
     if (!user) {
-      return res.status(404).json({ error: 'User profile not found.' });
+      return res.status(401).json({ error: 'Not authenticated' });
     }
 
     res.json(user);
@@ -808,26 +886,38 @@ app.get('/api/users/me', async (req, res) => {
   }
 });
 
-// PATCH /api/users/me - update profile fields
+// PATCH /api/users/me - update profile fields (strictly bounded allowlist, never mutates role/disabled/subscription)
 app.patch('/api/users/me', async (req, res) => {
   try {
-    const sessionRes = await fetchSession(req);
-    if (!sessionRes) return res.status(401).json({ error: 'Not authenticated' });
-
-    const { name, userType, schoolName, gradYear, counselorSpecialty, teacherSubject, customNote } = req.body;
-
-    const parsedGradYear = gradYear !== undefined && gradYear !== null ? parseInt(gradYear, 10) : undefined;
-    if (gradYear !== undefined && gradYear !== null && isNaN(parsedGradYear!)) {
-      return res.status(400).json({ error: 'gradYear must be a valid number.' });
+    const { user: currentUser, disabled } = await resolveActiveSessionUser(req);
+    if (disabled) {
+      return res.status(403).json({ error: 'ACCOUNT_DISABLED', message: 'Account has been disabled' });
+    }
+    if (!currentUser) {
+      return res.status(401).json({ error: 'Not authenticated' });
     }
 
-    const validUserTypes = ['STUDENT', 'TEACHER', 'COUNSELOR', 'PARENT', 'OTHER'];
-    if (userType && !validUserTypes.includes(userType)) {
-      return res.status(400).json({ error: `Invalid userType. Must be one of: ${validUserTypes.join(', ')}` });
+    const parsed = updateMeSchema.safeParse(req.body);
+    if (!parsed.success) {
+      return res.status(400).json({ error: 'VALIDATION_ERROR', details: parsed.error.issues });
+    }
+
+    const { name, userType, schoolName, gradYear, counselorSpecialty, teacherSubject, customNote } = parsed.data;
+    const parsedGradYear =
+      gradYear === null
+        ? null
+        : gradYear !== undefined
+          ? typeof gradYear === 'number'
+            ? gradYear
+            : parseInt(gradYear, 10)
+          : undefined;
+
+    if (parsedGradYear !== undefined && parsedGradYear !== null && (parsedGradYear < 1990 || parsedGradYear > 2045)) {
+      return res.status(400).json({ error: 'gradYear must be between 1990 and 2045.' });
     }
 
     const user = await prisma.user.update({
-      where: { email: sessionRes.email?.toLowerCase() },
+      where: { id: currentUser.id },
       data: {
         ...(name !== undefined && { name }),
         ...(userType !== undefined && { userType }),
@@ -837,6 +927,7 @@ app.patch('/api/users/me', async (req, res) => {
         ...(teacherSubject !== undefined && { teacherSubject: teacherSubject || null }),
         ...(customNote !== undefined && { customNote: customNote || null }),
       },
+      select: SAFE_USER_SELECT,
     });
 
     res.json(user);
@@ -849,20 +940,25 @@ app.patch('/api/users/me', async (req, res) => {
 // PATCH /api/users/me/password - change password
 app.patch('/api/users/me/password', async (req, res) => {
   try {
-    const sessionRes = await fetchSession(req);
-    if (!sessionRes) return res.status(401).json({ error: 'Not authenticated' });
+    const { user, disabled } = await resolveActiveSessionUser(req);
+    if (disabled) {
+      return res.status(403).json({ error: 'ACCOUNT_DISABLED', message: 'Account has been disabled' });
+    }
+    if (!user) {
+      return res.status(401).json({ error: 'Not authenticated' });
+    }
 
-    const { currentPassword, newPassword } = req.body;
+    const currentPassword = typeof req.body?.currentPassword === 'string' ? req.body.currentPassword : '';
+    const newPassword = typeof req.body?.newPassword === 'string' ? req.body.newPassword : '';
 
     if (!currentPassword || !newPassword) {
       return res.status(400).json({ error: 'currentPassword and newPassword are required.' });
     }
 
-    if (newPassword.length < 8) {
-      return res.status(400).json({ error: 'New password must be at least 8 characters.' });
+    if (newPassword.length < 8 || newPassword.length > 128) {
+      return res.status(400).json({ error: 'New password must be between 8 and 128 characters.' });
     }
 
-    // Use Better Auth's change-password endpoint via handler
     const baseUrl = process.env.BETTER_AUTH_URL || 'http://localhost:38090';
     const requestHeaders: Record<string, string> = {};
     for (const [key, value] of Object.entries(req.headers)) {
@@ -870,7 +966,6 @@ app.patch('/api/users/me/password', async (req, res) => {
         requestHeaders[key] = Array.isArray(value) ? value.join(', ') : String(value);
       }
     }
-    if (!requestHeaders['origin']) requestHeaders['origin'] = baseUrl;
     if (!requestHeaders['content-type']) requestHeaders['content-type'] = 'application/json';
 
     const changePwReq = new Request(`${baseUrl}/api/auth/change-password`, {
@@ -897,39 +992,24 @@ app.patch('/api/users/me/password', async (req, res) => {
   }
 });
 
-// DELETE /api/users/me - delete account
+// DELETE /api/users/me - revoke sessions, delete user by ID under tenant TX, and clear cookies
 app.delete('/api/users/me', async (req, res) => {
   try {
-    const sessionRes = await fetchSession(req);
-    if (!sessionRes) return res.status(401).json({ error: 'Not authenticated' });
-
-    const email = sessionRes.email?.toLowerCase();
-
-    // Delete Better Auth user (clears session)
-    const baseUrl = process.env.BETTER_AUTH_URL || 'http://localhost:38090';
-    const requestHeaders: Record<string, string> = {};
-    for (const [key, value] of Object.entries(req.headers)) {
-      if (value !== undefined && key !== 'content-length' && key !== 'host') {
-        requestHeaders[key] = Array.isArray(value) ? value.join(', ') : String(value);
-      }
+    const { user, disabled } = await resolveActiveSessionUser(req);
+    if (disabled) {
+      return res.status(403).json({ error: 'ACCOUNT_DISABLED', message: 'Account has been disabled' });
     }
-    if (!requestHeaders['origin']) requestHeaders['origin'] = baseUrl;
+    if (!user) {
+      return res.status(401).json({ error: 'Not authenticated' });
+    }
 
-    // Delete the Better Auth user - this invalidates the session
-    const deleteUserReq = new Request(`${baseUrl}/api/auth/user/delete`, {
-      method: 'DELETE',
-      headers: requestHeaders,
+    await revokeAllUserSessions(user.id);
+
+    await withTenantTx(user.id, 'ADMIN', async (tx) => {
+      await tx.user.delete({ where: { id: user.id } });
     });
-    // Try Better Auth deletion, but don't fail if endpoint doesn't exist
-    try {
-      await auth.handler(deleteUserReq);
-    } catch {
-      // Better Auth may not have delete-user endpoint; continue with Prisma deletion
-    }
 
-    // Delete from Prisma (cascade deletes SavedItems)
-    await prisma.user.delete({ where: { email } });
-
+    clearBetterAuthSessionCookies(res);
     res.json({ message: 'Account deleted successfully.' });
   } catch (e: unknown) {
     console.error('[BFF] Error deleting account:', e);
@@ -940,24 +1020,20 @@ app.delete('/api/users/me', async (req, res) => {
 // GET /api/users/me/saved-items - list saved items with joined data
 app.get('/api/users/me/saved-items', async (req, res) => {
   try {
-    const sessionRes = await fetchSession(req);
-    if (!sessionRes) return res.status(401).json({ error: 'Not authenticated' });
-
-    const dbUser = await prisma.user.findUnique({
-      where: { email: sessionRes.email?.toLowerCase() },
-      select: { id: true },
-    });
-
+    const { user: dbUser, disabled } = await resolveActiveSessionUser(req);
+    if (disabled) {
+      return res.status(403).json({ error: 'ACCOUNT_DISABLED', message: 'Account has been disabled' });
+    }
     if (!dbUser) {
-      return res.status(404).json({ error: 'User not found.' });
+      return res.status(401).json({ error: 'Not authenticated' });
     }
 
-    const savedItems = await prisma.savedItem.findMany({
+    const tenantPrisma = forTenant(dbUser.id, dbUser.role);
+    const savedItems = await tenantPrisma.savedItem.findMany({
       where: { userId: dbUser.id },
       orderBy: { createdAt: 'desc' },
     });
 
-    // Enrich with major/university names
     const enriched = await Promise.all(
       savedItems.map(async (item) => {
         let majorNameEn: string | undefined;
@@ -1004,21 +1080,21 @@ app.get('/api/users/me/saved-items', async (req, res) => {
 // DELETE /api/users/me/saved-items/:id - delete a saved item
 app.delete('/api/users/me/saved-items/:id', async (req, res) => {
   try {
-    const sessionRes = await fetchSession(req);
-    if (!sessionRes) return res.status(401).json({ error: 'Not authenticated' });
-
-    const dbUser = await prisma.user.findUnique({
-      where: { email: sessionRes.email?.toLowerCase() },
-      select: { id: true },
-    });
-
+    const { user: dbUser, disabled } = await resolveActiveSessionUser(req);
+    if (disabled) {
+      return res.status(403).json({ error: 'ACCOUNT_DISABLED', message: 'Account has been disabled' });
+    }
     if (!dbUser) {
-      return res.status(404).json({ error: 'User not found.' });
+      return res.status(401).json({ error: 'Not authenticated' });
     }
 
     const { id } = req.params;
+    if (!isValidUuid(id)) {
+      return res.status(400).json({ error: 'INVALID_ID' });
+    }
 
-    const savedItem = await prisma.savedItem.findUnique({ where: { id } });
+    const tenantPrisma = forTenant(dbUser.id, dbUser.role);
+    const savedItem = await tenantPrisma.savedItem.findUnique({ where: { id } });
     if (!savedItem) {
       return res.status(404).json({ error: 'Saved item not found.' });
     }
@@ -1026,7 +1102,7 @@ app.delete('/api/users/me/saved-items/:id', async (req, res) => {
       return res.status(403).json({ error: 'Not authorized to delete this item.' });
     }
 
-    await prisma.savedItem.delete({ where: { id } });
+    await tenantPrisma.savedItem.delete({ where: { id } });
     res.json({ message: 'Saved item deleted.' });
   } catch (e: unknown) {
     console.error('[BFF] Error deleting saved item:', e);
@@ -1034,13 +1110,26 @@ app.delete('/api/users/me/saved-items/:id', async (req, res) => {
   }
 });
 
-// Mount admin-gated API Proxy to FastAPI Python services (strict path prefix allowlist)
+// Mount admin-gated API Proxy to FastAPI Python services (strict path normalization + prefix allowlist)
 app.use(
   '/api/proxy',
   requireAdmin,
   (req, res, next) => {
-    const proxyPath = req.path || '/';
-    if (!proxyPath.startsWith('/curriculum/')) {
+    const rawPath = req.path || '/';
+    if (rawPath.includes('\0') || rawPath.includes('\\')) {
+      return res.status(400).json({ error: 'INVALID_PROXY_PATH' });
+    }
+    let decoded: string;
+    try {
+      decoded = decodeURIComponent(rawPath);
+    } catch {
+      return res.status(400).json({ error: 'INVALID_PROXY_PATH' });
+    }
+    if (decoded.includes('\0') || decoded.includes('\\')) {
+      return res.status(400).json({ error: 'INVALID_PROXY_PATH' });
+    }
+    const normalized = path.posix.normalize(decoded);
+    if (normalized.includes('..') || !normalized.startsWith('/curriculum/')) {
       return res.status(403).json({ error: 'FORBIDDEN_PROXY_PATH' });
     }
     next();
@@ -1053,7 +1142,11 @@ app.use(
   '/api/explore',
   createExploreRouter(prisma, explorePool ?? pool, {
     writePool: pool,
-    isAuthenticated: async (req) => Boolean(await fetchSession(req)),
+    isAuthenticated: async (req) => Boolean((await resolveActiveSessionUser(req)).user),
+    resolveSessionUser: async (req) => {
+      const { user } = await resolveActiveSessionUser(req);
+      return user ? { id: user.id, role: user.role } : null;
+    },
   }),
 );
 
@@ -1062,7 +1155,7 @@ app.use(
 // ============================================
 
 // GET /api/ipeds/university/:universityId - public metrics and programs for a university
-app.get('/api/ipeds/university/:universityId', async (req, res) => {
+app.get('/api/ipeds/university/:universityId', exploreCatalogRateLimiter, async (req, res) => {
   try {
     const { universityId } = req.params;
     const [university, undergradProfile] = await Promise.all([
@@ -1143,19 +1236,45 @@ app.use('/api/admin/ipeds', requireAdmin);
 // GET /api/admin/ipeds/candidates - list institution candidates with optional filter
 app.get('/api/admin/ipeds/candidates', async (req, res) => {
   try {
-    const { recommendation, state, limit } = req.query;
-    const where: Record<string, unknown> = {};
+    const recommendation =
+      typeof req.query.recommendation === 'string' && req.query.recommendation.trim()
+        ? req.query.recommendation.trim()
+        : undefined;
+    const state =
+      typeof req.query.state === 'string' && req.query.state.trim()
+        ? req.query.state.trim()
+        : undefined;
+    const rawLimit = Number(req.query.limit);
+    const limitNum = Number.isFinite(rawLimit) && rawLimit > 0 ? Math.min(Math.floor(rawLimit), 500) : 100;
+
+    const where: Prisma.InstitutionCandidateWhereInput = {};
     if (recommendation) where.recommendation = recommendation;
     if (state) where.state = state;
-    const limitNum = Math.min(Number(limit) || 100, 500);
-    const candidates = await prisma.$queryRawUnsafe(
-      `SELECT id, "unitId", "universityId", "nameEn", "state", "control", "sector", "level",
-              "eligibilityScore", "recommendation", "reasons", "warnings", "blockingReasons",
-              "policyVersion", "releaseKey", "createdAt", "updatedAt"
-       FROM "InstitutionCandidate"
-       ORDER BY "eligibilityScore" DESC NULLS LAST
-       LIMIT ${limitNum}`
-    );
+
+    const candidates = await prisma.institutionCandidate.findMany({
+      where,
+      orderBy: [{ eligibilityScore: 'desc' }],
+      take: limitNum,
+      select: {
+        id: true,
+        unitId: true,
+        universityId: true,
+        nameEn: true,
+        state: true,
+        control: true,
+        sector: true,
+        level: true,
+        eligibilityScore: true,
+        recommendation: true,
+        reasons: true,
+        warnings: true,
+        blockingReasons: true,
+        policyVersion: true,
+        releaseKey: true,
+        createdAt: true,
+        updatedAt: true,
+      },
+    });
     res.json({ total: candidates.length, candidates });
   } catch (e: unknown) {
     console.error('[BFF Admin] Error fetching candidates:', e);
@@ -1358,6 +1477,7 @@ app.get('/api/admin/users/:id', requireAdmin, async (req, res) => {
   try {
     const user = await prisma.user.findUnique({
       where: { id: req.params.id },
+      select: SAFE_USER_SELECT,
     });
     if (!user) return res.status(404).json({ error: 'User not found' });
     res.json(user);
@@ -1370,7 +1490,7 @@ app.get('/api/admin/users/:id', requireAdmin, async (req, res) => {
 // PATCH /api/admin/users/:id/role - change role
 app.patch('/api/admin/users/:id/role', requireAdmin, async (req, res) => {
   try {
-    const validRoles = ['GUEST', 'FREE', 'PRO', 'ADMIN'];
+    const validRoles = ['GUEST', 'FREE', 'PRO', 'COUNSELOR', 'ADMIN'];
     const { role } = req.body as { role?: string };
     if (!role || !validRoles.includes(role)) {
       return res.status(400).json({ error: `Invalid role. Must be one of: ${validRoles.join(', ')}` });
@@ -1378,7 +1498,7 @@ app.patch('/api/admin/users/:id/role', requireAdmin, async (req, res) => {
     const user = await prisma.user.update({
       where: { id: req.params.id },
       data: { role },
-      select: { id: true, email: true, role: true },
+      select: SAFE_USER_SELECT,
     });
     res.json(user);
   } catch (e: unknown) {
@@ -1397,15 +1517,11 @@ app.patch('/api/admin/users/:id/disable', requireAdmin, async (req, res) => {
     const user = await prisma.user.update({
       where: { id: req.params.id },
       data: { disabled },
-      select: { id: true, email: true, disabled: true },
+      select: SAFE_USER_SELECT,
     });
 
-    // If disabling, revoke all Better Auth sessions for this user
     if (disabled) {
-      await prisma.$queryRawUnsafe(
-        `DELETE FROM "session" WHERE "userId" IN (SELECT "id" FROM "user" WHERE "email" = $1)`,
-        user.email.toLowerCase(),
-      );
+      await revokeAllUserSessions(user.id);
     }
 
     res.json(user);
@@ -1415,39 +1531,31 @@ app.patch('/api/admin/users/:id/disable', requireAdmin, async (req, res) => {
   }
 });
 
-// POST /api/admin/users/:id/reset-password - admin password reset
+// POST /api/admin/users/:id/reset-password - admin password reset using Better Auth scrypt hash
 app.post('/api/admin/users/:id/reset-password', requireAdmin, async (req, res) => {
   try {
     const { newPassword } = req.body as { newPassword?: string };
-    if (!newPassword || newPassword.length < 8) {
-      return res.status(400).json({ error: 'New password must be at least 8 characters' });
+    if (typeof newPassword !== 'string' || newPassword.length < 8 || newPassword.length > 128) {
+      return res.status(400).json({ error: 'New password must be between 8 and 128 characters' });
     }
 
-    // Get the Prisma user to find their email
     const prismaUser = await prisma.user.findUnique({
       where: { id: req.params.id },
-      select: { email: true },
+      select: { id: true, email: true },
     });
     if (!prismaUser) return res.status(404).json({ error: 'User not found' });
 
-    // Hash the new password
-    const passwordHash = await bcrypt.hash(newPassword, 10);
+    const passwordHash = await hashPassword(newPassword);
 
-    // Update the Better Auth credential account password directly.
-    await prisma.$queryRawUnsafe(
+    await pool.query(
       `UPDATE "account"
        SET "password" = $1, "updatedAt" = NOW()
        WHERE "providerId" = 'credential'
-         AND "userId" = (SELECT "id" FROM "user" WHERE "email" = $2)`,
-      passwordHash,
-      prismaUser.email.toLowerCase(),
+         AND "userId" = $2`,
+      [passwordHash, prismaUser.id],
     );
 
-    // Revoke all sessions for this user
-    await prisma.$queryRawUnsafe(
-      `DELETE FROM "session" WHERE "userId" IN (SELECT "id" FROM "user" WHERE "email" = $1)`,
-      prismaUser.email.toLowerCase(),
-    );
+    await revokeAllUserSessions(prismaUser.id);
 
     res.json({ message: 'Password reset successfully', email: prismaUser.email });
   } catch (e: unknown) {
@@ -1463,8 +1571,8 @@ app.post('/api/admin/users/:id/reset-password', requireAdmin, async (req, res) =
 // PATCH /api/admin/users/:id/subscription - update subscription status and/or endsAt
 app.patch('/api/admin/users/:id/subscription', requireAdmin, async (req, res) => {
   try {
-    const session = await fetchSession(req);
-    const adminEmail = session?.email || 'unknown';
+    const adminUser = (req as express.Request & { user: SafeUser }).user;
+    const adminEmail = adminUser?.email || adminUser?.id || 'admin';
 
     const { subscriptionStatus, subscriptionEndsAt, reason } = req.body as {
       subscriptionStatus?: string;
@@ -1519,10 +1627,11 @@ app.patch('/api/admin/users/:id/subscription', requireAdmin, async (req, res) =>
       return res.json({ user, message: 'No changes detected' });
     }
 
-    const updatedUser = await prisma.$transaction(async (tx) => {
+    const updatedUser = await withTenantTx(adminUser.id, 'ADMIN', async (tx) => {
       const updated = await tx.user.update({
         where: { id: req.params.id },
         data: updateData,
+        select: SAFE_USER_SELECT,
       });
       await tx.subscriptionHistory.createMany({
         data: historyEntries.map((h) => ({
@@ -1531,7 +1640,7 @@ app.patch('/api/admin/users/:id/subscription', requireAdmin, async (req, res) =>
           field: h.field,
           oldValue: h.oldValue,
           newValue: h.newValue,
-          reason: reason || null,
+          reason: typeof reason === 'string' ? reason.slice(0, 500) : null,
         })),
       });
       return updated;
@@ -1547,8 +1656,8 @@ app.patch('/api/admin/users/:id/subscription', requireAdmin, async (req, res) =>
 // POST /api/admin/users/:id/trial - grant 14-day trial
 app.post('/api/admin/users/:id/trial', requireAdmin, async (req, res) => {
   try {
-    const session = await fetchSession(req);
-    const adminEmail = session?.email || 'unknown';
+    const adminUser = (req as express.Request & { user: SafeUser }).user;
+    const adminEmail = adminUser?.email || adminUser?.id || 'admin';
     const { reason } = req.body as { reason?: string };
 
     const user = await prisma.user.findUnique({
@@ -1579,13 +1688,14 @@ app.post('/api/admin/users/:id/trial', requireAdmin, async (req, res) => {
       });
     }
 
-    const updatedUser = await prisma.$transaction(async (tx) => {
+    const updatedUser = await withTenantTx(adminUser.id, 'ADMIN', async (tx) => {
       const updated = await tx.user.update({
         where: { id: req.params.id },
         data: {
           subscriptionStatus: 'trialing',
           subscriptionEndsAt: trialEndsAt,
         },
+        select: SAFE_USER_SELECT,
       });
       if (historyEntries.length > 0) {
         await tx.subscriptionHistory.createMany({
@@ -1595,7 +1705,9 @@ app.post('/api/admin/users/:id/trial', requireAdmin, async (req, res) => {
             field: h.field,
             oldValue: h.oldValue,
             newValue: h.newValue,
-            reason: reason || 'Admin granted 14-day trial',
+            reason: typeof reason === 'string' && reason.trim()
+              ? reason.trim().slice(0, 500)
+              : 'Admin granted 14-day trial',
           })),
         });
       }
@@ -1612,7 +1724,9 @@ app.post('/api/admin/users/:id/trial', requireAdmin, async (req, res) => {
 // GET /api/admin/users/:id/subscription-history - list subscription changes
 app.get('/api/admin/users/:id/subscription-history', requireAdmin, async (req, res) => {
   try {
-    const history = await prisma.subscriptionHistory.findMany({
+    const adminUser = (req as express.Request & { user: SafeUser }).user;
+    const tenantPrisma = forTenant(adminUser.id, 'ADMIN');
+    const history = await tenantPrisma.subscriptionHistory.findMany({
       where: { userId: req.params.id },
       orderBy: { createdAt: 'desc' },
     });
@@ -1623,38 +1737,24 @@ app.get('/api/admin/users/:id/subscription-history', requireAdmin, async (req, r
   }
 });
 
-import crypto from 'crypto';
-import { z } from 'zod';
-
 // ============================================
 // MVP: Counselor Workspace Routes
 // ============================================
 
-/** Middleware: require authenticated session */
+/** Middleware: require authenticated active session */
 async function requireSession(req: express.Request, res: express.Response, next: express.NextFunction) {
-  const session = await fetchSession(req);
-  if (!session?.email) {
+  const { user, disabled } = await resolveActiveSessionUser(req);
+  if (disabled) {
+    return res.status(403).json({ error: 'ACCOUNT_DISABLED', message: 'Account has been disabled' });
+  }
+  if (!user) {
     return res.status(401).json({ error: 'UNAUTHORIZED' });
   }
-  const user = await prisma.user.findUnique({
-    where: { email: session.email.toLowerCase() },
-    select: { id: true, email: true, name: true, role: true, userType: true, subscriptionStatus: true },
-  });
-  if (!user) return res.status(401).json({ error: 'UNAUTHORIZED' });
-  (req as express.Request & { user: typeof user }).user = user;
+  (req as express.Request & { user: SafeUser }).user = user;
   next();
 }
 
-/** Middleware: require counselor role */
-function requireCounselor(req: express.Request, res: express.Response, next: express.NextFunction) {
-  const r = req as express.Request & { user?: { userType: string } };
-  if (r.user?.userType !== 'COUNSELOR') {
-    return res.status(403).json({ error: 'COUNSELOR_ACCESS_REQUIRED' });
-  }
-  next();
-}
-
-/** Middleware: require student role */
+/** Middleware: require student persona */
 function requireStudent(req: express.Request, res: express.Response, next: express.NextFunction) {
   const r = req as express.Request & { user?: { userType: string } };
   if (r.user?.userType !== 'STUDENT') {
@@ -1666,20 +1766,22 @@ function requireStudent(req: express.Request, res: express.Response, next: expre
 // ─── Counselor: Invite Student ───
 
 const inviteStudentSchema = z.object({
-  email: z.string().email(),
+  email: z.string().trim().email().max(254),
 });
 
-app.post('/api/counselor/invite', requireSession, requireCounselor, async (req, res) => {
+app.post('/api/counselor/invite', requireSession, requireEntitlement('COUNSELOR'), async (req, res) => {
   try {
     const parse = inviteStudentSchema.safeParse(req.body);
     if (!parse.success) {
-      return res.status(400).json({ error: 'VALIDATION_ERROR', details: parse.error.errors });
+      return res.status(400).json({ error: 'VALIDATION_ERROR', details: parse.error.issues });
     }
 
-    const { user } = req as express.Request & { user: { id: string; role: string } };
+    const { user } = req as express.Request & { user: SafeUser };
     const { email } = parse.data;
+    const normalizedEmail = email.toLowerCase();
+    const tenantPrisma = forTenant(user.id, user.role);
 
-    const currentStudentCount = await prisma.studentWorkspace.count({
+    const currentStudentCount = await tenantPrisma.studentWorkspace.count({
       where: { counselorId: user.id },
     });
     const maxStudents = getMaxStudentsForRole(user.role);
@@ -1688,7 +1790,7 @@ app.post('/api/counselor/invite', requireSession, requireCounselor, async (req, 
         error: 'STUDENT_LIMIT_EXCEEDED',
         current: currentStudentCount,
         limit: maxStudents,
-        upgradeTo: 'COUNSELOR',
+        upgradeTo: user.role === 'COUNSELOR' ? 'ADMIN' : 'COUNSELOR',
       });
     }
 
@@ -1700,21 +1802,23 @@ app.post('/api/counselor/invite', requireSession, requireCounselor, async (req, 
       counselor = { counselorInviteCode: code };
     }
 
-    // Create StudentWorkspace + invite token
-    const inviteToken = crypto.randomBytes(16).toString('hex');
-    const workspace = await prisma.studentWorkspace.create({
+    // Create StudentWorkspace + 128-bit URL-safe invite token expiring in 7 days
+    const inviteToken = crypto.randomBytes(16).toString('base64url');
+    const inviteExpiresAt = new Date(Date.now() + 7 * 24 * 60 * 60 * 1000);
+    const workspace = await tenantPrisma.studentWorkspace.create({
       data: {
         counselorId: user.id,
-        inviteEmail: email.toLowerCase(),
+        inviteEmail: normalizedEmail,
         inviteToken,
+        inviteExpiresAt,
       },
     });
 
-    const frontendUrl = process.env.FRONTEND_URL || 'http://localhost:38030';
-    const inviteLink = `${frontendUrl}/join?token=${inviteToken}`;
+    const frontendUrl = process.env.FRONTEND_URL || process.env.BETTER_AUTH_URL || 'http://localhost:38030';
+    const inviteLink = `${frontendUrl}/join?token=${encodeURIComponent(inviteToken)}`;
+    const safeCounselorName = user.name ? escapeHtml(user.name) : '';
+    const safeInviteLinkHtml = escapeHtml(inviteLink);
 
-    // Send invite email
-    const counselorUser = await prisma.user.findUnique({ where: { id: user.id }, select: { name: true } });
     const html = `
 <!DOCTYPE html>
 <html>
@@ -1730,13 +1834,13 @@ app.post('/api/counselor/invite', requireSession, requireCounselor, async (req, 
 <tr><td style="padding:40px 32px;">
 <h2 style="margin:0 0 16px;color:#0f172a;font-size:20px;font-weight:700;">You've been invited!</h2>
 <p style="margin:0 0 24px;color:#475569;font-size:16px;line-height:1.6;">
-Your counselor${counselorUser?.name ? ` (${counselorUser.name})` : ''} has invited you to CollegeFlow. Click below to accept the invite and set up your student workspace.
+Your counselor${safeCounselorName ? ` (${safeCounselorName})` : ''} has invited you to CollegeFlow. Click below to accept the invite and set up your student workspace. This invite expires in 7 days.
 </p>
 <table role="presentation" cellpadding="0" cellspacing="0" style="margin:32px 0;">
 <tr><td style="border-radius:12px;background:linear-gradient(135deg,#2563eb,#1d4ed8);">
-<a href="${inviteLink}" style="display:inline-block;padding:14px 32px;color:#ffffff;font-size:16px;font-weight:700;text-decoration:none;border-radius:12px;">Accept Invite</a>
+<a href="${safeInviteLinkHtml}" style="display:inline-block;padding:14px 32px;color:#ffffff;font-size:16px;font-weight:700;text-decoration:none;border-radius:12px;">Accept Invite</a>
 </td></tr></table>
-<p style="margin:0 0 8px;color:#94a3b8;font-size:13px;">Or copy this link: ${inviteLink}</p>
+<p style="margin:0 0 8px;color:#94a3b8;font-size:13px;">Or copy this link: ${safeInviteLinkHtml}</p>
 </td></tr>
 <tr><td style="padding:24px 32px;background-color:#f1f5f9;text-align:center;border-top:1px solid #e2e8f0;">
 <p style="margin:0;color:#94a3b8;font-size:11px;">CollegeFlow &copy; 2026. All rights reserved.</p>
@@ -1746,13 +1850,13 @@ Your counselor${counselorUser?.name ? ` (${counselorUser.name})` : ''} has invit
     if (!emailIsDevMode) {
       await emailTransporter.sendMail({
         from: process.env.EMAIL_FROM || 'noreply@collegeflow.edu',
-        to: email.toLowerCase(),
+        to: normalizedEmail,
         subject: 'You have been invited to CollegeFlow',
         html,
-        text: `Your counselor has invited you to CollegeFlow. Accept here: ${inviteLink}`,
+        text: `Your counselor has invited you to CollegeFlow. Accept here (expires in 7 days): ${inviteLink}`,
       });
     } else {
-      console.log(`[Email] ===== DEV MODE: Counselor invite email for ${email} =====`);
+      console.log(`[Email] ===== DEV MODE: Counselor invite email for ${normalizedEmail} =====`);
       console.log(`[Email] Invite link: ${inviteLink}`);
       console.log(`[Email] =====================================================`);
     }
@@ -1761,6 +1865,7 @@ Your counselor${counselorUser?.name ? ` (${counselorUser.name})` : ''} has invit
       workspaceId: workspace.id,
       inviteToken,
       inviteLink,
+      inviteExpiresAt,
     });
   } catch (e: unknown) {
     console.error('[BFF] Error inviting student:', e);
@@ -1768,19 +1873,62 @@ Your counselor${counselorUser?.name ? ` (${counselorUser.name})` : ''} has invit
   }
 });
 
+// ─── Counselor: Revoke Pending Invite ───
+
+app.delete('/api/counselor/invite/:workspaceId', requireSession, requireEntitlement('COUNSELOR'), async (req, res) => {
+  try {
+    const { user } = req as express.Request & { user: SafeUser };
+    const { workspaceId } = req.params;
+    if (!isValidUuid(workspaceId)) {
+      return res.status(400).json({ error: 'INVALID_WORKSPACE_ID' });
+    }
+
+    const tenantPrisma = forTenant(user.id, user.role);
+    const workspace = await tenantPrisma.studentWorkspace.findUnique({
+      where: { id: workspaceId },
+      select: { id: true, counselorId: true, inviteAccepted: true, inviteRevokedAt: true },
+    });
+
+    if (!workspace) {
+      return res.status(404).json({ error: 'NOT_FOUND' });
+    }
+    if (workspace.counselorId !== user.id && user.role !== 'ADMIN') {
+      return res.status(403).json({ error: 'FORBIDDEN' });
+    }
+    if (workspace.inviteAccepted) {
+      return res.status(400).json({ error: 'INVITE_ALREADY_ACCEPTED' });
+    }
+
+    if (!workspace.inviteRevokedAt) {
+      await tenantPrisma.studentWorkspace.update({
+        where: { id: workspaceId },
+        data: { inviteRevokedAt: new Date() },
+      });
+    }
+
+    res.json({ revoked: true, workspaceId });
+  } catch (e: unknown) {
+    console.error('[BFF] Error revoking invite:', e);
+    res.status(500).json({ error: 'Internal Server Error' });
+  }
+});
+
 // ─── Counselor: List Students ───
 
-app.get('/api/counselor/students', requireSession, requireCounselor, async (req, res) => {
+app.get('/api/counselor/students', requireSession, requireEntitlement('COUNSELOR'), async (req, res) => {
   try {
-    const { user } = req as express.Request & { user: { id: string } };
+    const { user } = req as express.Request & { user: SafeUser };
+    const tenantPrisma = forTenant(user.id, user.role);
 
-    const workspaces = await prisma.studentWorkspace.findMany({
+    const workspaces = await tenantPrisma.studentWorkspace.findMany({
       where: { counselorId: user.id },
       orderBy: { createdAt: 'desc' },
       select: {
         id: true,
         inviteEmail: true,
         inviteAccepted: true,
+        inviteExpiresAt: true,
+        inviteRevokedAt: true,
         createdAt: true,
         student: { select: { name: true, email: true } },
         decisionProfile: { select: { updatedAt: true, gpa: true, satScore: true, actScore: true } },
@@ -1793,6 +1941,8 @@ app.get('/api/counselor/students', requireSession, requireCounselor, async (req,
       email: w.inviteEmail,
       name: w.student?.name || null,
       inviteAccepted: w.inviteAccepted,
+      inviteExpiresAt: w.inviteExpiresAt,
+      inviteRevokedAt: w.inviteRevokedAt,
       profileComplete: w.decisionProfile !== null && w.decisionProfile.gpa !== null,
       gpa: w.decisionProfile?.gpa || null,
       satScore: w.decisionProfile?.satScore || null,
@@ -1810,12 +1960,16 @@ app.get('/api/counselor/students', requireSession, requireCounselor, async (req,
 
 // ─── Counselor: Get Student Workspace Details ───
 
-app.get('/api/counselor/student/:workspaceId', requireSession, requireCounselor, async (req, res) => {
+app.get('/api/counselor/student/:workspaceId', requireSession, requireEntitlement('COUNSELOR'), async (req, res) => {
   try {
-    const { user } = req as express.Request & { user: { id: string } };
+    const { user } = req as express.Request & { user: SafeUser };
     const { workspaceId } = req.params;
+    if (!isValidUuid(workspaceId)) {
+      return res.status(400).json({ error: 'INVALID_WORKSPACE_ID' });
+    }
 
-    const workspace = await prisma.studentWorkspace.findUnique({
+    const tenantPrisma = forTenant(user.id, user.role);
+    const workspace = await tenantPrisma.studentWorkspace.findUnique({
       where: { id: workspaceId },
       include: {
         student: { select: { id: true, name: true, email: true } },
@@ -1827,13 +1981,13 @@ app.get('/api/counselor/student/:workspaceId', requireSession, requireCounselor,
       },
     });
 
-    if (!workspace || workspace.counselorId !== user.id) {
+    if (!workspace || (workspace.counselorId !== user.id && user.role !== 'ADMIN')) {
       return res.status(403).json({ error: 'FORBIDDEN' });
     }
 
-    let savedItems: any[] = [];
+    let savedItems: unknown[] = [];
     if (workspace.studentId) {
-      savedItems = await prisma.savedItem.findMany({
+      savedItems = await tenantPrisma.savedItem.findMany({
         where: { userId: workspace.studentId },
         orderBy: { createdAt: 'desc' },
       });
@@ -1844,6 +1998,8 @@ app.get('/api/counselor/student/:workspaceId', requireSession, requireCounselor,
         id: workspace.id,
         inviteEmail: workspace.inviteEmail,
         inviteAccepted: workspace.inviteAccepted,
+        inviteExpiresAt: workspace.inviteExpiresAt,
+        inviteRevokedAt: workspace.inviteRevokedAt,
         createdAt: workspace.createdAt,
         student: workspace.student,
         decisionProfile: workspace.decisionProfile,
@@ -1859,12 +2015,21 @@ app.get('/api/counselor/student/:workspaceId', requireSession, requireCounselor,
 
 // ─── Student: Accept Invite ───
 
+const INVITE_TOKEN_REGEX = /^[A-Za-z0-9_-]{8,128}$/;
+
 app.get('/api/student/invite/:token', async (req, res) => {
   try {
-    const workspace = await prisma.studentWorkspace.findUnique({
-      where: { inviteToken: req.params.token },
-      include: { counselor: { select: { name: true, email: true, counselorSpecialty: true } } },
-    });
+    const token = typeof req.params.token === 'string' ? req.params.token.trim() : '';
+    if (!INVITE_TOKEN_REGEX.test(token)) {
+      return res.status(400).json({ error: 'INVALID_TOKEN' });
+    }
+
+    const workspace = await withInviteTokenTx(token, async (tx) =>
+      tx.studentWorkspace.findUnique({
+        where: { inviteToken: token },
+        include: { counselor: { select: { name: true, counselorSpecialty: true } } },
+      }),
+    );
 
     if (!workspace) {
       return res.status(404).json({ error: 'NOT_FOUND' });
@@ -1874,7 +2039,8 @@ app.get('/api/student/invite/:token', async (req, res) => {
       workspaceId: workspace.id,
       inviteAccepted: workspace.inviteAccepted,
       counselorName: workspace.counselor.name,
-      counselorEmail: workspace.counselor.email,
+      counselorSpecialty: workspace.counselor.counselorSpecialty,
+      inviteExpiresAt: workspace.inviteExpiresAt,
     });
   } catch (e: unknown) {
     console.error('[BFF] Error checking invite:', e);
@@ -1884,34 +2050,70 @@ app.get('/api/student/invite/:token', async (req, res) => {
 
 app.post('/api/student/invite/:token/accept', requireSession, async (req, res) => {
   try {
-    const { user } = req as express.Request & { user: { id: string; userType: string } };
-
-    const workspace = await prisma.studentWorkspace.findUnique({
-      where: { inviteToken: req.params.token },
-    });
-
-    if (!workspace) {
-      return res.status(404).json({ error: 'NOT_FOUND' });
+    const { user } = req as express.Request & { user: SafeUser };
+    const token = typeof req.params.token === 'string' ? req.params.token.trim() : '';
+    if (!INVITE_TOKEN_REGEX.test(token)) {
+      return res.status(400).json({ error: 'INVALID_TOKEN' });
+    }
+    if (!user.email || isPlaceholderEmail(user.email)) {
+      return res.status(400).json({ error: 'EMAIL_REQUIRED_FOR_INVITE' });
     }
 
-    if (workspace.inviteAccepted) {
-      return res.status(400).json({ error: 'INVITE_ALREADY_ACCEPTED' });
-    }
+    const userEmail = user.email.toLowerCase();
+    const outcome = await withInviteAcceptTx(user.id, user.role, userEmail, token, async (tx) => {
+      const workspace = await tx.studentWorkspace.findUnique({
+        where: { inviteToken: token },
+      });
+      if (!workspace) {
+        return { status: 404 as const, body: { error: 'NOT_FOUND' } };
+      }
+      if (workspace.counselorId === user.id) {
+        return { status: 400 as const, body: { error: 'CANNOT_ACCEPT_OWN_INVITE' } };
+      }
+      if (workspace.inviteEmail.toLowerCase() !== userEmail) {
+        return { status: 403 as const, body: { error: 'INVITE_EMAIL_MISMATCH' } };
+      }
+      if (workspace.inviteAccepted) {
+        return { status: 400 as const, body: { error: 'INVITE_ALREADY_ACCEPTED' } };
+      }
+      if (workspace.inviteRevokedAt) {
+        return { status: 410 as const, body: { error: 'INVITE_REVOKED' } };
+      }
+      if (workspace.inviteExpiresAt && workspace.inviteExpiresAt.getTime() <= Date.now()) {
+        return { status: 410 as const, body: { error: 'INVITE_EXPIRED' } };
+      }
 
-    await prisma.studentWorkspace.update({
-      where: { id: workspace.id },
-      data: {
-        studentId: user.id,
-        inviteAccepted: true,
-      },
+      const updated = await tx.studentWorkspace.updateMany({
+        where: {
+          id: workspace.id,
+          inviteToken: token,
+          inviteAccepted: false,
+          inviteRevokedAt: null,
+          OR: [{ inviteExpiresAt: null }, { inviteExpiresAt: { gt: new Date() } }],
+          counselorId: { not: user.id },
+        },
+        data: {
+          studentId: user.id,
+          inviteAccepted: true,
+        },
+      });
+
+      if (updated.count === 0) {
+        return { status: 409 as const, body: { error: 'INVITE_ALREADY_ACCEPTED_OR_EXPIRED' } };
+      }
+      return { status: 200 as const, body: { workspaceId: workspace.id, accepted: true } };
     });
 
-    // Update user type to student if not already
+    if (outcome.status !== 200) {
+      return res.status(outcome.status).json(outcome.body);
+    }
+
+    // Update persona userType only (never mutate role)
     if (user.userType !== 'STUDENT') {
       await prisma.user.update({ where: { id: user.id }, data: { userType: 'STUDENT' } });
     }
 
-    res.json({ workspaceId: workspace.id, accepted: true });
+    res.json(outcome.body);
   } catch (e: unknown) {
     console.error('[BFF] Error accepting invite:', e);
     res.status(500).json({ error: 'Internal Server Error' });
@@ -1931,18 +2133,18 @@ const updateProfileSchema = z.object({
   gpa: z.number().min(0).max(4.0).optional(),
   satScore: z.number().min(400).max(1600).optional(),
   actScore: z.number().min(1).max(36).optional(),
-  annualBudgetMin: z.number().int().positive().optional(),
-  annualBudgetMax: z.number().int().positive().optional(),
-  interestAreas: z.array(z.string()).optional(),
+  annualBudgetMin: z.number().int().positive().max(500000).optional(),
+  annualBudgetMax: z.number().int().positive().max(500000).optional(),
+  interestAreas: z.array(z.string().max(120)).max(25).optional(),
   weights: profileWeightSchema.optional(),
 });
 
 app.get('/api/student/profile', requireSession, requireStudent, async (req, res) => {
   try {
-    const { user } = req as express.Request & { user: { id: string } };
+    const { user } = req as express.Request & { user: SafeUser };
+    const tenantPrisma = forTenant(user.id, user.role);
 
-    // Find workspace for this student
-    const workspace = await prisma.studentWorkspace.findFirst({
+    const workspace = await tenantPrisma.studentWorkspace.findFirst({
       where: { studentId: user.id },
       select: { id: true },
     });
@@ -1951,7 +2153,7 @@ app.get('/api/student/profile', requireSession, requireStudent, async (req, res)
       return res.json({ profile: null, completeness: 0 });
     }
 
-    const profile = await prisma.decisionProfile.findUnique({
+    const profile = await tenantPrisma.decisionProfile.findUnique({
       where: { workspaceId: workspace.id },
       include: { weights: true },
     });
@@ -1995,19 +2197,18 @@ app.get('/api/student/profile', requireSession, requireStudent, async (req, res)
 
 app.post('/api/student/profile', requireSession, requireStudent, async (req, res) => {
   try {
-    const { user } = req as express.Request & { user: { id: string } };
+    const { user } = req as express.Request & { user: SafeUser };
     const parse = updateProfileSchema.safeParse(req.body);
     if (!parse.success) {
-      return res.status(400).json({ error: 'VALIDATION_ERROR', details: parse.error.errors });
+      return res.status(400).json({ error: 'VALIDATION_ERROR', details: parse.error.issues });
     }
 
     const data = parse.data;
+    const tenantPrisma = forTenant(user.id, user.role);
 
-    // Validate weights sum if provided
     if (data.weights) {
       const sum = (data.weights.salary ?? 0) + (data.weights.prestige ?? 0) + (data.weights.cost ?? 0) + (data.weights.fit ?? 0);
       if (Math.abs(sum - 1.0) > 0.01 && sum > 0) {
-        // Normalize weights
         data.weights.salary = (data.weights.salary ?? 0) / sum;
         data.weights.prestige = (data.weights.prestige ?? 0) / sum;
         data.weights.cost = (data.weights.cost ?? 0) / sum;
@@ -2015,7 +2216,7 @@ app.post('/api/student/profile', requireSession, requireStudent, async (req, res
       }
     }
 
-    const workspace = await prisma.studentWorkspace.findFirst({
+    const workspace = await tenantPrisma.studentWorkspace.findFirst({
       where: { studentId: user.id },
       select: { id: true },
     });
@@ -2024,7 +2225,7 @@ app.post('/api/student/profile', requireSession, requireStudent, async (req, res
       return res.status(404).json({ error: 'NO_WORKSPACE' });
     }
 
-    const result = await prisma.$transaction(async (tx) => {
+    const result = await withTenantTx(user.id, user.role, async (tx) => {
       const profile = await tx.decisionProfile.upsert({
         where: { workspaceId: workspace.id },
         create: {
@@ -2078,36 +2279,40 @@ app.post('/api/student/profile', requireSession, requireStudent, async (req, res
 // ─── Comparison Engine ───
 
 const createComparisonSchema = z.object({
-  name: z.string().min(1).max(100),
+  name: z.string().trim().min(1).max(100),
   options: z.array(z.object({
-    universityId: z.string(),
-    majorId: z.string().optional(),
-  })).min(2).max(4),
+    universityId: z.string().trim().min(1).max(80),
+    majorId: z.string().trim().max(80).optional(),
+  })).min(2).max(6),
 });
 
 function getTierLimits(role: string) {
-  const limits: Record<string, { maxComparisonOptions: number }> = {
-    FREE: { maxComparisonOptions: 1 },
-    PRO: { maxComparisonOptions: 4 },
-    COUNSELOR: { maxComparisonOptions: 4 },
+  const limits: Record<string, { maxComparisonOptions: number; maxSchoolsPerComparison: number }> = {
+    GUEST: { maxComparisonOptions: 1, maxSchoolsPerComparison: 6 },
+    FREE: { maxComparisonOptions: 1, maxSchoolsPerComparison: 6 },
+    PRO: { maxComparisonOptions: 4, maxSchoolsPerComparison: 6 },
+    COUNSELOR: { maxComparisonOptions: 4, maxSchoolsPerComparison: 6 },
+    ADMIN: { maxComparisonOptions: Infinity, maxSchoolsPerComparison: 6 },
   };
-  return limits[role] ?? limits.FREE;
+  return Object.hasOwn(limits, role) ? limits[role] : limits.FREE;
 }
 
 function getMaxStudentsForRole(role: string): number {
   const maxStudents: Record<string, number> = {
-    FREE: 3,
-    PRO: Infinity,
+    GUEST: 0,
+    FREE: 0,
+    PRO: 3,
     COUNSELOR: 50,
     ADMIN: Infinity,
   };
-  return maxStudents[role] ?? 3;
+  return Object.hasOwn(maxStudents, role) ? maxStudents[role] : 0;
 }
 
-app.get('/api/counselor/workspace/limits', requireSession, requireCounselor, async (req, res) => {
+app.get('/api/counselor/workspace/limits', requireSession, requireEntitlement('COUNSELOR'), async (req, res) => {
   try {
-    const { user } = req as express.Request & { user: { id: string; role: string } };
-    const currentStudents = await prisma.studentWorkspace.count({
+    const { user } = req as express.Request & { user: SafeUser };
+    const tenantPrisma = forTenant(user.id, user.role);
+    const currentStudents = await tenantPrisma.studentWorkspace.count({
       where: { counselorId: user.id },
     });
     const maxStudents = getMaxStudentsForRole(user.role);
@@ -2125,23 +2330,21 @@ app.get('/api/counselor/workspace/limits', requireSession, requireCounselor, asy
 
 app.post('/api/comparison', requireSession, async (req, res) => {
   try {
-    const { user } = req as express.Request & { user: { id: string; role: string; userType: string } };
+    const { user } = req as express.Request & { user: SafeUser };
     const parse = createComparisonSchema.safeParse(req.body);
     if (!parse.success) {
-      return res.status(400).json({ error: 'VALIDATION_ERROR', details: parse.error.errors });
+      return res.status(400).json({ error: 'VALIDATION_ERROR', details: parse.error.issues });
     }
 
     const { name, options } = parse.data;
     const limits = getTierLimits(user.role);
 
-    // Find workspace
-    let workspaceId: string;
     if (user.userType === 'COUNSELOR') {
-      // Counselors don't have workspaces; comparisons are per-student
       return res.status(400).json({ error: 'COMPARISON_NOT_FOR_COUNSELOR' });
     }
 
-    const workspace = await prisma.studentWorkspace.findFirst({
+    const tenantPrisma = forTenant(user.id, user.role);
+    const workspace = await tenantPrisma.studentWorkspace.findFirst({
       where: { studentId: user.id },
       select: { id: true },
     });
@@ -2149,11 +2352,11 @@ app.post('/api/comparison', requireSession, async (req, res) => {
     if (!workspace) {
       return res.status(404).json({ error: 'NO_WORKSPACE' });
     }
-    workspaceId = workspace.id;
+    const workspaceId = workspace.id;
 
-    // Check entitlement: free tier can only have 1 active comparison
-    if (user.role === 'FREE') {
-      const existingCount = await prisma.comparisonSession.count({
+    // Enforce comparison cap for both GUEST and FREE roles
+    if (user.role === 'FREE' || user.role === 'GUEST') {
+      const existingCount = await tenantPrisma.comparisonSession.count({
         where: { workspaceId },
       });
       if (existingCount >= limits.maxComparisonOptions) {
@@ -2165,16 +2368,16 @@ app.post('/api/comparison', requireSession, async (req, res) => {
       }
     }
 
-    // Verify all university IDs exist
+    const uniqueUniIds = Array.from(new Set(options.map((o) => o.universityId)));
     const unis = await prisma.university.findMany({
-      where: { id: { in: options.map(o => o.universityId) } },
+      where: { id: { in: uniqueUniIds } },
       select: { id: true },
     });
-    if (unis.length !== options.length) {
+    if (unis.length !== uniqueUniIds.length) {
       return res.status(400).json({ error: 'INVALID_UNIVERSITY_ID' });
     }
 
-    const session = await prisma.comparisonSession.create({
+    const session = await tenantPrisma.comparisonSession.create({
       data: {
         workspaceId,
         name,
@@ -2196,11 +2399,43 @@ app.post('/api/comparison', requireSession, async (req, res) => {
   }
 });
 
+// Registered BEFORE /api/comparison/:sessionId so static '/list' is not shadowed
+app.get('/api/comparison/list', requireSession, async (req, res) => {
+  try {
+    const { user } = req as express.Request & { user: SafeUser };
+    const tenantPrisma = forTenant(user.id, user.role);
+
+    const workspace = await tenantPrisma.studentWorkspace.findFirst({
+      where: { studentId: user.id },
+      select: { id: true },
+    });
+
+    if (!workspace) {
+      return res.json({ sessions: [] });
+    }
+
+    const sessions = await tenantPrisma.comparisonSession.findMany({
+      where: { workspaceId: workspace.id },
+      select: { id: true, name: true, createdAt: true },
+      orderBy: { createdAt: 'desc' },
+    });
+
+    res.json({ sessions });
+  } catch (e: unknown) {
+    console.error('[BFF] Error listing comparisons:', e);
+    res.status(500).json({ error: 'Internal Server Error' });
+  }
+});
+
 app.get('/api/comparison/:sessionId', requireSession, async (req, res) => {
   try {
-    const { user } = req as express.Request & { user: { id: string } };
+    const { user } = req as express.Request & { user: SafeUser };
+    if (!isValidUuid(req.params.sessionId)) {
+      return res.status(400).json({ error: 'INVALID_SESSION_ID' });
+    }
 
-    const session = await prisma.comparisonSession.findUnique({
+    const tenantPrisma = forTenant(user.id, user.role);
+    const session = await tenantPrisma.comparisonSession.findUnique({
       where: { id: req.params.sessionId },
       include: {
         options: {
@@ -2208,7 +2443,7 @@ app.get('/api/comparison/:sessionId', requireSession, async (req, res) => {
             university: { select: { id: true, nameEn: true, nameZh: true } },
           },
         },
-        workspace: { select: { studentId: true } },
+        workspace: { select: { studentId: true, counselorId: true } },
       },
     });
 
@@ -2216,18 +2451,19 @@ app.get('/api/comparison/:sessionId', requireSession, async (req, res) => {
       return res.status(404).json({ error: 'NOT_FOUND' });
     }
 
-    // Verify workspace ownership
-    if (session.workspace.studentId !== user.id) {
+    if (
+      session.workspace.studentId !== user.id &&
+      session.workspace.counselorId !== user.id &&
+      user.role !== 'ADMIN'
+    ) {
       return res.status(403).json({ error: 'FORBIDDEN' });
     }
 
-    // Fetch profile for fit scoring
-    const profile = await prisma.decisionProfile.findUnique({
+    const profile = await tenantPrisma.decisionProfile.findUnique({
       where: { workspaceId: session.workspaceId },
       include: { weights: true },
     });
 
-    // Build comparison result with 4 lenses
     const optionResults = await Promise.all(
       session.options.map(async (opt) => {
         const [metrics, undergradProfile] = await Promise.all([
@@ -2262,7 +2498,7 @@ app.get('/api/comparison/:sessionId', requireSession, async (req, res) => {
           const metric = metrics.find(m => keys.includes(m.metricKey) && hasValue(m.valueNumeric));
           if (metric?.verificationId) return metric.verificationId;
           for (const pk of profileVidKeys) {
-            if (profileVids[pk]) return profileVids[pk];
+            if (Object.hasOwn(profileVids, pk) && profileVids[pk]) return profileVids[pk];
           }
           return null;
         };
@@ -2318,7 +2554,6 @@ app.get('/api/comparison/:sessionId', requireSession, async (req, res) => {
           verificationId: getVerificationId(['TUITION_OUT_STATE', 'ROOM_BOARD'], ['coa', 'tuitionOutOfState', 'roomAndBoard']),
         };
 
-        // Fit lens (rule-based scoring)
         let fitScore = 0;
         let academicScore = 0;
         let financialScore = 0;
@@ -2326,7 +2561,6 @@ app.get('/api/comparison/:sessionId', requireSession, async (req, res) => {
         const explanation: string[] = [];
 
         if (profile) {
-          // Academic fit: GPA distance from median
           if (profile.gpa && hasValue(getVal('MEDIAN_GPA_X100'))) {
             const medianGpa = getVal('MEDIAN_GPA_X100')! / 100;
             const diff = Math.abs(profile.gpa - medianGpa);
@@ -2338,7 +2572,6 @@ app.get('/api/comparison/:sessionId', requireSession, async (req, res) => {
             }
           }
 
-          // Financial fit: budget match
           if (profile.annualBudgetMin != null && profile.annualBudgetMax != null && totalCost) {
             if (totalCost >= profile.annualBudgetMin && totalCost <= profile.annualBudgetMax) {
               financialScore = 100;
@@ -2352,10 +2585,8 @@ app.get('/api/comparison/:sessionId', requireSession, async (req, res) => {
             }
           }
 
-          // Interest fit
           if (profile.interestAreas && Array.isArray(profile.interestAreas)) {
             const areas = profile.interestAreas as string[];
-            // Check if the university offers programs in the interest areas
             const programs = await prisma.institutionProgramField.findMany({
               where: { universityId: opt.universityId, degreeLevel: 'BACHELOR' },
               include: { standardMajor: { select: { id: true, broadFieldId: true } } },
@@ -2367,12 +2598,6 @@ app.get('/api/comparison/:sessionId', requireSession, async (req, res) => {
               explanation.push(`${overlap} interest area(s) matched`);
             }
           }
-
-          const w = profile.weights;
-          const salaryW = w?.salaryWeight ?? 0.25;
-          const prestigeW = w?.prestigeWeight ?? 0.25;
-          const costW = w?.costWeight ?? 0.25;
-          const fitW = w?.fitWeight ?? 0.25;
 
           fitScore = Math.round(
             academicScore * 0.3 + financialScore * 0.3 + interestScore * 0.2 +
@@ -2395,7 +2620,6 @@ app.get('/api/comparison/:sessionId', requireSession, async (req, res) => {
       })
     );
 
-    // Detect trade-offs
     const tradeoffs: Array<{ description: string; options: string[] }> = [];
     if (optionResults.length >= 2) {
       const costs = optionResults.map(o => o.lenses.cost.totalCost).filter((v): v is number => v !== null);
@@ -2427,39 +2651,14 @@ app.get('/api/comparison/:sessionId', requireSession, async (req, res) => {
   }
 });
 
-app.get('/api/comparison/list', requireSession, async (req, res) => {
-  try {
-    const { user } = req as express.Request & { user: { id: string } };
-
-    const workspace = await prisma.studentWorkspace.findFirst({
-      where: { studentId: user.id },
-      select: { id: true },
-    });
-
-    if (!workspace) {
-      return res.json({ sessions: [] });
-    }
-
-    const sessions = await prisma.comparisonSession.findMany({
-      where: { workspaceId: workspace.id },
-      select: { id: true, name: true, createdAt: true },
-      orderBy: { createdAt: 'desc' },
-    });
-
-    res.json({ sessions });
-  } catch (e: unknown) {
-    console.error('[BFF] Error listing comparisons:', e);
-    res.status(500).json({ error: 'Internal Server Error' });
-  }
-});
-
 // ─── Report Generation ───
 
 app.get('/api/report/list', requireSession, async (req, res) => {
   try {
-    const { user } = req as express.Request & { user: { id: string } };
+    const { user } = req as express.Request & { user: SafeUser };
+    const tenantPrisma = forTenant(user.id, user.role);
 
-    const reports = await prisma.reportGeneration.findMany({
+    const reports = await tenantPrisma.reportGeneration.findMany({
       where: { generatedBy: user.id },
       include: {
         session: { select: { name: true } },
@@ -2484,35 +2683,35 @@ app.get('/api/report/list', requireSession, async (req, res) => {
 // ─── Counselor Notes ───
 
 const createNoteSchema = z.object({
-  workspaceId: z.string(),
+  workspaceId: z.string().uuid(),
   noteType: z.enum(['essay', 'interview', 'financial', 'strategy', 'other']).optional(),
-  content: z.string().min(1),
+  content: z.string().trim().min(1).max(10000),
   isShared: z.boolean().optional(),
 });
 
-app.post('/api/counselor/note', requireSession, requireCounselor, async (req, res) => {
+app.post('/api/counselor/note', requireSession, requireEntitlement('COUNSELOR'), async (req, res) => {
   try {
-    const { user } = req as express.Request & { user: { id: string } };
+    const { user } = req as express.Request & { user: SafeUser };
     const parse = createNoteSchema.safeParse(req.body);
     if (!parse.success) {
-      return res.status(400).json({ error: 'VALIDATION_ERROR', details: parse.error.errors });
+      return res.status(400).json({ error: 'VALIDATION_ERROR', details: parse.error.issues });
     }
 
     const { workspaceId, noteType, content, isShared } = parse.data;
+    const tenantPrisma = forTenant(user.id, user.role);
 
-    // Verify workspace belongs to counselor
-    const workspace = await prisma.studentWorkspace.findUnique({
+    const workspace = await tenantPrisma.studentWorkspace.findUnique({
       where: { id: workspaceId },
     });
 
-    if (!workspace || workspace.counselorId !== user.id) {
+    if (!workspace || (workspace.counselorId !== user.id && user.role !== 'ADMIN')) {
       return res.status(403).json({ error: 'FORBIDDEN' });
     }
 
-    const note = await prisma.counselorNote.create({
+    const note = await tenantPrisma.counselorNote.create({
       data: {
         workspaceId,
-        counselorId: user.id,
+        counselorId: workspace.counselorId,
         noteType: noteType || 'other',
         content,
         isShared: isShared ?? false,
@@ -2526,20 +2725,25 @@ app.post('/api/counselor/note', requireSession, requireCounselor, async (req, re
   }
 });
 
-app.get('/api/counselor/notes/:workspaceId', requireSession, requireCounselor, async (req, res) => {
+app.get('/api/counselor/notes/:workspaceId', requireSession, requireEntitlement('COUNSELOR'), async (req, res) => {
   try {
-    const { user } = req as express.Request & { user: { id: string } };
+    const { user } = req as express.Request & { user: SafeUser };
+    const { workspaceId } = req.params;
+    if (!isValidUuid(workspaceId)) {
+      return res.status(400).json({ error: 'INVALID_WORKSPACE_ID' });
+    }
 
-    const workspace = await prisma.studentWorkspace.findUnique({
-      where: { id: req.params.workspaceId },
+    const tenantPrisma = forTenant(user.id, user.role);
+    const workspace = await tenantPrisma.studentWorkspace.findUnique({
+      where: { id: workspaceId },
     });
 
-    if (!workspace || workspace.counselorId !== user.id) {
+    if (!workspace || (workspace.counselorId !== user.id && user.role !== 'ADMIN')) {
       return res.status(403).json({ error: 'FORBIDDEN' });
     }
 
-    const notes = await prisma.counselorNote.findMany({
-      where: { workspaceId: req.params.workspaceId },
+    const notes = await tenantPrisma.counselorNote.findMany({
+      where: { workspaceId },
       orderBy: { createdAt: 'desc' },
     });
 
@@ -2554,9 +2758,10 @@ app.get('/api/counselor/notes/:workspaceId', requireSession, requireCounselor, a
 
 app.get('/api/student/workspace', requireSession, requireStudent, async (req, res) => {
   try {
-    const { user } = req as express.Request & { user: { id: string } };
+    const { user } = req as express.Request & { user: SafeUser };
+    const tenantPrisma = forTenant(user.id, user.role);
 
-    const workspace = await prisma.studentWorkspace.findFirst({
+    const workspace = await tenantPrisma.studentWorkspace.findFirst({
       where: { studentId: user.id },
       include: {
         counselor: { select: { name: true, email: true, counselorSpecialty: true } },
@@ -2587,19 +2792,20 @@ app.get('/api/student/workspace', requireSession, requireStudent, async (req, re
 
 app.post('/api/student/workspace/create', requireSession, requireStudent, async (req, res) => {
   try {
-    const { user } = req as express.Request & { user: { id: string; email: string } };
+    const { user } = req as express.Request & { user: SafeUser };
+    const tenantPrisma = forTenant(user.id, user.role);
 
-    const existing = await prisma.studentWorkspace.findFirst({ where: { studentId: user.id } });
+    const existing = await tenantPrisma.studentWorkspace.findFirst({ where: { studentId: user.id } });
     if (existing) {
       return res.json({ workspaceId: existing.id, alreadyExists: true });
     }
 
-    const workspace = await prisma.studentWorkspace.create({
+    const workspace = await tenantPrisma.studentWorkspace.create({
       data: {
         counselorId: user.id,
         studentId: user.id,
         inviteEmail: user.email.toLowerCase(),
-        inviteToken: crypto.randomBytes(16).toString('hex'),
+        inviteToken: crypto.randomBytes(16).toString('base64url'),
         inviteAccepted: true,
       },
     });
@@ -2612,24 +2818,32 @@ app.post('/api/student/workspace/create', requireSession, requireStudent, async 
 });
 
 app.get('/api/billing/config', (_req, res) => {
-  res.json(getBillingPublicConfig());
+  res.json({
+    ...getBillingPublicConfig(),
+    billingEnabled: isBillingEnabled(),
+  });
 });
 
 app.post('/api/subscription/checkout', requireSession, async (req, res) => {
+  if (!isBillingEnabled()) {
+    return res.status(503).json({ error: 'BILLING_DISABLED', message: 'Billing is currently disabled.' });
+  }
   try {
-    const { user } = req as express.Request & { user: { id: string; email: string } };
+    const { user } = req as express.Request & { user: SafeUser };
     const { planType } = req.body as { planType?: string };
     const normalizedPlan = planType ? normalizePlanId(planType) : null;
     if (!normalizedPlan) {
       return res.status(400).json({ error: 'INVALID_PLAN' });
     }
-    const frontendUrl = process.env.FRONTEND_URL || 'http://localhost:38030';
+    const frontendUrl = process.env.FRONTEND_URL || process.env.BETTER_AUTH_URL || 'http://localhost:38030';
     const { checkoutUrl, provider } = await createCheckout(
       user.id,
       user.email,
       normalizedPlan,
       `${frontendUrl}/subscription/success?session_id={CHECKOUT_SESSION_ID}`,
       `${frontendUrl}/subscription/cancel`,
+      undefined,
+      user.role,
     );
     res.json({ checkoutUrl, provider });
   } catch (e: unknown) {
@@ -2639,10 +2853,13 @@ app.post('/api/subscription/checkout', requireSession, async (req, res) => {
 });
 
 app.post('/api/subscription/manage', requireSession, async (req, res) => {
+  if (!isBillingEnabled()) {
+    return res.status(503).json({ error: 'BILLING_DISABLED', message: 'Billing is currently disabled.' });
+  }
   try {
-    const { user } = req as express.Request & { user: { id: string } };
-    const frontendUrl = process.env.FRONTEND_URL || 'http://localhost:38030';
-    const manageUrl = await createPortal(user.id, `${frontendUrl}/subscription`);
+    const { user } = req as express.Request & { user: SafeUser };
+    const frontendUrl = process.env.FRONTEND_URL || process.env.BETTER_AUTH_URL || 'http://localhost:38030';
+    const manageUrl = await createPortal(user.id, `${frontendUrl}/subscription`, user.role);
     res.json({ manageUrl });
   } catch (e: unknown) {
     if (e instanceof Error && e.message === 'NO_SUBSCRIPTION') {
@@ -2655,8 +2872,8 @@ app.post('/api/subscription/manage', requireSession, async (req, res) => {
 
 app.get('/api/subscription/status', requireSession, async (req, res) => {
   try {
-    const { user } = req as express.Request & { user: { id: string } };
-    const status = await getSubscriptionStatus(user.id);
+    const { user } = req as express.Request & { user: SafeUser };
+    const status = await getSubscriptionStatus(user.id, user.role);
     res.json(status);
   } catch (e: unknown) {
     console.error('[BFF] Error fetching subscription status:', e);
@@ -2664,39 +2881,99 @@ app.get('/api/subscription/status', requireSession, async (req, res) => {
   }
 });
 
-// ─── Report: Generate PDF ───
+// ─── Report: Generate & Download PDF ───
+
+const REPORTS_DIR = path.resolve(__dirname, '../reports');
+const REPORT_RETENTION_MAX_AGE_MS = 24 * 60 * 60 * 1000;
+const REPORT_RETENTION_MAX_FILES = 200;
+
+async function pruneOldReportFiles(dirPath: string): Promise<void> {
+  try {
+    const entries = await fs.readdir(dirPath, { withFileTypes: true });
+    const pdfStats: Array<{ filePath: string; mtimeMs: number }> = [];
+    const now = Date.now();
+    for (const entry of entries) {
+      if (!entry.isFile() || !entry.name.endsWith('.pdf')) continue;
+      const fullPath = path.join(dirPath, entry.name);
+      const stat = await fs.stat(fullPath).catch(() => null);
+      if (!stat) continue;
+      if (now - stat.mtimeMs > REPORT_RETENTION_MAX_AGE_MS) {
+        await fs.unlink(fullPath).catch(() => {});
+      } else {
+        pdfStats.push({ filePath: fullPath, mtimeMs: stat.mtimeMs });
+      }
+    }
+    if (pdfStats.length > REPORT_RETENTION_MAX_FILES) {
+      pdfStats.sort((a, b) => b.mtimeMs - a.mtimeMs);
+      for (const stale of pdfStats.slice(REPORT_RETENTION_MAX_FILES)) {
+        await fs.unlink(stale.filePath).catch(() => {});
+      }
+    }
+  } catch {
+    // Best-effort cleanup
+  }
+}
 
 app.post('/api/report/generate', requireSession, requireEntitlement('PRO'), async (req, res) => {
   try {
-    const { user } = req as express.Request & { user: { id: string; role: string } };
-    const { sessionId } = req.body;
+    const { user } = req as express.Request & { user: SafeUser };
+    const { sessionId } = req.body as { sessionId?: string };
 
     if (!sessionId) {
       return res.status(400).json({ error: 'SESSION_ID_REQUIRED' });
     }
+    if (!isValidUuid(sessionId)) {
+      return res.status(400).json({ error: 'INVALID_SESSION_ID' });
+    }
 
-    const session = await prisma.comparisonSession.findUnique({
+    const rateCheck = await consumePdfUserRateLimit(user.id);
+    if (!rateCheck.allowed) {
+      if (rateCheck.retryAfterSeconds) {
+        res.setHeader('Retry-After', String(rateCheck.retryAfterSeconds));
+      }
+      return res.status(429).json({
+        error: 'PDF_RATE_LIMIT_EXCEEDED',
+        retryAfterSeconds: rateCheck.retryAfterSeconds ?? 60,
+      });
+    }
+
+    const tenantPrisma = forTenant(user.id, user.role);
+    const session = await tenantPrisma.comparisonSession.findUnique({
       where: { id: sessionId },
       include: { workspace: { select: { studentId: true, counselorId: true } } },
     });
     if (!session) {
       return res.status(404).json({ error: 'NOT_FOUND' });
     }
-    if (session.workspace.studentId !== user.id && session.workspace.counselorId !== user.id) {
+    if (
+      session.workspace.studentId !== user.id &&
+      session.workspace.counselorId !== user.id &&
+      user.role !== 'ADMIN'
+    ) {
       return res.status(403).json({ error: 'FORBIDDEN' });
     }
 
-    const pdfBuffer = await generateComparisonPdf(sessionId, prisma);
-    const reportsDir = path.join(__dirname, '../reports');
-    await fs.mkdir(reportsDir, { recursive: true });
-    const pdfPath = path.join(reportsDir, `${sessionId}.pdf`);
+    const pdfBuffer = await pdfConcurrencyLimit(() => generateComparisonPdf(sessionId, tenantPrisma));
+    await fs.mkdir(REPORTS_DIR, { recursive: true });
+    const pdfPath = path.resolve(REPORTS_DIR, `${sessionId}.pdf`);
+    if (!pdfPath.startsWith(REPORTS_DIR + path.sep)) {
+      return res.status(400).json({ error: 'INVALID_REPORT_PATH' });
+    }
     await fs.writeFile(pdfPath, pdfBuffer);
+    void pruneOldReportFiles(REPORTS_DIR);
 
-    const report = await prisma.reportGeneration.upsert({
+    let report = await tenantPrisma.reportGeneration.upsert({
       where: { sessionId_generatedBy: { sessionId, generatedBy: user.id } },
-      create: { sessionId, generatedBy: user.id, pdfUrl: `/api/report/${sessionId}/download` },
-      update: { pdfUrl: `/api/report/${sessionId}/download`, generatedAt: new Date() },
+      create: { id: crypto.randomUUID(), sessionId, generatedBy: user.id, pdfUrl: '' },
+      update: { generatedAt: new Date() },
     });
+    const canonicalPdfUrl = `/api/report/${report.id}/download`;
+    if (report.pdfUrl !== canonicalPdfUrl) {
+      report = await tenantPrisma.reportGeneration.update({
+        where: { id: report.id },
+        data: { pdfUrl: canonicalPdfUrl },
+      });
+    }
 
     res.json({
       reportId: report.id,
@@ -2709,25 +2986,37 @@ app.post('/api/report/generate', requireSession, requireEntitlement('PRO'), asyn
   }
 });
 
-// ─── Report: Download PDF ───
-
 app.get('/api/report/:reportId/download', requireSession, async (req, res) => {
   try {
-    const { user } = req as express.Request & { user: { id: string } };
-    const report = await prisma.reportGeneration.findUnique({
-      where: { id: req.params.reportId },
+    const { user } = req as express.Request & { user: SafeUser };
+    const { reportId } = req.params;
+    if (!isValidUuid(reportId)) {
+      return res.status(400).json({ error: 'INVALID_REPORT_ID' });
+    }
+
+    const tenantPrisma = forTenant(user.id, user.role);
+    const report = await tenantPrisma.reportGeneration.findUnique({
+      where: { id: reportId },
       include: { session: { include: { workspace: true } } },
     });
     if (!report) {
       return res.status(404).json({ error: 'NOT_FOUND' });
     }
-    if (report.generatedBy !== user.id && report.session.workspace.studentId !== user.id) {
+    if (
+      report.generatedBy !== user.id &&
+      report.session.workspace.studentId !== user.id &&
+      report.session.workspace.counselorId !== user.id &&
+      user.role !== 'ADMIN'
+    ) {
       return res.status(403).json({ error: 'FORBIDDEN' });
     }
-    if (!/^[0-9a-f-]{36}$/.test(report.sessionId)) {
+    if (!isValidUuid(report.sessionId)) {
       return res.status(400).json({ error: 'INVALID_SESSION_ID' });
     }
-    const pdfPath = path.join(__dirname, '../reports', `${report.sessionId}.pdf`);
+    const pdfPath = path.resolve(REPORTS_DIR, `${report.sessionId}.pdf`);
+    if (!pdfPath.startsWith(REPORTS_DIR + path.sep)) {
+      return res.status(400).json({ error: 'INVALID_REPORT_PATH' });
+    }
     try {
       await fs.access(pdfPath);
     } catch {
@@ -2735,6 +3024,7 @@ app.get('/api/report/:reportId/download', requireSession, async (req, res) => {
     }
     res.setHeader('Content-Type', 'application/pdf');
     res.setHeader('Content-Disposition', `attachment; filename="CollegeFlow-${report.sessionId}.pdf"`);
+    res.setHeader('Cache-Control', 'private, no-store');
     res.sendFile(pdfPath);
   } catch (e: unknown) {
     console.error('[BFF] Error downloading report:', e);
@@ -2742,17 +3032,51 @@ app.get('/api/report/:reportId/download', requireSession, async (req, res) => {
   }
 });
 
-// Serve static assets in production mode
+// Serve static assets in production mode (with index: false so SPA routes receive CSP nonces)
 const distPath = path.resolve(__dirname, '../dist');
-app.use(express.static(distPath));
+const indexHtmlPath = path.join(distPath, 'index.html');
+let cachedIndexHtmlTemplate: string | null = null;
 
-// Route all other GET requests to client's index.html to support SPA routing
+app.use(express.static(distPath, { index: false }));
+
 app.get('*', (req, res, next) => {
-  // Bypasses static API requests if they aren't matching
   if (req.path.startsWith('/api')) {
     return next();
   }
-  res.sendFile(path.join(distPath, 'index.html'));
+  try {
+    let template = IS_PROD ? cachedIndexHtmlTemplate : null;
+    if (!template) {
+      template = readFileSync(indexHtmlPath, 'utf-8');
+      if (IS_PROD) {
+        cachedIndexHtmlTemplate = template;
+      }
+    }
+    const nonce = typeof res.locals.cspNonce === 'string' ? res.locals.cspNonce : '';
+    const htmlWithNonce = nonce
+      ? template.replace(/<script\b/gi, `<script nonce="${nonce}"`)
+      : template;
+    res.setHeader('Cache-Control', 'private, no-store');
+    res.setHeader('Content-Type', 'text/html; charset=utf-8');
+    res.send(htmlWithNonce);
+  } catch (err) {
+    next(err);
+  }
+});
+
+// Global error handler (sanitized JSON responses; never expose stack traces)
+app.use((err: unknown, _req: express.Request, res: express.Response, next: express.NextFunction) => {
+  if (res.headersSent) {
+    return next(err);
+  }
+  const typedErr = err as { status?: number; type?: string };
+  if (typedErr?.type === 'entity.too.large' || typedErr?.status === 413) {
+    return res.status(413).json({ error: 'PAYLOAD_TOO_LARGE' });
+  }
+  if (typedErr?.type === 'entity.parse.failed' || (err instanceof SyntaxError && typedErr?.status === 400)) {
+    return res.status(400).json({ error: 'BAD_REQUEST' });
+  }
+  console.error('[BFF] Unhandled error:', err);
+  return res.status(500).json({ error: 'INTERNAL_SERVER_ERROR' });
 });
 
 // Run server

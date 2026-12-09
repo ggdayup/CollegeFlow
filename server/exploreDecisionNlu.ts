@@ -26,6 +26,7 @@ import {
   type DecisionAnswer,
   type DecisionQuestion,
   type DecisionTelemetry,
+  type DecisionUsage,
   type NoulAnswer,
   type ScoreAnswer,
 } from './decisionClient.ts';
@@ -64,6 +65,7 @@ export interface ExploreDecisionNluInput {
   timeoutMs?: number;
   maxRetries?: number;
   fetchImpl?: typeof fetch;
+  signal?: AbortSignal;
 }
 
 export type ImpliedFamilyContext = AidPerspective | 'unspecified';
@@ -96,6 +98,7 @@ export interface ExploreDecisionResult {
   needsConceptExplanationProb?: number;
   axisRelevanceScores?: Partial<Record<GuidedSplitAxis, number>>;
   telemetry: DecisionTelemetry;
+  usage?: DecisionUsage;
   rawAnswers: Record<string, DecisionAnswer> | null;
 }
 
@@ -700,9 +703,9 @@ function summarizeActiveCriteriaForContext(criteria?: ExtractedExploreCriteria):
 export function buildExploreDecisionInputText(input: ExploreDecisionNluInput): string {
   const surface = input.surface === 'explore' ? 'explore' : 'home';
   const hasVisibleSchools = Boolean(input.hasVisibleSchools);
-  const recentLines = (input.recentMessages ?? [])
-    .slice(-4, -1)
-    .map((m) => `${m.role.toUpperCase()}: ${m.content.trim().slice(0, 220)}`)
+  const priorTurns = (input.recentMessages ?? []).slice(-12, -1);
+  const recentLines = priorTurns
+    .map((m) => `${m.role.toUpperCase()}: ${m.content.trim().slice(0, 300)}`)
     .filter(Boolean);
 
   const sections = [
@@ -954,7 +957,7 @@ export function parseExploreDecisionAnswers(
     cipChoice &&
     cipChoice.choice !== 'none' &&
     cipChoice.confidence >= DECISION_NLU_THRESHOLDS.choiceFacet &&
-    CIP_2DIGIT_DICTIONARY[cipChoice.choice]
+    Object.hasOwn(CIP_2DIGIT_DICTIONARY, cipChoice.choice)
   ) {
     patch.cip = cipChoice.choice;
   }
@@ -1159,6 +1162,7 @@ export async function runExploreDecisionNlu(
     timeoutMs: input.timeoutMs,
     maxRetries: input.maxRetries ?? 0,
     fetchImpl: input.fetchImpl,
+    signal: input.signal,
   });
 
   if (!response.ok || !response.answers) {
@@ -1189,9 +1193,13 @@ export async function runExploreDecisionNlu(
       needsConceptExplanationProb: 0,
       axisRelevanceScores: {},
       telemetry: response.telemetry,
+      usage: response.usage,
       rawAnswers: null,
     };
   }
 
-  return parseExploreDecisionAnswers(response.answers, response.telemetry);
+  return {
+    ...parseExploreDecisionAnswers(response.answers, response.telemetry),
+    usage: response.usage,
+  };
 }

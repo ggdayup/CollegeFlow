@@ -26,7 +26,10 @@ export default function BookmarksTab({ language }: BookmarksTabProps) {
   }, []);
 
   const remove = async (id: string) => {
-    await fetch(`/api/users/me/saved-items/${id}`, { method: 'DELETE', credentials: 'include' });
+    await fetch(`/api/users/me/saved-items/${encodeURIComponent(id)}`, {
+      method: 'DELETE',
+      credentials: 'include',
+    });
     setItems(prev => prev.filter(item => item.id !== id));
   };
 

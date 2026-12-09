@@ -66,7 +66,7 @@ interface ComparisonPageProps {
   language?: ExploreLanguage;
 }
 
-const MAX_COMPARE_SCHOOLS = 12;
+const MAX_COMPARE_SCHOOLS = 6;
 
 const TARGET_CIP_OPTIONS: ReadonlyArray<{ code: string; labelZh: string; labelEn: string }> = [
   { code: '', labelZh: '不限目标专业', labelEn: 'All Subjects' },

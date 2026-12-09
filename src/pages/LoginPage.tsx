@@ -3,7 +3,7 @@
  * @adr-decision: [ADR-007] Dynamically order auth providers by active locale (`en` vs `zh`/`zht`) and runtime capabilities from `GET /api/auth/providers`.
  */
 import { useState, useEffect, FormEvent } from 'react';
-import { useNavigate, Link } from 'react-router-dom';
+import { useNavigate, useSearchParams, Link } from 'react-router-dom';
 import {
   Sparkles,
   Mail,
@@ -16,6 +16,7 @@ import {
   CheckCircle2,
 } from 'lucide-react';
 import { localize } from '../utils/exploreDisplay';
+import { isSafeRelativeRedirect } from '../utils/safeUrl';
 import {
   DEFAULT_AUTH_CAPABILITIES,
   fetchAuthProviders,
@@ -73,7 +74,9 @@ export default function LoginPage({ language: propLanguage = 'zh', setLanguage }
   const [verificationEmail, setVerificationEmail] = useState('');
   const [loading, setLoading] = useState(false);
   const [loadingProvider, setLoadingProvider] = useState<SocialProviderId | null>(null);
+  const [searchParams] = useSearchParams();
   const navigate = useNavigate();
+  const redirectTarget = isSafeRelativeRedirect(searchParams.get('redirect')) ?? '/';
 
   useEffect(() => {
     let active = true;
@@ -108,7 +111,7 @@ export default function LoginPage({ language: propLanguage = 'zh', setLanguage }
     setError('');
     setNotice('');
     setLoadingProvider(provider);
-    const result = await startSocialSignIn(provider, `${window.location.origin}/`);
+    const result = await startSocialSignIn(provider, `${window.location.origin}${redirectTarget}`);
     if (!result.ok) {
       setError(result.error || t('第三方登录初始化失败，请重试。', 'Unable to start social sign-in.'));
       setLoadingProvider(null);
@@ -158,7 +161,7 @@ export default function LoginPage({ language: propLanguage = 'zh', setLanguage }
       setError(res.error || t('验证码无效或已过期。', 'Invalid or expired verification code.'));
       return;
     }
-    navigate('/');
+    navigate(redirectTarget);
     window.location.reload();
   };
 
@@ -192,7 +195,7 @@ export default function LoginPage({ language: propLanguage = 'zh', setLanguage }
       setError(res.error || t('短信验证码无效或已过期。', 'Invalid or expired SMS code.'));
       return;
     }
-    navigate('/');
+    navigate(redirectTarget);
     window.location.reload();
   };
 
@@ -202,13 +205,6 @@ export default function LoginPage({ language: propLanguage = 'zh', setLanguage }
     setNotice('');
     setVerificationEmail('');
     setLoading(true);
-
-    // TODO: demo@college.edu bypass — remove after full session migration
-    if (email.toLowerCase() === 'demo@college.edu') {
-      setLoading(false);
-      navigate('/');
-      return;
-    }
 
     try {
       const res = await fetch('/api/auth/sign-in/email', {
@@ -230,7 +226,7 @@ export default function LoginPage({ language: propLanguage = 'zh', setLanguage }
         return;
       }
 
-      navigate('/');
+      navigate(redirectTarget);
       window.location.reload();
     } catch {
       setError(t('网络异常，请稍后重试。', 'Network error. Please try again.'));

@@ -2,8 +2,9 @@
  * PDF report generation using @react-pdf/renderer.
  * Generates branded comparison reports for student workspace.
  */
-import { Document, Page, Text, View, StyleSheet, pdf, Font } from '@react-pdf/renderer';
+import { Document, Page, Text, View, StyleSheet, renderToBuffer, Font } from '@react-pdf/renderer';
 import type { PrismaClient } from '@prisma/client';
+import type { TenantPrismaClient } from './prismaRls';
 
 interface PdfMetricRow {
   metricKey: string;
@@ -108,7 +109,10 @@ interface ComparisonData {
   counselorName?: string;
 }
 
-export async function generateComparisonPdf(sessionId: string, prisma: PrismaClient): Promise<Buffer> {
+export async function generateComparisonPdf(
+  sessionId: string,
+  prisma: PrismaClient | TenantPrismaClient
+): Promise<Buffer> {
   // Fetch session
   const session = await prisma.comparisonSession.findUnique({
     where: { id: sessionId },
@@ -129,8 +133,9 @@ export async function generateComparisonPdf(sessionId: string, prisma: PrismaCli
   if (!session) throw new Error(`Comparison session not found: ${sessionId}`);
 
   // Build comparison data
-  const dp = (session as PdfSession).workspace.decisionProfile;
-  const options = (session as PdfSession).options.map((opt) => {
+  const typedSession = session as unknown as PdfSession;
+  const dp = typedSession.workspace.decisionProfile;
+  const options = typedSession.options.map((opt) => {
     const ipedsMetrics: PdfMetricRow[] = opt.university.institutionMetrics || [];
     const getMetric = (key: string): number | null => {
       const m = ipedsMetrics.find((x) => x.metricKey === key);
@@ -278,7 +283,7 @@ export async function generateComparisonPdf(sessionId: string, prisma: PrismaCli
     </Document>
   );
 
-  return pdf(doc).toBuffer();
+  return renderToBuffer(doc);
 }
 
 function computeFit(_universityName: string, dp: PdfDecisionProfile | null) {

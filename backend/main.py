@@ -93,11 +93,15 @@ async def lifespan(_app: FastAPI):
     yield
 
 
+_is_dev = _get_runtime_env() == "development"
 app = FastAPI(
     title="College Major Catalog Crawler API",
     description="Microservice to scrape university catalogs, prune DOM content, and extract structured curricula via Gemini.",
     version="1.0.0",
     lifespan=lifespan,
+    docs_url="/docs" if _is_dev else None,
+    redoc_url="/redoc" if _is_dev else None,
+    openapi_url="/openapi.json" if _is_dev else None,
     dependencies=[Depends(verify_internal_secret)],
 )
 

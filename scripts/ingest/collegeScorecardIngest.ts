@@ -36,7 +36,7 @@ async function runIngestion() {
 
   console.log('================================================================');
   console.log('🚀 U.S. College Scorecard & IPEDS API Ingestion Runner');
-  console.log(`📁 Target File: src/ingest/collegeScorecardIngest.ts`);
+  console.log(`📁 Target File: scripts/ingest/collegeScorecardIngest.ts`);
   console.log(`🔄 Mode: ${isDryRun ? '🧪 DRY-RUN (Console Output Only)' : '💾 PRODUCTION (Write to PostgreSQL DB)'}`);
   console.log(`🔑 API Key: ${process.env.SCORECARD_API_KEY ? 'Custom Key Detected' : 'DEMO_KEY (Public Limit)'}`);
   console.log('================================================================\n');

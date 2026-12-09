@@ -19,6 +19,8 @@ __pycache__/
 .env
 .env.local
 .env.*.local
+deploy/db/pgbouncer/userlist.txt
+deploy/db/redis/users.acl.local
 *.pem
 .DS_Store
 *.swp

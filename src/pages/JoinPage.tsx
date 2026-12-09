@@ -12,8 +12,10 @@ export default function JoinPage() {
   const [inviteInfo, setInviteInfo] = useState<{
     workspaceId: string;
     inviteAccepted: boolean;
-    counselorName: string;
-    counselorEmail: string;
+    counselorName: string | null;
+    counselorEmail?: string | null;
+    counselorSpecialty?: string | null;
+    inviteExpiresAt?: string | null;
   } | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -26,7 +28,7 @@ export default function JoinPage() {
       return;
     }
 
-    fetch(`/api/student/invite/${token}`)
+    fetch(`/api/student/invite/${encodeURIComponent(token)}`, { credentials: 'include' })
       .then(r => r.json())
       .then(data => {
         if (data.error) {
@@ -40,10 +42,10 @@ export default function JoinPage() {
   }, [token]);
 
   const handleAccept = async () => {
-    if (!token || !inviteInfo?.inviteAccepted === false) return;
+    if (!token || !inviteInfo || inviteInfo.inviteAccepted) return;
     setAccepting(true);
     try {
-      const res = await fetch(`/api/student/invite/${token}/accept`, {
+      const res = await fetch(`/api/student/invite/${encodeURIComponent(token)}/accept`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         credentials: 'include',

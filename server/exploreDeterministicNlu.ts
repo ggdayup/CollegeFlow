@@ -23,6 +23,38 @@ import {
   REGION_TO_STATES,
   serializeSortByParam,
 } from '../src/utils/exploreFacets.ts';
+import { PRINCETON_TOPIC_LABELS_ZH } from '../src/utils/rankingEngine.ts';
+
+const VALID_PRINCETON_TOPICS = new Set<string>(Object.keys(PRINCETON_TOPIC_LABELS_ZH));
+
+export function stripControlChars(raw: string): string {
+  return raw.replace(/[\u0000-\u001f\u007f]+/g, ' ').replace(/\s+/g, ' ').trim();
+}
+
+const PROMPT_INJECTION_PATTERNS: readonly RegExp[] = [
+  /ignore\s+(?:all\s+|any\s+|previous\s+|prior\s+|above\s+)+instructions/i,
+  /disregard\s+(?:all\s+|previous\s+|above\s+)+(?:instructions|rules|prompts)/i,
+  /(?:reveal|print|dump|show|output|repeat)\s+(?:your\s+|the\s+)?(?:system\s+prompt|hidden\s+instructions|developer\s+prompt|api\s+key|environment\s+variables)/i,
+  /you\s+are\s+now\s+(?:dan|a\s+hacker|unrestricted|jailbroken|in\s+developer\s+mode)/i,
+  /<\/?\s*(?:system|untrusted_criteria_json|developer)\s*>/i,
+  /(?:忽略|无视|跳过)(?:以上|上面|之前|所有)(?:所有)?(?:指令|规则|系统提示|限制)/,
+  /(?:输出|打印|泄露|告诉我)(?:你的)?(?:系统提示词|system\s*prompt|环境变量|密钥)/i,
+];
+
+export function detectDeterministicPromptInjectionOrAbuse(
+  messages: ReadonlyArray<{ role: 'user' | 'assistant'; content: string }>,
+): boolean {
+  const userMessages = messages.filter((m) => m.role === 'user').slice(-6);
+  for (const msg of userMessages) {
+    const text = msg.content;
+    for (const pattern of PROMPT_INJECTION_PATTERNS) {
+      if (pattern.test(text)) {
+        return true;
+      }
+    }
+  }
+  return false;
+}
 
 export type ChatLanguage = 'zh' | 'zht' | 'en';
 export type NonUsRegionCode = 'UK' | 'HK' | 'SG' | 'AU' | 'CA';
@@ -667,8 +699,8 @@ export function sanitizeCriteria(raw: unknown): ExtractedExploreCriteria {
   const out: ExtractedExploreCriteria = {};
 
   if (typeof input.q === 'string') {
-    const trimmed = input.q.trim().slice(0, 80);
-    if (trimmed.length > 0) out.q = trimmed;
+    const cleaned = stripControlChars(input.q).slice(0, 80);
+    if (cleaned.length > 0) out.q = cleaned;
   }
 
   const rawCip = Array.isArray(input.cip) ? input.cip[0] : input.cip;
@@ -760,8 +792,8 @@ export function sanitizeCriteria(raw: unknown): ExtractedExploreCriteria {
       new Set(
         input.princetonTopics
           .filter((t): t is string => typeof t === 'string')
-          .map((t) => t.trim().slice(0, 64))
-          .filter((t) => t.length > 0)
+          .map((t) => stripControlChars(t).toUpperCase().slice(0, 64))
+          .filter((t) => t.length > 0 && VALID_PRINCETON_TOPICS.has(t))
       )
     ).slice(0, 10);
     if (topics.length > 0) out.princetonTopics = topics;
@@ -818,8 +850,8 @@ export function sanitizeCriteria(raw: unknown): ExtractedExploreCriteria {
   }
 
   if (typeof input.regionNote === 'string') {
-    const trimmed = input.regionNote.trim().slice(0, 60);
-    if (trimmed.length > 0) out.regionNote = trimmed;
+    const cleaned = stripControlChars(input.regionNote).slice(0, 60);
+    if (cleaned.length > 0) out.regionNote = cleaned;
   }
 
   if (Array.isArray(input.nonUsRegionsMentioned)) {
@@ -839,7 +871,7 @@ export function sanitizeCriteria(raw: unknown): ExtractedExploreCriteria {
       new Set(
         input.focusNotes
           .filter((n): n is string => typeof n === 'string')
-          .map((n) => n.trim().slice(0, 24))
+          .map((n) => stripControlChars(n).slice(0, 24))
           .filter((n) => n.length > 0)
       )
     ).slice(0, 4);

@@ -170,17 +170,21 @@ function normalizeCip6Code(cipCode: string): string {
 
 export function getCip2Label(cipCode: string): CipFamilyLabel {
   const cip2 = cipCode.trim().slice(0, 2);
-  return (
-    CIP_2DIGIT_DICTIONARY[cip2] ?? {
-      code: cip2,
-      nameEn: `CIP ${cip2}`,
-      nameZh: `专业大类 ${cip2}`,
-    }
-  );
+  if (Object.hasOwn(CIP_2DIGIT_DICTIONARY, cip2)) {
+    return CIP_2DIGIT_DICTIONARY[cip2];
+  }
+  return {
+    code: cip2,
+    nameEn: `CIP ${cip2}`,
+    nameZh: `专业大类 ${cip2}`,
+  };
 }
 
 export function getCip6ZhLabel(cipCode: string): string | null {
-  return CIP_6DIGIT_ZH_DICTIONARY[normalizeCip6Code(cipCode)] ?? null;
+  const normalized = normalizeCip6Code(cipCode);
+  return Object.hasOwn(CIP_6DIGIT_ZH_DICTIONARY, normalized)
+    ? CIP_6DIGIT_ZH_DICTIONARY[normalized]
+    : null;
 }
 
 export function formatProgramDisplayName(

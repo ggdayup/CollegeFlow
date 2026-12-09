@@ -10,6 +10,7 @@ import { useUniversityNavigator } from './useUniversityNavigator';
 import { useEntitlements } from '../utils/useEntitlements';
 import { useSession } from '../utils/useSession';
 import FrostedGlass from './FrostedGlass';
+import DataSourceBadge from './DataSourceBadge';
 import { toTraditional } from '../utils/chineseLocalization';
 import { 
   Search, 
@@ -1199,15 +1200,12 @@ export default function UniversityNavigator({ language, onLinkNationalMajor }: U
                                     {(m.sourceUrl || m.nationalMajorId) && (
                                       <div className="mt-4 flex flex-col sm:flex-row gap-2">
                                         {m.sourceUrl && (
-                                          <a
-                                            href={m.sourceUrl}
-                                            target="_blank"
-                                            rel="noopener noreferrer"
-                                            className="flex-1 bg-blue-50/50 hover:bg-blue-100/70 text-blue-700 py-2 px-3 rounded-xl border border-blue-100 text-[10px] font-extrabold flex items-center justify-center gap-1.5 transition-all duration-300 hover:shadow-xs active:scale-[0.98]"
-                                          >
-                                            <BookOpen className="w-3.5 h-3.5 text-blue-600 shrink-0 animate-pulse" />
-                                            <span>{language === 'zh' ? '查阅官方大纲' : language === 'zht' ? '查閱官方大綱' : 'Verify Catalog'}</span>
-                                          </a>
+                                          <DataSourceBadge
+                                            language={language}
+                                            variant="pill"
+                                            prefixText={language === 'zh' ? '官方大纲已收录' : language === 'zht' ? '官方大綱已收錄' : 'Catalog Verified'}
+                                            className="flex-1 justify-center py-2 px-3 rounded-xl text-[10px] font-extrabold"
+                                          />
                                         )}
                                         {m.nationalMajorId && (
                                           <button
@@ -1289,15 +1287,12 @@ export default function UniversityNavigator({ language, onLinkNationalMajor }: U
                             {(m.sourceUrl || m.nationalMajorId) && (
                               <div className="mt-4 flex flex-col sm:flex-row gap-2">
                                 {m.sourceUrl && (
-                                  <a
-                                    href={m.sourceUrl}
-                                    target="_blank"
-                                    rel="noopener noreferrer"
-                                    className="flex-1 bg-blue-50/50 hover:bg-blue-100/70 text-blue-700 py-2 px-3 rounded-xl border border-blue-100 text-[10px] font-extrabold flex items-center justify-center gap-1.5 transition-all duration-300 hover:shadow-xs active:scale-[0.98]"
-                                  >
-                                    <BookOpen className="w-3.5 h-3.5 text-blue-600 shrink-0 animate-pulse" />
-                                    <span>{language === 'zh' ? '查阅官方大纲' : language === 'zht' ? '查閱官方大綱' : 'Verify Catalog'}</span>
-                                  </a>
+                                  <DataSourceBadge
+                                    language={language}
+                                    variant="pill"
+                                    prefixText={language === 'zh' ? '官方大纲已收录' : language === 'zht' ? '官方大綱已收錄' : 'Catalog Verified'}
+                                    className="flex-1 justify-center py-2 px-3 rounded-xl text-[10px] font-extrabold"
+                                  />
                                 )}
                                 {m.nationalMajorId && (
                                   <button

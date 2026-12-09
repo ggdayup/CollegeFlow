@@ -112,7 +112,7 @@ export default function AdminUserManagement() {
       if (userTypeFilter) params.set('userType', userTypeFilter);
       if (verifiedFilter) params.set('emailVerified', verifiedFilter);
 
-      const res = await fetch(`${API}?${params}`);
+      const res = await fetch(`${API}?${params}`, { credentials: 'include' });
       if (!res.ok) throw new Error(`HTTP ${res.status}`);
       const json = await res.json();
       setData(json);
@@ -138,7 +138,9 @@ export default function AdminUserManagement() {
   const fetchSubHistory = useCallback(async (userId: string) => {
     setSubHistoryLoading(true);
     try {
-      const res = await fetch(`${API}/${userId}/subscription-history`);
+      const res = await fetch(`${API}/${encodeURIComponent(userId)}/subscription-history`, {
+        credentials: 'include',
+      });
       if (!res.ok) throw new Error(`HTTP ${res.status}`);
       const json = await res.json();
       setSubHistory(json.history || []);
@@ -159,7 +161,7 @@ export default function AdminUserManagement() {
     setHistoryCollapsed(false);
     setDetailLoading(true);
     try {
-      const res = await fetch(`${API}/${user.id}`);
+      const res = await fetch(`${API}/${encodeURIComponent(user.id)}`, { credentials: 'include' });
       if (!res.ok) throw new Error(`HTTP ${res.status}`);
       const userData = await res.json();
       setDetailData(userData);
@@ -182,9 +184,10 @@ export default function AdminUserManagement() {
   const updateRole = useCallback(async (userId: string, role: string) => {
     setActionLoading(`role-${userId}`);
     try {
-      const res = await fetch(`${API}/${userId}/role`, {
+      const res = await fetch(`${API}/${encodeURIComponent(userId)}/role`, {
         method: 'PATCH',
         headers: { 'Content-Type': 'application/json' },
+        credentials: 'include',
         body: JSON.stringify({ role }),
       });
       if (!res.ok) { const e = await res.json(); throw new Error(e.error || 'Failed'); }
@@ -204,9 +207,10 @@ export default function AdminUserManagement() {
   const toggleDisabled = useCallback(async (userId: string, disabled: boolean) => {
     setActionLoading(`disable-${userId}`);
     try {
-      const res = await fetch(`${API}/${userId}/disable`, {
+      const res = await fetch(`${API}/${encodeURIComponent(userId)}/disable`, {
         method: 'PATCH',
         headers: { 'Content-Type': 'application/json' },
+        credentials: 'include',
         body: JSON.stringify({ disabled }),
       });
       if (!res.ok) { const e = await res.json(); throw new Error(e.error || 'Failed'); }
@@ -231,9 +235,10 @@ export default function AdminUserManagement() {
     }
     setActionLoading(`password-${detailData.id}`);
     try {
-      const res = await fetch(`${API}/${detailData.id}/reset-password`, {
+      const res = await fetch(`${API}/${encodeURIComponent(detailData.id)}/reset-password`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
+        credentials: 'include',
         body: JSON.stringify({ newPassword }),
       });
       if (!res.ok) { const e = await res.json(); throw new Error(e.error || 'Failed'); }
@@ -246,11 +251,15 @@ export default function AdminUserManagement() {
     }
   }, [detailData, newPassword, showToast]);
 
-  // Generate random password
+  // Generate CSPRNG random password
   const generatePassword = useCallback(() => {
     const chars = 'ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz23456789!@#$%';
+    const randomBuf = new Uint32Array(14);
+    window.crypto.getRandomValues(randomBuf);
     let pw = '';
-    for (let i = 0; i < 14; i++) pw += chars[Math.floor(Math.random() * chars.length)];
+    for (let i = 0; i < randomBuf.length; i++) {
+      pw += chars[randomBuf[i] % chars.length];
+    }
     setNewPassword(pw);
     setShowPassword(true);
   }, []);
@@ -259,9 +268,10 @@ export default function AdminUserManagement() {
   const updateSubscription = useCallback(async (userId: string, updates: { subscriptionStatus?: string; subscriptionEndsAt?: string }) => {
     setSubStatusUpdating(true);
     try {
-      const res = await fetch(`${API}/${userId}/subscription`, {
+      const res = await fetch(`${API}/${encodeURIComponent(userId)}/subscription`, {
         method: 'PATCH',
         headers: { 'Content-Type': 'application/json' },
+        credentials: 'include',
         body: JSON.stringify(updates),
       });
       if (!res.ok) { const e = await res.json(); throw new Error(e.error || 'Failed'); }
@@ -282,9 +292,10 @@ export default function AdminUserManagement() {
   const grantTrial = useCallback(async (userId: string) => {
     setTrialGranting(true);
     try {
-      const res = await fetch(`${API}/${userId}/trial`, {
+      const res = await fetch(`${API}/${encodeURIComponent(userId)}/trial`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
+        credentials: 'include',
       });
       if (!res.ok) { const e = await res.json(); throw new Error(e.error || 'Failed'); }
       showToast('14-day trial granted');
@@ -587,6 +598,7 @@ export default function AdminUserManagement() {
                         <option value="GUEST">GUEST</option>
                         <option value="FREE">FREE</option>
                         <option value="PRO">PRO</option>
+                        <option value="COUNSELOR">COUNSELOR</option>
                         <option value="ADMIN">ADMIN</option>
                       </select>
                       {actionLoading === `role-${detailData.id}` && (

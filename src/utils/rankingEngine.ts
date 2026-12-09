@@ -271,7 +271,9 @@ export function getPrincetonTopicLabel(
     .toUpperCase()
     .replace(/[^A-Z0-9]+/g, '_')
     .replace(/^_|_$/g, '');
-  return PRINCETON_TOPIC_LABELS_ZH[normalized] ?? fallbackEn;
+  return Object.hasOwn(PRINCETON_TOPIC_LABELS_ZH, normalized)
+    ? PRINCETON_TOPIC_LABELS_ZH[normalized]
+    : fallbackEn;
 }
 
 export function getNicheGradeOrder(grade: string | null | undefined): number | null {
@@ -279,7 +281,9 @@ export function getNicheGradeOrder(grade: string | null | undefined): number | n
     return null;
   }
   const normalized = grade.trim().toUpperCase();
-  const order = NICHE_GRADE_TO_ORDER[normalized];
+  const order = Object.hasOwn(NICHE_GRADE_TO_ORDER, normalized)
+    ? NICHE_GRADE_TO_ORDER[normalized]
+    : undefined;
   return order ?? null;
 }
 

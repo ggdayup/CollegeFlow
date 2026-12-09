@@ -20,6 +20,7 @@ export default function ResetPasswordPage() {
     if (urlToken) {
       setToken(urlToken);
       setTokenValid(true);
+      window.history.replaceState({}, '', window.location.pathname);
     }
   }, [searchParams]);
 
@@ -48,6 +49,7 @@ export default function ResetPasswordPage() {
       const res = await fetch('/api/auth/reset-password', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
+        credentials: 'include',
         body: JSON.stringify({
           token,
           newPassword: password,

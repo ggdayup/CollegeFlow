@@ -1,6 +1,7 @@
 /**
  * @intent: Frontend client helpers for multi-channel Better Auth flows (OAuth, Email OTP, Phone OTP, Account Linking) per ADR-007.
  */
+import { assertSafeUrl } from './safeUrl';
 
 export type SocialProviderId = 'google' | 'apple' | 'facebook' | 'wechat';
 
@@ -81,11 +82,12 @@ export async function startSocialSignIn(
       return { ok: false, error: data.message || data.error || `Unable to start ${provider} sign-in.` };
     }
 
-    if (typeof data.url === 'string' && data.url) {
-      window.location.href = data.url;
+    const safeUrl = assertSafeUrl(data.url);
+    if (safeUrl) {
+      window.location.href = safeUrl;
       return { ok: true };
     }
-    return { ok: false, error: 'Missing OAuth redirect URL from server.' };
+    return { ok: false, error: 'Invalid or missing OAuth redirect URL from server.' };
   } catch {
     return { ok: false, error: 'Network error. Please try again.' };
   }
@@ -114,8 +116,12 @@ export async function startSocialAccountLink(
       return { ok: false, error: data.message || data.error || `Unable to link ${provider}.` };
     }
 
+    const safeUrl = assertSafeUrl(data.url);
     if (typeof data.url === 'string' && data.url) {
-      window.location.href = data.url;
+      if (!safeUrl) {
+        return { ok: false, error: 'Invalid redirect URL received from server.' };
+      }
+      window.location.href = safeUrl;
       return { ok: true };
     }
     return { ok: true };

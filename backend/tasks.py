@@ -21,11 +21,12 @@ _SAFE_ID_RE = re.compile(r"^[A-Za-z0-9_-]{1,128}$")
 
 
 def _is_disallowed_ip(ip_obj: ipaddress.IPv4Address | ipaddress.IPv6Address) -> bool:
-    """Return True if the IP address belongs to a private, loopback, link-local, multicast, reserved, or unspecified range."""
+    """Return True if the IP address is non-global or belongs to a private, loopback, link-local, multicast, reserved, or unspecified range."""
     if isinstance(ip_obj, ipaddress.IPv6Address) and ip_obj.ipv4_mapped is not None:
         ip_obj = ip_obj.ipv4_mapped
     return (
-        ip_obj.is_private
+        (not ip_obj.is_global)
+        or ip_obj.is_private
         or ip_obj.is_loopback
         or ip_obj.is_link_local
         or ip_obj.is_reserved
@@ -34,12 +35,11 @@ def _is_disallowed_ip(ip_obj: ipaddress.IPv4Address | ipaddress.IPv6Address) -> 
     )
 
 
-def validate_crawl_url_core(url: str) -> str:
+def validate_and_pin_crawl_url(url: str) -> tuple[str, str]:
     """
-    Validate a registrar crawl URL against SSRF.
+    Validate a registrar crawl URL against SSRF and return `(normalized_url, pinned_ip)`.
     Requires http/https scheme, valid hostname, no embedded credentials,
-    and rejects any resolved private, loopback, link-local, multicast,
-    reserved, or unspecified IP address.
+    and rejects any non-global or resolved private/loopback/CGNAT/reserved IP.
     """
     if not isinstance(url, str) or not url.strip():
         raise ValueError("Crawl URL is required.")
@@ -68,7 +68,7 @@ def validate_crawl_url_core(url: str) -> str:
     if literal_ip is not None:
         if _is_disallowed_ip(literal_ip):
             raise ValueError("Crawl URL targets a disallowed IP range.")
-        return normalized
+        return normalized, str(literal_ip)
 
     # Resolve hostname via DNS and verify every returned IP address
     try:
@@ -80,6 +80,7 @@ def validate_crawl_url_core(url: str) -> str:
     if not addr_infos:
         raise ValueError("Unable to resolve crawl target hostname.")
 
+    pinned_ip: str | None = None
     for _family, _type, _proto, _canonname, sockaddr in addr_infos:
         ip_str = sockaddr[0]
         try:
@@ -89,7 +90,18 @@ def validate_crawl_url_core(url: str) -> str:
 
         if _is_disallowed_ip(ip_obj):
             raise ValueError("Crawl URL resolves to a disallowed IP range.")
+        if pinned_ip is None:
+            pinned_ip = str(ip_obj)
 
+    if not pinned_ip:
+        raise ValueError("Unable to resolve crawl target hostname.")
+
+    return normalized, pinned_ip
+
+
+def validate_crawl_url_core(url: str) -> str:
+    """Validate a registrar crawl URL against SSRF and return the normalized URL."""
+    normalized, _pinned_ip = validate_and_pin_crawl_url(url)
     return normalized
 
 
@@ -146,34 +158,40 @@ def run_pipeline(task_id: str, url: str, association_id: str, celery_task=None):
     """
     safe_task_id = _validate_safe_id(task_id, "task_id")
     safe_association_id = _validate_safe_id(association_id, "association_id")
-    validated_url = validate_crawl_url_core(url)
+    validated_url, pinned_ip = validate_and_pin_crawl_url(url)
 
     current_dir = os.path.dirname(os.path.abspath(__file__))
-    
+
     # 1. Update State: CONNECTED (Spider starting)
     msg = "Connecting to university registrar page..."
     update_local_task_status(safe_task_id, "CONNECTED", 20, msg)
     if celery_task:
         celery_task.update_state(state="CONNECTED", meta={"progress": 20, "message": msg})
-        
+
     # Output file paths
     crawls_dir = os.path.join(current_dir, "data", "crawls")
     os.makedirs(crawls_dir, exist_ok=True)
     crawl_output = _resolve_child_path(crawls_dir, f"{safe_task_id}.json")
-    
+
     # Run Scrapy spider as an isolated subprocess
     spider_script = os.path.join(current_dir, "spiders", "catalog_spider.py")
     scrapy_cmd = [
         "python3", "-m", "scrapy", "runspider", spider_script,
         "-a", f"start_url={validated_url}",
-        "-o", crawl_output
+        "-a", f"pinned_ip={pinned_ip}",
+        "-O", crawl_output,
     ]
-    
-    # Set execution environment to point to backend venv
-    env = os.environ.copy()
+
+    # Build minimal allowlisted env so secrets (DATABASE_URL, GEMINI_API_KEY, etc.) never leak to Scrapy
     venv_bin = os.path.join(current_dir, "venv", "bin")
-    env["PATH"] = f"{venv_bin}:{env.get('PATH', '')}"
-    
+    raw_path = os.environ.get("PATH", "/usr/local/bin:/usr/bin:/bin")
+    env = {
+        "PATH": f"{venv_bin}:{raw_path}",
+    }
+    for key in ("HOME", "LANG", "LC_ALL", "PYTHONPATH", "VIRTUAL_ENV", "SSL_CERT_FILE", "REQUESTS_CA_BUNDLE"):
+        if key in os.environ:
+            env[key] = os.environ[key]
+
     try:
         # Run Scrapy spider with 60 second timeout
         result = subprocess.run(scrapy_cmd, env=env, capture_output=True, text=True, timeout=60)
@@ -252,13 +270,13 @@ def run_pipeline(task_id: str, url: str, association_id: str, celery_task=None):
     curriculums_dir = os.path.join(current_dir, "data", "curriculums")
     os.makedirs(curriculums_dir, exist_ok=True)
     result_file = _resolve_child_path(curriculums_dir, f"{safe_association_id}.json")
-    
+
     with open(result_file, "w") as f:
         json.dump(parsed_curriculum, f, indent=2, ensure_ascii=False)
 
     # Update the UniversityMajorAssociation record with the sourceUrl in the database
     try:
-        from matcher import get_connection
+        from backend.matcher import get_connection
         conn = get_connection(register=False)
         try:
             with conn.cursor() as cur:

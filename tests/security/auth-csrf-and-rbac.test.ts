@@ -7,7 +7,7 @@ import dotenv from 'dotenv';
 import express from 'express';
 import pg from 'pg';
 import { createAuthInstance } from '../../server/auth';
-import { fetchMetadataMiddleware, getSecurityRedis } from '../../server/security';
+import { fetchMetadataMiddleware, getClientRateLimitKey, getSecurityRedis } from '../../server/security';
 import { assertSafeUrl, isSafeRelativeRedirect } from '../../src/utils/safeUrl';
 
 dotenv.config({ path: '.env.local' });
@@ -204,6 +204,41 @@ async function runTests(): Promise<void> {
         await pool.query(`DELETE FROM "User" WHERE email = $1`, [testEmail]).catch(() => {});
         await pool.query(`DELETE FROM verification WHERE identifier LIKE $1`, [`%${testEmail}%`]).catch(() => {});
         await pool.end().catch(() => {});
+      }
+    }
+
+    // 5. Cloudflare CF-Connecting-IP real-IP extraction & TRUST_PROXY_HOPS guard
+    {
+      const prevHops = process.env.TRUST_PROXY_HOPS;
+      try {
+        process.env.TRUST_PROXY_HOPS = '1';
+        const v4Req = {
+          header: (name: string) => (name.toLowerCase() === 'cf-connecting-ip' ? '198.51.100.42' : undefined),
+          ip: '127.0.0.1',
+          socket: { remoteAddress: '127.0.0.1' },
+        } as unknown as express.Request;
+        assert.equal(getClientRateLimitKey(v4Req), '198.51.100.42');
+
+        const v6Req = {
+          header: (name: string) =>
+            name.toLowerCase() === 'cf-connecting-ip' ? '2001:db8:42:ab12::99' : undefined,
+          ip: '::1',
+          socket: { remoteAddress: '::1' },
+        } as unknown as express.Request;
+        assert.equal(getClientRateLimitKey(v6Req), '2001:0db8:0042:ab00::/56');
+
+        const invalidHeaderReq = {
+          header: (name: string) => (name.toLowerCase() === 'cf-connecting-ip' ? 'not-an-ip' : undefined),
+          ip: '203.0.113.55',
+          socket: { remoteAddress: '203.0.113.55' },
+        } as unknown as express.Request;
+        assert.equal(getClientRateLimitKey(invalidHeaderReq), '203.0.113.55');
+
+        process.env.TRUST_PROXY_HOPS = '0';
+        assert.equal(getClientRateLimitKey(v4Req), '127.0.0.1', 'Must ignore cf-connecting-ip when trust proxy is disabled');
+      } finally {
+        if (prevHops === undefined) delete process.env.TRUST_PROXY_HOPS;
+        else process.env.TRUST_PROXY_HOPS = prevHops;
       }
     }
 

@@ -333,12 +333,25 @@ export default function SharedShortlistPage({ language = 'zh' }: SharedShortlist
   const [activeBudgetFilter, setActiveBudgetFilter] = useState<BudgetFit | null>(null);
 
   const [authorName, setAuthorName] = useState<string>(() => loadSavedAuthorName());
-  const [clientId] = useState<string>(() => getOrCreateClientId());
+  const [clientId, setClientId] = useState<string>(() => getOrCreateClientId());
   const [feedbackError, setFeedbackError] = useState<string | null>(null);
   const [submittingReactionKey, setSubmittingReactionKey] = useState<string | null>(null);
   const [commentDrafts, setCommentDrafts] = useState<Record<string, string>>({});
   const [generalCommentDraft, setGeneralCommentDraft] = useState('');
   const [submittingCommentKey, setSubmittingCommentKey] = useState<string | null>(null);
+
+  const persistClientId = useCallback((nextId: string) => {
+    const clean = nextId.trim();
+    if (!clean) return;
+    setClientId(clean);
+    try {
+      if (typeof window !== 'undefined') {
+        window.localStorage.setItem(FAMILY_CLIENT_ID_KEY, clean);
+      }
+    } catch {
+      // Ignore storage write failures
+    }
+  }, []);
 
   const [coCreateMode, setCoCreateMode] = useState(false);
   const [coCreateTitle, setCoCreateTitle] = useState('');
@@ -366,7 +379,10 @@ export default function SharedShortlistPage({ language = 'zh' }: SharedShortlist
       }
 
       setState({ status: 'loading' });
-      fetch(`/api/explore/shortlists/${encodeURIComponent(token.trim())}`, { signal })
+      fetch(`/api/explore/shortlists/${encodeURIComponent(token.trim())}`, {
+        signal,
+        credentials: 'include',
+      })
         .then(async (res) => {
           if (res.status === 404) {
             setState({ status: 'not_found' });
@@ -376,6 +392,9 @@ export default function SharedShortlistPage({ language = 'zh' }: SharedShortlist
             throw new Error(`HTTP ${res.status}`);
           }
           const data = (await res.json()) as SharedShortlistResponse;
+          if (data.viewerClientId) {
+            persistClientId(data.viewerClientId);
+          }
           setState({ status: 'ready', data });
         })
         .catch((err) => {
@@ -436,13 +455,21 @@ export default function SharedShortlistPage({ language = 'zh' }: SharedShortlist
     };
 
     try {
+      const altchaHeaders = await getAltchaHeader();
       const res = await fetch(`/api/explore/shortlists/${encodeURIComponent(token)}/feedback`, {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        credentials: 'include',
+        headers: { 'Content-Type': 'application/json', ...altchaHeaders },
         body: JSON.stringify(payload),
       });
       if (!res.ok) throw new Error(`HTTP ${res.status}`);
-      const json = (await res.json()) as { feedback: SharedShortlistFeedback };
+      const json = (await res.json()) as {
+        feedback: SharedShortlistFeedback;
+        viewerClientId?: string;
+      };
+      if (json.viewerClientId) {
+        persistClientId(json.viewerClientId);
+      }
       setState((prev) =>
         prev.status === 'ready'
           ? { ...prev, data: { ...prev.data, feedback: json.feedback } }
@@ -477,13 +504,21 @@ export default function SharedShortlistPage({ language = 'zh' }: SharedShortlist
     };
 
     try {
+      const altchaHeaders = await getAltchaHeader();
       const res = await fetch(`/api/explore/shortlists/${encodeURIComponent(token)}/feedback`, {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        credentials: 'include',
+        headers: { 'Content-Type': 'application/json', ...altchaHeaders },
         body: JSON.stringify(payload),
       });
       if (!res.ok) throw new Error(`HTTP ${res.status}`);
-      const json = (await res.json()) as { feedback: SharedShortlistFeedback };
+      const json = (await res.json()) as {
+        feedback: SharedShortlistFeedback;
+        viewerClientId?: string;
+      };
+      if (json.viewerClientId) {
+        persistClientId(json.viewerClientId);
+      }
       setState((prev) =>
         prev.status === 'ready'
           ? { ...prev, data: { ...prev.data, feedback: json.feedback } }

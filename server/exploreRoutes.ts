@@ -3161,6 +3161,41 @@ export function createExploreRouter(
     return null;
   }
 
+  function getFeedbackCookieSecret(): string {
+    return process.env.BETTER_AUTH_SECRET?.trim() || 'dev-shortlist-feedback-secret';
+  }
+
+  function signFeedbackActorId(actorId: string): string {
+    const mac = crypto
+      .createHmac('sha256', getFeedbackCookieSecret())
+      .update(actorId)
+      .digest('hex')
+      .slice(0, 32);
+    return `${actorId}.${mac}`;
+  }
+
+  function verifyFeedbackActorCookie(raw: string | null): string | null {
+    if (!raw || typeof raw !== 'string') return null;
+    const dotIdx = raw.lastIndexOf('.');
+    if (dotIdx <= 0) return null;
+    const actorId = raw.slice(0, dotIdx);
+    const sig = raw.slice(dotIdx + 1);
+    if (!/^[A-Za-z0-9_-]{16,40}$/.test(actorId) || !/^[a-f0-9]{32}$/.test(sig)) {
+      return null;
+    }
+    const expected = crypto
+      .createHmac('sha256', getFeedbackCookieSecret())
+      .update(actorId)
+      .digest('hex')
+      .slice(0, 32);
+    const a = Buffer.from(sig, 'utf8');
+    const b = Buffer.from(expected, 'utf8');
+    if (a.length !== b.length || !crypto.timingSafeEqual(a, b)) {
+      return null;
+    }
+    return actorId;
+  }
+
   router.get('/compare', exploreCatalogRateLimiter, async (req, res) => {
     try {
       const idsRaw = typeof req.query.ids === 'string' ? req.query.ids : '';
@@ -3483,6 +3518,9 @@ export function createExploreRouter(
 
       const { tierSummary, balanceHintsZh, balanceHintsEn } = buildShortlistBalance(items, bg);
       const createdAt = row.createdAt instanceof Date ? row.createdAt.toISOString() : String(row.createdAt);
+      const viewerClientId = verifyFeedbackActorCookie(
+        readRequestCookie(req, 'cf_shortlist_fb_actor')
+      );
 
       const response: SharedShortlistResponse = {
         token: row.token,
@@ -3494,6 +3532,7 @@ export function createExploreRouter(
         balanceHintsZh,
         balanceHintsEn,
         feedback,
+        ...(viewerClientId ? { viewerClientId } : {}),
         viewCount: row.viewCount + (countView ? 1 : 0),
         createdAt,
       };
@@ -3573,6 +3612,7 @@ export function createExploreRouter(
     '/shortlists/:token/feedback',
     express.json({ limit: '16kb' }),
     exploreWriteRateLimiter,
+    requireAltcha,
     async (req, res) => {
       const token = typeof req.params.token === 'string' ? req.params.token.trim() : '';
       if (!/^[A-Za-z0-9_-]{6,64}$/.test(token)) {
@@ -3601,10 +3641,13 @@ export function createExploreRouter(
       }
       const reaction = action === 'react' ? parseReactionKind(body?.reaction) : null;
       const commentBody = action === 'comment' ? sanitizeFeedbackCommentBody(body?.body) : '';
-      const clientId =
-        typeof body?.clientId === 'string' && body.clientId.trim()
-          ? body.clientId.trim().slice(0, 64)
-          : authorName;
+      const existingCookieActor = verifyFeedbackActorCookie(
+        readRequestCookie(req, 'cf_shortlist_fb_actor')
+      );
+      const mintedActor = existingCookieActor
+        ? null
+        : crypto.randomBytes(16).toString('base64url');
+      const clientId = existingCookieActor ?? mintedActor!;
 
       if (action === 'react' && (!rawUniId || !reaction)) {
         return res.status(400).json({
@@ -3702,7 +3745,15 @@ export function createExploreRouter(
           [JSON.stringify(feedback), token]
         );
         await client.query('COMMIT');
-        return res.json({ feedback });
+        if (mintedActor) {
+          const signed = signFeedbackActorId(mintedActor);
+          const secureFlag = process.env.NODE_ENV === 'production' ? '; Secure' : '';
+          res.append(
+            'Set-Cookie',
+            `cf_shortlist_fb_actor=${signed}; Path=/api/explore/shortlists; HttpOnly; SameSite=Lax; Max-Age=7776000${secureFlag}`
+          );
+        }
+        return res.json({ feedback, viewerClientId: clientId });
       } catch (err) {
         await client.query('ROLLBACK').catch(() => {});
         console.error('[Explore] Failed to update shared shortlist feedback:', err);

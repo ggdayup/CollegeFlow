@@ -50,6 +50,7 @@ import {
   exploreCatalogRateLimiter,
   extraSecurityHeadersMiddleware,
   fetchMetadataMiddleware,
+  getClientRateLimitKey,
   getSecurityRedis,
   globalApiRateLimiter,
   helmetMiddleware,
@@ -551,8 +552,9 @@ app.use('/api/auth', async (req, res, next) => {
       requestHeaders[key] = Array.isArray(value) ? value.join(', ') : String(value);
     }
   }
-  // Overwrite forwarded client IP headers with normalized socket/trusted-proxy IP to stop rate-limit spoofing
-  const normalizedIp = normalizeClientIp(req.ip || req.socket.remoteAddress);
+  // Overwrite forwarded client IP headers with normalized CF-Connecting-IP / trusted-proxy IP to stop rate-limit spoofing
+  const normalizedIp = getClientRateLimitKey(req);
+  requestHeaders['cf-connecting-ip'] = normalizedIp;
   requestHeaders['x-real-ip'] = normalizedIp;
   requestHeaders['x-forwarded-for'] = normalizedIp;
 

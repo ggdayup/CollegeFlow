@@ -4,6 +4,7 @@
  * @hard-gate: Never trust raw `X-Forwarded-For` without Express `trust proxy`; normalize IPv6 to `/56`; fail closed in production on missing/weak `ALTCHA_HMAC_SECRET`, `BETTER_AUTH_SECRET`, or key reuse; derive ALTCHA replay keys from canonical payload fields.
  */
 import crypto from 'node:crypto';
+import net from 'node:net';
 import express from 'express';
 import helmet from 'helmet';
 import cors from 'cors';
@@ -250,6 +251,14 @@ export function normalizeClientIp(rawIp: string | undefined): string {
 }
 
 export function getClientRateLimitKey(req: express.Request): string {
+  const hops = Number(process.env.TRUST_PROXY_HOPS ?? 1);
+  const trustProxyEnabled = Number.isFinite(hops) && hops >= 1;
+  if (trustProxyEnabled) {
+    const cfIp = req.header('cf-connecting-ip')?.trim();
+    if (cfIp && net.isIP(cfIp) !== 0) {
+      return normalizeClientIp(cfIp);
+    }
+  }
   return normalizeClientIp(req.ip || req.socket.remoteAddress);
 }
 

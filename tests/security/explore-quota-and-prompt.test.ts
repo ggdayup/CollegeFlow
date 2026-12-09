@@ -295,6 +295,30 @@ async function runTests(): Promise<void> {
         const compareRes = await fetch(`${base}/api/explore/compare?ids=a,b,c,d,e,f,g,h`);
         assert.equal(compareRes.status, 200, `Expected 200 on compare query, got ${compareRes.status}`);
         assert.equal(compareRes.headers.get('x-robots-tag'), 'noindex, nofollow');
+
+        const prevAltchaDisabled = process.env.ALTCHA_DISABLED;
+        delete process.env.ALTCHA_DISABLED;
+        try {
+          const feedbackRes = await fetch(`${base}/api/explore/shortlists/testtoken123/feedback`, {
+            method: 'POST',
+            headers: { 'content-type': 'application/json' },
+            body: JSON.stringify({
+              action: 'comment',
+              authorName: 'Mom',
+              body: 'Looks promising',
+            }),
+          });
+          assert.equal(
+            feedbackRes.status,
+            403,
+            `Expected 403 ALTCHA_REQUIRED on shortlist feedback without ALTCHA header, got ${feedbackRes.status}`,
+          );
+          const fbJson = (await feedbackRes.json()) as { error?: string };
+          assert.equal(fbJson.error, 'ALTCHA_REQUIRED');
+        } finally {
+          if (prevAltchaDisabled === undefined) delete process.env.ALTCHA_DISABLED;
+          else process.env.ALTCHA_DISABLED = prevAltchaDisabled;
+        }
       } finally {
         await new Promise<void>((resolve, reject) => server.close((err) => (err ? reject(err) : resolve())));
       }

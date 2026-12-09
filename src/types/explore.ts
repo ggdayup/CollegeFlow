@@ -743,6 +743,7 @@ export interface SharedShortlistResponse {
   balanceHintsZh: string[];
   balanceHintsEn: string[];
   feedback?: SharedShortlistFeedback;
+  viewerClientId?: string;
   viewCount: number;
   createdAt: string;
 }

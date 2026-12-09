@@ -236,7 +236,7 @@ export function createAuthInstance({
     advanced: {
       useSecureCookies: isProd,
       ipAddress: {
-        ipAddressHeaders: ['x-real-ip', 'x-forwarded-for'],
+        ipAddressHeaders: ['cf-connecting-ip', 'x-real-ip', 'x-forwarded-for'],
       },
     },
     databaseHooks: {

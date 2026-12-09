@@ -18,9 +18,10 @@ export default function ForgotPasswordPage() {
       const res = await fetch('/api/auth/request-password-reset', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
+        credentials: 'include',
         body: JSON.stringify({
           email,
-          redirectTo: 'http://localhost:38030/reset-password',
+          redirectTo: `${window.location.origin}/reset-password`,
         }),
       });
 

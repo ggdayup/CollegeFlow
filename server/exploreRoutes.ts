@@ -70,16 +70,29 @@ import {
   type ExploreCatalogProvenanceContext,
   type HydratedVisibleSchool,
 } from './exploreChat.ts';
+import {
+  ExploreQuotaExceededError,
+  ExploreQuotaManager,
+  resolveQuotaActorFromUser,
+  sanitizeDiscoveryMessages,
+} from './exploreQuota.ts';
 import { buildAiShortlistDraft } from './exploreCopilotDraft.ts';
 import { ALL_GUIDED_SPLIT_AXES, type GuidedSplitStats } from './exploreGuidedTree.ts';
 import {
   exploreCatalogRateLimiter,
   exploreChatRateLimiter,
+  exploreLlmLimiter,
+  exploreQuotaManager as defaultExploreQuotaManager,
   exploreWriteRateLimiter,
-  llmConcurrencyLimit,
-  llmTokenBudgetMiddleware,
+  getClientRateLimitKey,
+  getSecurityRedis,
+  LlmQueueError,
   requireAltcha,
 } from './security.ts';
+
+export function escapeIlike(raw: string): string {
+  return raw.replace(/[\\%_]/g, '\\$&');
+}
 
 interface ProfileDbRow {
   universityId: string;
@@ -659,12 +672,11 @@ function mapProfileRow(
 function resolveSearchAliases(rawQuery: string): string[] {
   const normalized = rawQuery.trim().toLowerCase();
   const matches = new Set<string>();
-  const direct = UNIVERSITY_SEARCH_ALIASES[normalized];
-  if (direct) {
-    for (const target of direct) matches.add(target);
+  if (Object.hasOwn(UNIVERSITY_SEARCH_ALIASES, normalized)) {
+    for (const target of UNIVERSITY_SEARCH_ALIASES[normalized]) matches.add(target);
   }
   const compact = normalized.replace(/[^a-z0-9]/g, '');
-  if (compact !== normalized && UNIVERSITY_SEARCH_ALIASES[compact]) {
+  if (compact !== normalized && Object.hasOwn(UNIVERSITY_SEARCH_ALIASES, compact)) {
     for (const target of UNIVERSITY_SEARCH_ALIASES[compact]) matches.add(target);
   }
   return Array.from(matches);
@@ -834,7 +846,9 @@ function buildMultiSortOrderBySql(
       }
       continue;
     }
-    const expr = MULTI_SORT_SQL_COL[rule.field];
+    const expr = Object.hasOwn(MULTI_SORT_SQL_COL, rule.field)
+      ? MULTI_SORT_SQL_COL[rule.field]
+      : undefined;
     if (!expr) continue;
     clauses.push(`${expr} ${dirSql} NULLS LAST`);
     if (rule.field === 'nicheGrade') {
@@ -902,8 +916,8 @@ export async function buildExploreWhereClause(
     typeof filters.country === 'string' && filters.country.trim()
       ? filters.country.trim().toUpperCase()
       : 'US';
-  const q = typeof filters.q === 'string' ? filters.q.trim() : '';
-  const cipRaw = typeof filters.cip === 'string' ? filters.cip.trim() : '';
+  const q = typeof filters.q === 'string' ? filters.q.trim().slice(0, 80) : '';
+  const cipRaw = typeof filters.cip === 'string' ? filters.cip.trim().slice(0, 64) : '';
 
   const conditions: string[] = ['p."countryCode" = $1'];
   const params: unknown[] = [country];
@@ -916,15 +930,15 @@ export async function buildExploreWhereClause(
         ...(simplifiedQ && simplifiedQ !== q ? resolveSearchAliases(simplifiedQ) : []),
       ])
     );
-    const likeIdx = params.push(`%${q}%`);
+    const likeIdx = params.push(`%${escapeIlike(q)}%`);
     const orClauses = [
-      `p."nameEn" ILIKE $${likeIdx}`,
-      `p."nameZh" ILIKE $${likeIdx}`,
-      `p."city" ILIKE $${likeIdx}`,
+      `p."nameEn" ILIKE $${likeIdx} ESCAPE '\\'`,
+      `p."nameZh" ILIKE $${likeIdx} ESCAPE '\\'`,
+      `p."city" ILIKE $${likeIdx} ESCAPE '\\'`,
     ];
     if (simplifiedQ && simplifiedQ !== q) {
-      const simplifiedIdx = params.push(`%${simplifiedQ}%`);
-      orClauses.push(`p."nameZh" ILIKE $${simplifiedIdx}`);
+      const simplifiedIdx = params.push(`%${escapeIlike(simplifiedQ)}%`);
+      orClauses.push(`p."nameZh" ILIKE $${simplifiedIdx} ESCAPE '\\'`);
     }
     if (/^[a-zA-Z]{2}$/.test(q)) {
       const stateIdx = params.push(q.toUpperCase());
@@ -947,7 +961,7 @@ export async function buildExploreWhereClause(
 
   const regions = splitStringList(filters.region)
     .map((r) => r.toUpperCase())
-    .filter((r): r is UsCensusRegion => r in REGION_TO_STATES);
+    .filter((r): r is UsCensusRegion => Object.hasOwn(REGION_TO_STATES, r));
   if (regions.length > 0) {
     const regionStates = Array.from(new Set(regions.flatMap((r) => REGION_TO_STATES[r])));
     const idx = params.push(regionStates);
@@ -982,10 +996,10 @@ export async function buildExploreWhereClause(
     } else {
       const matchedCip2 = findMatchingCip2Codes(cipRaw);
       const simplifiedCip = normalizeSearchQueryToSimplified(cipRaw);
-      const likeIdx = params.push(`%${cipRaw}%`);
+      const likeIdx = params.push(`%${escapeIlike(cipRaw)}%`);
       const simplifiedLikeClause =
         simplifiedCip && simplifiedCip !== cipRaw
-          ? `OR m."nameZh" ILIKE $${params.push(`%${simplifiedCip}%`)}`
+          ? `OR m."nameZh" ILIKE $${params.push(`%${escapeIlike(simplifiedCip)}%`)} ESCAPE '\\'`
           : '';
       const subParts = [
         `EXISTS (
@@ -996,10 +1010,10 @@ export async function buildExploreWhereClause(
             AND pf."degreeLevel" = 'BACHELOR'
             AND pf."cipCode" <> '99'
             AND (
-              pf."displayTitle" ILIKE $${likeIdx}
-              OR (c."title" IS NOT NULL AND c."title" NOT LIKE 'CIP %' AND c."title" ILIKE $${likeIdx})
-              OR m."nameEn" ILIKE $${likeIdx}
-              OR m."nameZh" ILIKE $${likeIdx}
+              pf."displayTitle" ILIKE $${likeIdx} ESCAPE '\\'
+              OR (c."title" IS NOT NULL AND c."title" NOT LIKE 'CIP %' AND c."title" ILIKE $${likeIdx} ESCAPE '\\')
+              OR m."nameEn" ILIKE $${likeIdx} ESCAPE '\\'
+              OR m."nameZh" ILIKE $${likeIdx} ESCAPE '\\'
               ${simplifiedLikeClause}
             )
         )`,
@@ -1266,7 +1280,7 @@ export function buildCriteriaWhereInput(criteria: ExtractedExploreCriteria): {
   const sortKey =
     rawSort === 'major_rank_asc'
       ? 'major_rank_asc'
-      : SORT_SQL[rawSort]
+      : Object.hasOwn(SORT_SQL, rawSort)
         ? rawSort
         : 'default';
   const activeRankColumn = resolveActiveRankColumn(sortKey, sortByRules);
@@ -1603,6 +1617,8 @@ export async function computeGuidedSplitStatsWithPool(
 export interface ExploreRouterOptions {
   writePool?: pg.Pool;
   isAuthenticated?: (req: express.Request) => Promise<boolean>;
+  resolveSessionUser?: (req: express.Request) => Promise<{ id: string; role: string } | null>;
+  quotaManager?: ExploreQuotaManager;
 }
 
 export function createExploreRouter(
@@ -1612,6 +1628,7 @@ export function createExploreRouter(
 ): express.Router {
   const router = express.Router();
   const writePool = options.writePool ?? pool;
+  const activeQuotaManager = options.quotaManager ?? defaultExploreQuotaManager;
 
   // Prevent search engines from indexing raw JSON catalog APIs (PRD-603)
   router.use((_req, res, next) => {
@@ -1620,8 +1637,24 @@ export function createExploreRouter(
   });
 
   let filtersCache: { expiresAt: number; data: ExploreFiltersResponse } | null = null;
+  let filtersInFlight: Promise<ExploreFiltersResponse> | null = null;
   let catalogContextCache: { expiresAt: number; data: ExploreCatalogProvenanceContext } | null = null;
+  let catalogContextInFlight: Promise<ExploreCatalogProvenanceContext> | null = null;
   let cipUnitMapCache: { expiresAt: number; map: Map<string, string[]> } | null = null;
+  let cipUnitMapInFlight: Promise<Map<string, string[]>> | null = null;
+
+  async function resolveActiveExploreUser(
+    req: express.Request,
+  ): Promise<{ id: string; role: string } | null> {
+    if (options.resolveSessionUser) {
+      return options.resolveSessionUser(req);
+    }
+    if (options.isAuthenticated) {
+      const ok = await options.isAuthenticated(req);
+      return ok ? { id: 'authenticated', role: 'FREE' } : null;
+    }
+    return null;
+  }
 
   async function getCatalogProvenanceContext(): Promise<ExploreCatalogProvenanceContext> {
     const now = Date.now();
@@ -1636,65 +1669,91 @@ export function createExploreRouter(
     if (catalogContextCache && catalogContextCache.expiresAt > now) {
       return catalogContextCache.data;
     }
+    if (catalogContextInFlight) {
+      return catalogContextInFlight;
+    }
 
-    const [countRes, profileReleaseRes, programReleaseRes] = await Promise.all([
-      pool.query<{ total: string }>(
-        `SELECT COUNT(*)::text AS total
-         FROM "UniversityUndergradProfile"
-         WHERE "countryCode" = 'US'`
-      ),
-      pool.query<{ sourceRelease: string }>(
-        `SELECT DISTINCT "sourceRelease"
-         FROM "UniversityUndergradProfile"
-         WHERE "countryCode" = 'US' AND "sourceRelease" IS NOT NULL`
-      ),
-      pool.query<{ releaseKey: string }>(
-        `SELECT DISTINCT "releaseKey"
-         FROM "InstitutionProgramField"
-         WHERE "sourceSystem" = 'IPEDS' AND "degreeLevel" = 'BACHELOR' AND "releaseKey" IS NOT NULL`
-      ),
-    ]);
+    catalogContextInFlight = (async () => {
+      const [countRes, profileReleaseRes, programReleaseRes] = await Promise.all([
+        pool.query<{ total: string }>(
+          `SELECT COUNT(*)::text AS total
+           FROM "UniversityUndergradProfile"
+           WHERE "countryCode" = 'US'`
+        ),
+        pool.query<{ sourceRelease: string }>(
+          `SELECT DISTINCT "sourceRelease"
+           FROM "UniversityUndergradProfile"
+           WHERE "countryCode" = 'US' AND "sourceRelease" IS NOT NULL`
+        ),
+        pool.query<{ releaseKey: string }>(
+          `SELECT DISTINCT "releaseKey"
+           FROM "InstitutionProgramField"
+           WHERE "sourceSystem" = 'IPEDS' AND "degreeLevel" = 'BACHELOR' AND "releaseKey" IS NOT NULL`
+        ),
+      ]);
 
-    const provenance = computeDataProvenance(
-      profileReleaseRes.rows.map((r) => r.sourceRelease),
-      programReleaseRes.rows.map((r) => r.releaseKey)
-    );
-    const context: ExploreCatalogProvenanceContext = {
-      totalUniversities: Number(countRes.rows[0]?.total ?? 0),
-      academicYearLabel: provenance.academicYearLabel,
-      ipedsLabel: formatIpedsLabel(provenance.academicYearLabel),
-    };
-    catalogContextCache = { expiresAt: now + 5 * 60 * 1000, data: context };
-    return context;
+      const provenance = computeDataProvenance(
+        profileReleaseRes.rows.map((r) => r.sourceRelease),
+        programReleaseRes.rows.map((r) => r.releaseKey)
+      );
+      const context: ExploreCatalogProvenanceContext = {
+        totalUniversities: Number(countRes.rows[0]?.total ?? 0),
+        academicYearLabel: provenance.academicYearLabel,
+        ipedsLabel: formatIpedsLabel(provenance.academicYearLabel),
+      };
+      catalogContextCache = { expiresAt: Date.now() + 5 * 60 * 1000, data: context };
+      return context;
+    })();
+
+    try {
+      return await catalogContextInFlight;
+    } finally {
+      catalogContextInFlight = null;
+    }
   }
 
   async function getCip2UnitMap(): Promise<Map<string, string[]>> {
     if (cipUnitMapCache && cipUnitMapCache.expiresAt > Date.now()) {
       return cipUnitMapCache.map;
     }
-    const res = await pool.query<{ cipCode: string; unitIds: string[] }>(
-      `SELECT pf."cipCode", ARRAY_AGG(DISTINCT pf."unitId") AS "unitIds"
-       FROM "InstitutionProgramField" pf
-       JOIN "UniversityUndergradProfile" p ON p."unitId" = pf."unitId"
-       WHERE p."countryCode" = 'US'
-         AND pf."degreeLevel" = 'BACHELOR'
-         AND LENGTH(pf."cipCode") = 2
-         AND pf."cipCode" <> '99'
-       GROUP BY pf."cipCode"`
-    );
-    const map = new Map<string, string[]>();
-    for (const row of res.rows) {
-      map.set(row.cipCode, row.unitIds ?? []);
+    if (cipUnitMapInFlight) {
+      return cipUnitMapInFlight;
     }
-    cipUnitMapCache = { expiresAt: Date.now() + 5 * 60 * 1000, map };
-    return map;
+
+    cipUnitMapInFlight = (async () => {
+      const res = await pool.query<{ cipCode: string; unitIds: string[] }>(
+        `SELECT pf."cipCode", ARRAY_AGG(DISTINCT pf."unitId") AS "unitIds"
+         FROM "InstitutionProgramField" pf
+         JOIN "UniversityUndergradProfile" p ON p."unitId" = pf."unitId"
+         WHERE p."countryCode" = 'US'
+           AND pf."degreeLevel" = 'BACHELOR'
+           AND LENGTH(pf."cipCode") = 2
+           AND pf."cipCode" <> '99'
+         GROUP BY pf."cipCode"`
+      );
+      const map = new Map<string, string[]>();
+      for (const row of res.rows) {
+        map.set(row.cipCode, row.unitIds ?? []);
+      }
+      cipUnitMapCache = { expiresAt: Date.now() + 5 * 60 * 1000, map };
+      return map;
+    })();
+
+    try {
+      return await cipUnitMapInFlight;
+    } finally {
+      cipUnitMapInFlight = null;
+    }
   }
 
-  router.get('/filters', async (_req, res) => {
+  router.get('/filters', exploreCatalogRateLimiter, async (_req, res) => {
     try {
       if (filtersCache && filtersCache.expiresAt > Date.now()) {
         return res.json(filtersCache.data);
       }
+
+      if (!filtersInFlight) {
+        filtersInFlight = (async () => {
 
       const [
         stateRes,
@@ -1938,6 +1997,13 @@ export function createExploreRouter(
       };
 
       filtersCache = { expiresAt: Date.now() + 5 * 60 * 1000, data: payload };
+      return payload;
+        })().finally(() => {
+          filtersInFlight = null;
+        });
+      }
+
+      const payload = await filtersInFlight;
       res.json(payload);
     } catch (err) {
       console.error('[Explore] Failed to load filters:', err);
@@ -2016,7 +2082,7 @@ export function createExploreRouter(
         WHERE elem->>'listKey' = ANY($${topicOrderIdx}::text[])
       ) ASC NULLS LAST, p."rankingUsNews" ASC NULLS LAST, p."nameEn" ASC`;
     } else {
-      orderBySql = SORT_SQL[sortKey] ?? SORT_SQL.default;
+      orderBySql = Object.hasOwn(SORT_SQL, sortKey) ? SORT_SQL[sortKey] : SORT_SQL.default;
     }
 
     const [countRes, sampleRes] = await Promise.all([
@@ -2366,12 +2432,12 @@ export function createExploreRouter(
       const country = typeof req.query.country === 'string' && req.query.country.trim()
         ? req.query.country.trim().toUpperCase()
         : 'US';
-      const q = typeof req.query.q === 'string' ? req.query.q.trim() : '';
+      const q = typeof req.query.q === 'string' ? req.query.q.trim().slice(0, 80) : '';
       const stateRaw = typeof req.query.state === 'string' ? req.query.state.trim() : '';
       const regionRaw = typeof req.query.region === 'string' ? req.query.region.trim() : '';
       const controlRaw = typeof req.query.control === 'string' ? req.query.control.trim() : '';
       const usnCategoryRaw = typeof req.query.usnCategory === 'string' ? req.query.usnCategory.trim() : '';
-      const cipRaw = typeof req.query.cip === 'string' ? req.query.cip.trim() : '';
+      const cipRaw = typeof req.query.cip === 'string' ? req.query.cip.trim().slice(0, 64) : '';
       const minCoa = parseOptionalNumber(req.query.minCoa);
       const maxCoa = parseOptionalNumber(req.query.maxCoa);
       const acceptMin = parseOptionalNumber(req.query.acceptMin);
@@ -2427,15 +2493,19 @@ export function createExploreRouter(
       const sortKey =
         rawSort === 'major_rank_asc'
           ? 'major_rank_asc'
-          : SORT_SQL[rawSort]
+          : Object.hasOwn(SORT_SQL, rawSort)
             ? rawSort
             : 'default';
       const activeRankColumn = resolveActiveRankColumn(sortKey, sortByRules);
-      const page = Math.max(1, Math.floor(parseOptionalNumber(req.query.page) ?? 1));
+      const MAX_AUTH_EXPLORE_PAGE = 100;
+      const page = Math.min(
+        MAX_AUTH_EXPLORE_PAGE,
+        Math.max(1, Math.floor(parseOptionalNumber(req.query.page) ?? 1)),
+      );
       const pageSize = Math.min(25, Math.max(1, Math.floor(parseOptionalNumber(req.query.pageSize) ?? 24)));
       if (page > 10) {
-        const authed = options.isAuthenticated ? await options.isAuthenticated(req) : false;
-        if (!authed) {
+        const authedUser = await resolveActiveExploreUser(req);
+        if (!authedUser) {
           return res.status(403).json({
             error: 'ANONYMOUS_PAGINATION_LIMIT',
             message: 'Anonymous browsing is limited to the first 10 pages. Please sign in or refine your filters.',
@@ -2621,7 +2691,7 @@ export function createExploreRouter(
           WHERE elem->>'listKey' = ANY($${topicOrderIdx}::text[])
         ) ASC NULLS LAST, p."rankingUsNews" ASC NULLS LAST, p."nameEn" ASC`;
       } else {
-        orderBySql = SORT_SQL[sortKey] ?? SORT_SQL.default;
+        orderBySql = Object.hasOwn(SORT_SQL, sortKey) ? SORT_SQL[sortKey] : SORT_SQL.default;
       }
 
       const limitIdx = queryParams.push(pageSize);
@@ -2767,7 +2837,9 @@ export function createExploreRouter(
 
       const cdsHighlights: CdsHighlight[] = [];
       if (profileRow.hasCdsData && profileRow.unitId) {
-        const cdsCode = UNIT_ID_TO_CDS_CODE[profileRow.unitId];
+        const cdsCode = Object.hasOwn(UNIT_ID_TO_CDS_CODE, profileRow.unitId)
+          ? UNIT_ID_TO_CDS_CODE[profileRow.unitId]
+          : undefined;
         if (cdsCode) {
           const targetPaths = CDS_HIGHLIGHT_META.map((m) => m.path);
           const cdsRes = await pool.query<{
@@ -3004,6 +3076,91 @@ export function createExploreRouter(
     return items;
   }
 
+  const MAX_COMPARE_SCHOOLS = 6;
+  const SHORTLIST_TTL_MS = 90 * 24 * 60 * 60 * 1000;
+  const SHORTLIST_VIEW_DEDUPE_MS = 10 * 60 * 1000;
+  const shortlistViewDedupe = new Map<string, number>();
+  const pendingShortlistViews = new Map<string, number>();
+  let shortlistFlushTimer: ReturnType<typeof setTimeout> | null = null;
+
+  function scheduleShortlistViewFlush(): void {
+    if (shortlistFlushTimer) return;
+    shortlistFlushTimer = setTimeout(() => {
+      shortlistFlushTimer = null;
+      if (pendingShortlistViews.size === 0) return;
+      const entries = Array.from(pendingShortlistViews.entries());
+      pendingShortlistViews.clear();
+      for (const [tok, delta] of entries) {
+        if (delta <= 0) continue;
+        void writePool
+          .query(
+            `UPDATE "SharedShortlistSnapshot"
+             SET "viewCount" = "viewCount" + $2
+             WHERE "token" = $1 AND "revokedAt" IS NULL`,
+            [tok, delta]
+          )
+          .catch((err) => {
+            console.warn('[Explore] Async shortlist viewCount flush failed:', err);
+          });
+      }
+    }, 50);
+    if (typeof shortlistFlushTimer.unref === 'function') {
+      shortlistFlushTimer.unref();
+    }
+  }
+
+  async function shouldRecordShortlistView(token: string, clientIpKey: string): Promise<boolean> {
+    const redis = getSecurityRedis();
+    if (redis) {
+      try {
+        const res = await redis.set(
+          `explore:shortlist:view:${token}:${clientIpKey}`,
+          '1',
+          'EX',
+          Math.floor(SHORTLIST_VIEW_DEDUPE_MS / 1000),
+          'NX'
+        );
+        return res === 'OK';
+      } catch {
+        // Fall back to bounded in-memory dedupe when Redis is unreachable.
+      }
+    }
+    const now = Date.now();
+    const dedupeKey = `${token}:${clientIpKey}`;
+    const existingExpiry = shortlistViewDedupe.get(dedupeKey);
+    if (existingExpiry && existingExpiry > now) {
+      return false;
+    }
+    if (shortlistViewDedupe.size >= 5000) {
+      for (const [k, exp] of shortlistViewDedupe.entries()) {
+        if (exp <= now || shortlistViewDedupe.size >= 4500) {
+          shortlistViewDedupe.delete(k);
+        }
+        if (shortlistViewDedupe.size < 4500) break;
+      }
+    }
+    shortlistViewDedupe.set(dedupeKey, now + SHORTLIST_VIEW_DEDUPE_MS);
+    return true;
+  }
+
+  function readRequestCookie(req: express.Request, name: string): string | null {
+    const rawCookie = req.headers.cookie;
+    if (!rawCookie || typeof rawCookie !== 'string') return null;
+    for (const part of rawCookie.split(';')) {
+      const idx = part.indexOf('=');
+      if (idx <= 0) continue;
+      if (part.slice(0, idx).trim() === name) {
+        const rawVal = part.slice(idx + 1).trim();
+        try {
+          return decodeURIComponent(rawVal);
+        } catch {
+          return rawVal;
+        }
+      }
+    }
+    return null;
+  }
+
   router.get('/compare', exploreCatalogRateLimiter, async (req, res) => {
     try {
       const idsRaw = typeof req.query.ids === 'string' ? req.query.ids : '';
@@ -3011,10 +3168,10 @@ export function createExploreRouter(
         new Set(
           idsRaw
             .split(',')
-            .map((id) => id.trim())
+            .map((id) => id.trim().slice(0, 80))
             .filter((id) => id.length > 0)
         )
-      ).slice(0, 12);
+      ).slice(0, MAX_COMPARE_SCHOOLS);
 
       if (uniqueIds.length === 0) {
         return res.status(400).json({ error: 'VALIDATION_ERROR', message: 'At least one universityId is required in ids' });
@@ -3022,8 +3179,8 @@ export function createExploreRouter(
 
       const bg = parseBackgroundFromQuery(req.query);
       const intendedCip =
-        typeof req.query.intendedCip === 'string' ? req.query.intendedCip.trim() : null;
-      const items = await hydrateCompareItems(uniqueIds, bg, 8, intendedCip);
+        typeof req.query.intendedCip === 'string' ? req.query.intendedCip.trim().slice(0, 20) : null;
+      const items = await hydrateCompareItems(uniqueIds, bg, MAX_COMPARE_SCHOOLS, intendedCip);
       res.json({ items });
     } catch (err) {
       console.error('[Explore] Failed to compare universities (GET):', err);
@@ -3045,10 +3202,11 @@ export function createExploreRouter(
       const uniqueIds = Array.from(
         new Set(
           body.universityIds
-            .filter((id): id is string => typeof id === 'string' && id.trim().length > 0)
-            .map((id) => id.trim())
+            .filter((id): id is string => typeof id === 'string')
+            .map((id) => id.trim().slice(0, 80))
+            .filter((id) => id.length > 0)
         )
-      ).slice(0, 12);
+      ).slice(0, MAX_COMPARE_SCHOOLS);
 
       if (uniqueIds.length === 0) {
         return res.status(400).json({ error: 'VALIDATION_ERROR', message: 'At least one universityId is required' });
@@ -3063,7 +3221,7 @@ export function createExploreRouter(
               annualBudgetUsd: parseOptionalNumber(body.background.annualBudgetUsd),
               intendedCip:
                 typeof body.background.intendedCip === 'string'
-                  ? body.background.intendedCip.trim()
+                  ? body.background.intendedCip.trim().slice(0, 20)
                   : null,
               sensitivity: parseSensitivity(body.background.sensitivity),
             }
@@ -3071,12 +3229,12 @@ export function createExploreRouter(
 
       const intendedCip =
         typeof body.intendedCip === 'string'
-          ? body.intendedCip.trim()
+          ? body.intendedCip.trim().slice(0, 20)
           : typeof body.background?.intendedCip === 'string'
-            ? body.background.intendedCip.trim()
+            ? body.background.intendedCip.trim().slice(0, 20)
             : null;
 
-      const items = await hydrateCompareItems(uniqueIds, bg, 8, intendedCip);
+      const items = await hydrateCompareItems(uniqueIds, bg, MAX_COMPARE_SCHOOLS, intendedCip);
       res.json({ items });
     } catch (err) {
       console.error('[Explore] Failed to compare universities:', err);
@@ -3114,12 +3272,19 @@ export function createExploreRouter(
       const familySummary = rawSummary.length > 0 ? rawSummary : null;
       const background = sanitizeShortlistBackground(body.background);
 
+      const creatorUser = await resolveActiveExploreUser(req);
+      const creatorUserId = creatorUser?.id ?? null;
+
       const id = crypto.randomUUID();
-      const token = crypto.randomBytes(8).toString('base64url');
+      const token = crypto.randomBytes(16).toString('base64url');
+      const revokeSecret = crypto.randomBytes(16).toString('base64url');
+      const revokeTokenHash = crypto.createHash('sha256').update(revokeSecret).digest('hex');
+      const expiresAt = new Date(Date.now() + SHORTLIST_TTL_MS);
 
       const insertRes = await writePool.query<{ createdAt: Date | string }>(
-        `INSERT INTO "SharedShortlistSnapshot" ("id", "token", "title", "familySummary", "backgroundJson", "itemsJson")
-         VALUES ($1, $2, $3, $4, $5::jsonb, $6::jsonb)
+        `INSERT INTO "SharedShortlistSnapshot"
+           ("id", "token", "title", "familySummary", "backgroundJson", "itemsJson", "creatorUserId", "revokeTokenHash", "expiresAt")
+         VALUES ($1, $2, $3, $4, $5::jsonb, $6::jsonb, $7, $8, $9)
          RETURNING "createdAt"`,
         [
           id,
@@ -3128,8 +3293,19 @@ export function createExploreRouter(
           familySummary,
           background ? JSON.stringify(background) : null,
           JSON.stringify(validItems),
+          creatorUserId,
+          revokeTokenHash,
+          expiresAt,
         ]
       );
+
+      res.cookie(`cf_shortlist_revoke_${token}`, revokeSecret, {
+        httpOnly: true,
+        sameSite: 'lax',
+        secure: process.env.NODE_ENV === 'production',
+        path: '/api/explore/shortlists',
+        maxAge: SHORTLIST_TTL_MS,
+      });
 
       const createdAtRaw = insertRes.rows[0]?.createdAt;
       const createdAt =
@@ -3155,6 +3331,9 @@ export function createExploreRouter(
     }
     return null;
   };
+
+  const isSafeRecordKey = (key: string): boolean =>
+    key !== '__proto__' && key !== 'constructor' && key !== 'prototype';
 
   const sanitizeAuthorName = (raw: unknown): string => {
     if (typeof raw !== 'string') return '';
@@ -3193,7 +3372,8 @@ export function createExploreRouter(
 
     const reactionsByUniversity: Record<string, FamilyReactionEntry[]> = {};
     for (const [uniId, list] of Object.entries(rawReactions)) {
-      if (typeof uniId !== 'string' || !uniId.trim() || !Array.isArray(list)) continue;
+      const cleanUniId = typeof uniId === 'string' ? uniId.trim().slice(0, 80) : '';
+      if (!cleanUniId || !isSafeRecordKey(cleanUniId) || !Array.isArray(list)) continue;
       const cleanedEntries: FamilyReactionEntry[] = [];
       for (const entry of list) {
         if (!entry || typeof entry !== 'object' || Array.isArray(entry)) continue;
@@ -3213,7 +3393,7 @@ export function createExploreRouter(
         if (cleanedEntries.length >= 80) break;
       }
       if (cleanedEntries.length > 0) {
-        reactionsByUniversity[uniId.trim()] = cleanedEntries;
+        reactionsByUniversity[cleanUniId] = cleanedEntries;
       }
     }
 
@@ -3245,14 +3425,14 @@ export function createExploreRouter(
     return { reactionsByUniversity, comments };
   };
 
-  router.get('/shortlists/:token', async (req, res) => {
+  router.get('/shortlists/:token', exploreCatalogRateLimiter, async (req, res) => {
     try {
       const token = typeof req.params.token === 'string' ? req.params.token.trim() : '';
-      if (!/^[A-Za-z0-9_-]{6,32}$/.test(token)) {
+      if (!/^[A-Za-z0-9_-]{6,64}$/.test(token)) {
         return res.status(400).json({ error: 'VALIDATION_ERROR', message: 'Invalid share token' });
       }
 
-      const snapRes = await writePool.query<{
+      const snapRes = await pool.query<{
         token: string;
         title: string;
         familySummary: string | null;
@@ -3262,10 +3442,11 @@ export function createExploreRouter(
         viewCount: number;
         createdAt: Date | string;
       }>(
-        `UPDATE "SharedShortlistSnapshot"
-         SET "viewCount" = "viewCount" + 1
+        `SELECT "token", "title", "familySummary", "backgroundJson", "itemsJson", "feedbackJson", "viewCount", "createdAt"
+         FROM "SharedShortlistSnapshot"
          WHERE "token" = $1
-         RETURNING "token", "title", "familySummary", "backgroundJson", "itemsJson", "feedbackJson", "viewCount", "createdAt"`,
+           AND "revokedAt" IS NULL
+           AND ("expiresAt" IS NULL OR "expiresAt" > NOW())`,
         [token]
       );
 
@@ -3274,6 +3455,13 @@ export function createExploreRouter(
       }
 
       const row = snapRes.rows[0];
+      const clientIpKey = getClientRateLimitKey(req);
+      const countView = await shouldRecordShortlistView(token, clientIpKey);
+      if (countView) {
+        pendingShortlistViews.set(token, (pendingShortlistViews.get(token) ?? 0) + 1);
+        scheduleShortlistViewFlush();
+      }
+
       const bg = sanitizeShortlistBackground(parseJsonSafe(row.backgroundJson));
       const storedItems = sanitizeShortlistItems(parseJsonSafe(row.itemsJson));
       const feedback = sanitizeSharedShortlistFeedback(parseJsonSafe(row.feedbackJson));
@@ -3306,12 +3494,77 @@ export function createExploreRouter(
         balanceHintsZh,
         balanceHintsEn,
         feedback,
-        viewCount: row.viewCount,
+        viewCount: row.viewCount + (countView ? 1 : 0),
         createdAt,
       };
       res.json(response);
     } catch (err) {
       console.error('[Explore] Failed to load shared shortlist:', err);
+      res.status(500).json({ error: 'INTERNAL_SERVER_ERROR' });
+    }
+  });
+
+  router.delete('/shortlists/:token', exploreWriteRateLimiter, async (req, res) => {
+    try {
+      const token = typeof req.params.token === 'string' ? req.params.token.trim() : '';
+      if (!/^[A-Za-z0-9_-]{6,64}$/.test(token)) {
+        return res.status(400).json({ error: 'VALIDATION_ERROR', message: 'Invalid share token' });
+      }
+
+      const actor = await resolveActiveExploreUser(req);
+      const headerSecret = req.get('x-shortlist-revoke-token')?.trim() || '';
+      const cookieSecret = readRequestCookie(req, `cf_shortlist_revoke_${token}`) || '';
+      const candidateSecret = headerSecret || cookieSecret;
+
+      const snapRes = await pool.query<{
+        id: string;
+        creatorUserId: string | null;
+        revokeTokenHash: string | null;
+        revokedAt: Date | string | null;
+      }>(
+        `SELECT "id", "creatorUserId", "revokeTokenHash", "revokedAt"
+         FROM "SharedShortlistSnapshot"
+         WHERE "token" = $1`,
+        [token]
+      );
+
+      if (snapRes.rows.length === 0) {
+        return res.status(404).json({ error: 'NOT_FOUND' });
+      }
+
+      const row = snapRes.rows[0];
+      const isAdmin = actor?.role?.toUpperCase() === 'ADMIN';
+      const isCreator = Boolean(actor && row.creatorUserId && actor.id === row.creatorUserId);
+      let hasValidRevokeSecret = false;
+      if (candidateSecret && row.revokeTokenHash) {
+        const candidateHash = crypto.createHash('sha256').update(candidateSecret).digest('hex');
+        const a = Buffer.from(candidateHash, 'utf8');
+        const b = Buffer.from(row.revokeTokenHash, 'utf8');
+        hasValidRevokeSecret = a.length === b.length && crypto.timingSafeEqual(a, b);
+      }
+
+      if (!isAdmin && !isCreator && !hasValidRevokeSecret) {
+        return res.status(403).json({ error: 'FORBIDDEN' });
+      }
+
+      if (!row.revokedAt) {
+        await writePool.query(
+          `UPDATE "SharedShortlistSnapshot"
+           SET "revokedAt" = NOW()
+           WHERE "id" = $1 AND "revokedAt" IS NULL`,
+          [row.id]
+        );
+      }
+
+      res.clearCookie(`cf_shortlist_revoke_${token}`, {
+        path: '/api/explore/shortlists',
+        sameSite: 'lax',
+        secure: process.env.NODE_ENV === 'production',
+      });
+
+      res.json({ revoked: true, alreadyRevoked: Boolean(row.revokedAt) });
+    } catch (err) {
+      console.error('[Explore] Failed to revoke shared shortlist:', err);
       res.status(500).json({ error: 'INTERNAL_SERVER_ERROR' });
     }
   });
@@ -3322,7 +3575,7 @@ export function createExploreRouter(
     exploreWriteRateLimiter,
     async (req, res) => {
       const token = typeof req.params.token === 'string' ? req.params.token.trim() : '';
-      if (!/^[A-Za-z0-9_-]{6,32}$/.test(token)) {
+      if (!/^[A-Za-z0-9_-]{6,64}$/.test(token)) {
         return res.status(400).json({ error: 'VALIDATION_ERROR', message: 'Invalid share token' });
       }
 
@@ -3340,6 +3593,12 @@ export function createExploreRouter(
         typeof body?.universityId === 'string' && body.universityId.trim()
           ? body.universityId.trim().slice(0, 80)
           : null;
+      if (rawUniId && !isSafeRecordKey(rawUniId)) {
+        return res.status(400).json({
+          error: 'VALIDATION_ERROR',
+          message: 'Invalid universityId',
+        });
+      }
       const reaction = action === 'react' ? parseReactionKind(body?.reaction) : null;
       const commentBody = action === 'comment' ? sanitizeFeedbackCommentBody(body?.body) : '';
       const clientId =
@@ -3370,6 +3629,8 @@ export function createExploreRouter(
           `SELECT "itemsJson", "feedbackJson"
            FROM "SharedShortlistSnapshot"
            WHERE "token" = $1
+             AND "revokedAt" IS NULL
+             AND ("expiresAt" IS NULL OR "expiresAt" > NOW())
            FOR UPDATE`,
           [token]
         );
@@ -3393,7 +3654,9 @@ export function createExploreRouter(
         const nowIso = new Date().toISOString();
 
         if (action === 'react' && rawUniId && reaction) {
-          const existingList = feedback.reactionsByUniversity[rawUniId] ?? [];
+          const existingList = Object.hasOwn(feedback.reactionsByUniversity, rawUniId)
+            ? feedback.reactionsByUniversity[rawUniId]
+            : [];
           const existingIdx = existingList.findIndex(
             (r) => r.clientId === clientId && r.authorName === authorName
           );
@@ -3563,130 +3826,132 @@ export function createExploreRouter(
     express.json({ limit: '16kb' }),
     exploreChatRateLimiter,
     requireAltcha,
-    llmTokenBudgetMiddleware,
     async (req, res) => {
-    try {
-      const body = req.body as Partial<DiscoveryChatRequest> | null;
-      if (!body || !Array.isArray(body.messages)) {
-        return res.status(400).json({
-          error: 'VALIDATION_ERROR',
-          message: 'messages must be an array',
-        });
-      }
-
-      const messages = body.messages
-        .filter(
-          (m): m is { role: 'user' | 'assistant'; content: string } =>
-            Boolean(m) &&
-            typeof m === 'object' &&
-            (m.role === 'user' || m.role === 'assistant') &&
-            typeof m.content === 'string' &&
-            m.content.trim().length > 0
-        )
-        .slice(-20)
-        .map((m) => ({ role: m.role, content: m.content.trim().slice(0, 2000) }));
-
-      if (messages.length === 0) {
-        return res.status(400).json({
-          error: 'VALIDATION_ERROR',
-          message: 'At least one non-empty message is required',
-        });
-      }
-
-      const language =
-        body.language === 'zh' || body.language === 'zht' || body.language === 'en'
-          ? body.language
-          : undefined;
-      const surface = body.surface === 'explore' ? 'explore' : 'home';
-      const visibleUniversityIds = Array.isArray(body.visibleUniversityIds)
-        ? Array.from(
-            new Set(
-              body.visibleUniversityIds
-                .filter((id): id is string => typeof id === 'string')
-                .map((id) => id.trim().slice(0, 80))
-                .filter((id) => id.length > 0)
-            )
-          ).slice(0, 6)
-        : [];
-      const currentCriteria = sanitizeCriteria(body.currentCriteria);
-      const rawPrevMatchCount = parseOptionalNumber(body.previousMatchCount);
-      const previousMatchCount =
-        rawPrevMatchCount !== null && rawPrevMatchCount >= 0
-          ? Math.round(rawPrevMatchCount)
-          : null;
-
-      const validGuidedAxes = new Set<GuidedSplitAxis>(ALL_GUIDED_SPLIT_AXES);
-      const validPillKinds = new Set<DiscoveryPillKind>([
-        'split',
-        'proxy_split',
-        'skip',
-        'explain',
-        'action',
-        'relax',
-      ]);
-      const parseGuidedAxis = (raw: unknown): GuidedSplitAxis | undefined =>
-        typeof raw === 'string' && validGuidedAxes.has(raw as GuidedSplitAxis)
-          ? (raw as GuidedSplitAxis)
-          : undefined;
-
-      const skippedAxes: GuidedSplitAxis[] | undefined = Array.isArray(body.skippedAxes)
-        ? Array.from(
-            new Set(
-              body.skippedAxes
-                .map((axis) => parseGuidedAxis(axis))
-                .filter((axis): axis is GuidedSplitAxis => axis !== undefined)
-            )
-          ).slice(0, 7)
-        : undefined;
-      const activeSplitAxis =
-        body.activeSplitAxis === null ? null : parseGuidedAxis(body.activeSplitAxis);
-      const rawEffectiveSplitTurns = parseOptionalNumber(body.effectiveSplitTurns);
-      const effectiveSplitTurns =
-        rawEffectiveSplitTurns !== null && rawEffectiveSplitTurns >= 0
-          ? Math.min(50, Math.floor(rawEffectiveSplitTurns))
-          : undefined;
-
-      let pillAction: DiscoveryPillActionPayload | undefined;
-      if (body.pillAction && typeof body.pillAction === 'object' && !Array.isArray(body.pillAction)) {
-        const rawPill = body.pillAction as unknown as Record<string, unknown>;
-        if (typeof rawPill.kind === 'string' && validPillKinds.has(rawPill.kind as DiscoveryPillKind)) {
-          const id = typeof rawPill.id === 'string' ? rawPill.id.trim().slice(0, 64) : undefined;
-          const axis = parseGuidedAxis(rawPill.axis);
-          const skipAxis = parseGuidedAxis(rawPill.skipAxis);
-          const explainAxis = parseGuidedAxis(rawPill.explainAxis);
-          const actionPatch =
-            rawPill.actionPatch &&
-            typeof rawPill.actionPatch === 'object' &&
-            !Array.isArray(rawPill.actionPatch)
-              ? sanitizeCriteria(rawPill.actionPatch)
-              : undefined;
-          const clearFields = Array.isArray(rawPill.clearFields)
-            ? rawPill.clearFields
-                .filter((f): f is string => typeof f === 'string')
-                .map((f) => f.trim().slice(0, 48))
-                .filter(Boolean)
-                .slice(0, 20)
-            : undefined;
-          pillAction = {
-            kind: rawPill.kind as DiscoveryPillKind,
-            ...(id ? { id } : {}),
-            ...(axis ? { axis } : {}),
-            ...(actionPatch && Object.keys(actionPatch).length > 0 ? { actionPatch } : {}),
-            ...(clearFields && clearFields.length > 0 ? { clearFields } : {}),
-            ...(skipAxis ? { skipAxis } : {}),
-            ...(explainAxis ? { explainAxis } : {}),
-          };
+      const abortController = new AbortController();
+      const handleClientClose = () => {
+        if (!res.writableEnded) {
+          abortController.abort();
         }
-      }
+      };
+      res.on('close', handleClientClose);
 
-      const [catalogContext, visibleSchools] = await Promise.all([
-        getCatalogProvenanceContext(),
-        visibleUniversityIds.length > 0
-          ? hydrateVisibleSchools(visibleUniversityIds)
-          : Promise.resolve([]),
-      ]);
-      const response = await llmConcurrencyLimit(() =>
-        handleDiscoveryChat(
+      try {
+        const body = req.body as Partial<DiscoveryChatRequest> | null;
+        if (!body || !Array.isArray(body.messages)) {
+          return res.status(400).json({
+            error: 'VALIDATION_ERROR',
+            message: 'messages must be an array',
+          });
+        }
+
+        const messages = sanitizeDiscoveryMessages(body.messages);
+        if (messages.length === 0) {
+          return res.status(400).json({
+            error: 'VALIDATION_ERROR',
+            message: 'At least one non-empty message is required',
+          });
+        }
+
+        const language =
+          body.language === 'zh' || body.language === 'zht' || body.language === 'en'
+            ? body.language
+            : undefined;
+        const surface = body.surface === 'explore' ? 'explore' : 'home';
+        const visibleUniversityIds = Array.isArray(body.visibleUniversityIds)
+          ? Array.from(
+              new Set(
+                body.visibleUniversityIds
+                  .filter((id): id is string => typeof id === 'string')
+                  .map((id) => id.trim().slice(0, 80))
+                  .filter((id) => id.length > 0)
+              )
+            ).slice(0, 6)
+          : [];
+        const currentCriteria = sanitizeCriteria(body.currentCriteria);
+        const rawPrevMatchCount = parseOptionalNumber(body.previousMatchCount);
+        const previousMatchCount =
+          rawPrevMatchCount !== null && rawPrevMatchCount >= 0
+            ? Math.round(rawPrevMatchCount)
+            : null;
+
+        const validGuidedAxes = new Set<GuidedSplitAxis>(ALL_GUIDED_SPLIT_AXES);
+        const validPillKinds = new Set<DiscoveryPillKind>([
+          'split',
+          'proxy_split',
+          'skip',
+          'explain',
+          'action',
+          'relax',
+        ]);
+        const parseGuidedAxis = (raw: unknown): GuidedSplitAxis | undefined =>
+          typeof raw === 'string' && validGuidedAxes.has(raw as GuidedSplitAxis)
+            ? (raw as GuidedSplitAxis)
+            : undefined;
+
+        const skippedAxes: GuidedSplitAxis[] | undefined = Array.isArray(body.skippedAxes)
+          ? Array.from(
+              new Set(
+                body.skippedAxes
+                  .map((axis) => parseGuidedAxis(axis))
+                  .filter((axis): axis is GuidedSplitAxis => axis !== undefined)
+              )
+            ).slice(0, 7)
+          : undefined;
+        const activeSplitAxis =
+          body.activeSplitAxis === null ? null : parseGuidedAxis(body.activeSplitAxis);
+        const rawEffectiveSplitTurns = parseOptionalNumber(body.effectiveSplitTurns);
+        const effectiveSplitTurns =
+          rawEffectiveSplitTurns !== null && rawEffectiveSplitTurns >= 0
+            ? Math.min(50, Math.floor(rawEffectiveSplitTurns))
+            : undefined;
+
+        let pillAction: DiscoveryPillActionPayload | undefined;
+        if (body.pillAction && typeof body.pillAction === 'object' && !Array.isArray(body.pillAction)) {
+          const rawPill = body.pillAction as unknown as Record<string, unknown>;
+          if (typeof rawPill.kind === 'string' && validPillKinds.has(rawPill.kind as DiscoveryPillKind)) {
+            const id = typeof rawPill.id === 'string' ? rawPill.id.trim().slice(0, 64) : undefined;
+            const axis = parseGuidedAxis(rawPill.axis);
+            const skipAxis = parseGuidedAxis(rawPill.skipAxis);
+            const explainAxis = parseGuidedAxis(rawPill.explainAxis);
+            const actionPatch =
+              rawPill.actionPatch &&
+              typeof rawPill.actionPatch === 'object' &&
+              !Array.isArray(rawPill.actionPatch)
+                ? sanitizeCriteria(rawPill.actionPatch)
+                : undefined;
+            const clearFields = Array.isArray(rawPill.clearFields)
+              ? rawPill.clearFields
+                  .filter((f): f is string => typeof f === 'string')
+                  .map((f) => f.trim().slice(0, 48))
+                  .filter(Boolean)
+                  .slice(0, 20)
+              : undefined;
+            pillAction = {
+              kind: rawPill.kind as DiscoveryPillKind,
+              ...(id ? { id } : {}),
+              ...(axis ? { axis } : {}),
+              ...(actionPatch && Object.keys(actionPatch).length > 0 ? { actionPatch } : {}),
+              ...(clearFields && clearFields.length > 0 ? { clearFields } : {}),
+              ...(skipAxis ? { skipAxis } : {}),
+              ...(explainAxis ? { explainAxis } : {}),
+            };
+          }
+        }
+
+        const activeUser = await resolveActiveExploreUser(req);
+        const clientIpKey = getClientRateLimitKey(req);
+        const quotaActor = resolveQuotaActorFromUser(activeUser, clientIpKey);
+        const quotaGate = {
+          reserve: (estimatedUnits: number) => activeQuotaManager.reserve(quotaActor, estimatedUnits),
+        };
+
+        const [catalogContext, visibleSchools] = await Promise.all([
+          getCatalogProvenanceContext(),
+          visibleUniversityIds.length > 0
+            ? hydrateVisibleSchools(visibleUniversityIds)
+            : Promise.resolve([]),
+        ]);
+        const response = await handleDiscoveryChat(
           {
             messages,
             currentCriteria,
@@ -3702,15 +3967,52 @@ export function createExploreRouter(
           previewCriteriaMatches,
           catalogContext,
           visibleSchools,
-          { splitStatsFn: computeGuidedSplitStats }
-        )
-      );
-      res.json(response);
-    } catch (err) {
-      console.error('[Explore] Failed to process discovery chat:', err);
-      res.status(500).json({ error: 'INTERNAL_SERVER_ERROR' });
+          {
+            splitStatsFn: computeGuidedSplitStats,
+            signal: abortController.signal,
+            quotaGate,
+            concurrencyLimiter: exploreLlmLimiter,
+          }
+        );
+        res.json(response);
+      } catch (err) {
+        if (err instanceof ExploreQuotaExceededError) {
+          res.setHeader('Retry-After', String(err.retryAfterSeconds));
+          return res.status(err.status).json({
+            error: err.code,
+            code: err.code,
+            message: err.message,
+            requiresSignIn: err.requiresSignIn,
+            retryAfterSeconds: err.retryAfterSeconds,
+          });
+        }
+        if (err instanceof LlmQueueError) {
+          if (abortController.signal.aborted || err.code === 'REQUEST_ABORTED') {
+            if (!res.headersSent && !res.writableEnded) {
+              return res.status(499).end();
+            }
+            return;
+          }
+          res.setHeader('Retry-After', '5');
+          return res.status(503).json({
+            error: 'LLM_BUSY',
+            code: err.code,
+            message: 'Discovery assistant is currently busy. Please retry shortly.',
+          });
+        }
+        if (abortController.signal.aborted) {
+          if (!res.headersSent && !res.writableEnded) {
+            return res.status(499).end();
+          }
+          return;
+        }
+        console.error('[Explore] Failed to process discovery chat:', err);
+        res.status(500).json({ error: 'INTERNAL_SERVER_ERROR' });
+      } finally {
+        res.off('close', handleClientClose);
+      }
     }
-  });
+  );
 
   router.post('/chat/preview', exploreCatalogRateLimiter, async (req, res) => {
     try {

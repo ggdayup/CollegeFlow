@@ -59,7 +59,9 @@ export function getPrincetonTopicLabel(
     .toUpperCase()
     .replace(/[^A-Z0-9]+/g, '_')
     .replace(/^_|_$/g, '');
-  const zh = PRINCETON_TOPIC_LABELS_ZH[normalized];
+  const zh = Object.hasOwn(PRINCETON_TOPIC_LABELS_ZH, normalized)
+    ? PRINCETON_TOPIC_LABELS_ZH[normalized]
+    : undefined;
   return zh ? localizeZhOnly(language, zh) : fallbackEn;
 }
 

@@ -237,6 +237,7 @@ function testEventNormalization() {
       object: {
         customer: 'cus_stripe_1',
         mode: 'payment',
+        payment_status: 'paid',
         metadata: { userId: 'u3', planId: 'pro_season_pass' },
       },
     },
@@ -246,6 +247,20 @@ function testEventNormalization() {
     assert.equal(stripeSeasonPass.billingMode, 'one_time');
     assert.equal(stripeSeasonPass.planId, 'pro_season_pass');
   }
+
+  const stripeUnpaidCheckout = normalizeStripeEvent({
+    id: 'evt_stripe_unpaid',
+    type: 'checkout.session.completed',
+    data: {
+      object: {
+        customer: 'cus_stripe_unpaid',
+        mode: 'payment',
+        payment_status: 'unpaid',
+        metadata: { userId: 'u3', planId: 'pro_season_pass' },
+      },
+    },
+  } as unknown as Stripe.Event);
+  assert.equal(stripeUnpaidCheckout.kind, 'ignored');
 
   const stripeUpgrade = normalizeStripeEvent({
     id: 'evt_stripe_2',
@@ -368,6 +383,9 @@ function createMockPrisma() {
       },
     },
     user: {
+      async findUnique({ where }: { where: { id: string } }) {
+        return users.get(where.id) ?? null;
+      },
       async update({ where, data }: { where: { id: string }; data: Record<string, unknown> }) {
         const user = users.get(where.id);
         if (!user) throw new Error('User not found');
@@ -468,6 +486,32 @@ async function testTransactionalIdempotencyAndRoleSync() {
   });
   assert.equal(users.get('u1')?.role, 'FREE', 'cancellation must downgrade role to FREE');
   assert.equal(users.get('u1')?.subscriptionStatus, 'canceled');
+
+  users.set('admin_u1', { id: 'admin_u1', role: 'ADMIN', subscriptionStatus: 'none', subscriptionEndsAt: null });
+  await applyNormalizedBillingEvent({
+    kind: 'checkout.completed',
+    provider: 'dodo',
+    eventId: 'msg_admin_checkout_006',
+    eventType: 'subscription.active',
+    userId: 'admin_u1',
+    customerId: 'cus_dodo_admin',
+    subscriptionId: 'sub_dodo_admin',
+    planId: 'pro_monthly',
+    billingMode: 'subscription',
+    status: 'active',
+  });
+  assert.equal(users.get('admin_u1')?.role, 'ADMIN', 'checkout activation must preserve ADMIN role');
+  assert.equal(users.get('admin_u1')?.subscriptionStatus, 'active');
+
+  await applyNormalizedBillingEvent({
+    kind: 'subscription.canceled',
+    provider: 'dodo',
+    eventId: 'msg_admin_cancel_007',
+    eventType: 'subscription.cancelled',
+    subscriptionId: 'sub_dodo_admin',
+  });
+  assert.equal(users.get('admin_u1')?.role, 'ADMIN', 'subscription cancellation must preserve ADMIN role');
+  assert.equal(users.get('admin_u1')?.subscriptionStatus, 'canceled');
 }
 
 async function main() {

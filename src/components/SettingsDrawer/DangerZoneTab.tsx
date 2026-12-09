@@ -1,5 +1,6 @@
 import { useState } from 'react';
 import { AlertTriangle, Trash2 } from 'lucide-react';
+import { clearClientUserStorage } from '../../utils/safeUrl';
 import { localize } from '../../utils/exploreDisplay';
 
 interface DangerZoneTabProps {
@@ -22,6 +23,7 @@ export default function DangerZoneTab({ language }: DangerZoneTabProps) {
         const data = await res.json().catch(() => ({}));
         throw new Error(data.error || 'Failed to delete account');
       }
+      clearClientUserStorage();
       window.location.href = '/';
     } catch (e) {
       setError(e instanceof Error ? e.message : 'Unknown error');

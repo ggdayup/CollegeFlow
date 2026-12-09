@@ -73,7 +73,7 @@ export default function IPEDSAdminAudit() {
 
   const fetchStatus = useCallback(async () => {
     try {
-      const res = await fetch(`${API_BASE}/release-status`);
+      const res = await fetch(`${API_BASE}/release-status`, { credentials: 'include' });
       const data = await res.json();
       setStatusData(data);
     } catch { /* ignore */ }
@@ -84,7 +84,9 @@ export default function IPEDSAdminAudit() {
     setLoading(true);
     try {
       if (/^\d+$/.test(query.trim())) {
-        const res = await fetch(`${API_BASE}/institution/${query.trim()}`);
+        const res = await fetch(`${API_BASE}/institution/${encodeURIComponent(query.trim())}`, {
+          credentials: 'include',
+        });
         if (res.ok) {
           const data = await res.json();
           setDetail(data);

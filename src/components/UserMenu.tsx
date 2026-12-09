@@ -2,6 +2,7 @@ import { useState, useRef, useEffect, useId } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { User, Settings, LogOut, Shield, ChevronDown } from 'lucide-react';
 import { type SessionUser } from '../utils/useSession';
+import { clearClientUserStorage } from '../utils/safeUrl';
 import { localize } from '../utils/exploreDisplay';
 import '../styles/modern-overlays.css';
 
@@ -64,6 +65,7 @@ export default function UserMenu({ user, language }: UserMenuProps) {
     } catch {
       // Best-effort logout; clear client state regardless
     }
+    clearClientUserStorage();
     closeMenu();
     window.location.href = '/';
   };

@@ -1,13 +1,10 @@
-# CollegeFlow Modular Open-Source Edge Anti-Scraping Stack (PRD-603 Phase 2)
-# Topology:
-#   Internet -> nginx (:80/:443, TLS + CrowdSec bouncer)
-#            -> anubis (:8923, MIT SHA-256 PoW reverse proxy)
-#            -> nginx (:8080, internal router)
-#            -> Express BFF (host.docker.internal:38090)
+# CollegeFlow Edge Stack (PRD-603 + Cloudflare Public Proxy)
 #
-# Exception:
-#   POST /api/stripe/webhook bypasses Anubis (Stripe cannot solve JS PoW)
-#   and routes directly from TLS nginx (:443) to Express BFF under strict rate limits.
+# Default profile runs Nginx/OpenResty with Cloudflare Real-IP trust directly to Express BFF.
+# Optional profiles:
+#   --profile tunnel    : Cloudflare Tunnel (`cloudflared`) eliminating public VPS :80/:443 exposure
+#   --profile anubis    : Enable Anubis SHA-256 PoW (set EDGE_NGINX_CONF=./nginx/collegeflow.conf)
+#   --profile crowdsec  : Enable CrowdSec log analysis / LAPI (requires bouncer module in OpenResty)
 
 services:
   nginx:
@@ -17,32 +14,39 @@ services:
     ports:
       - "80:80"
       - "443:443"
-    environment:
-      CROWDSEC_LAPI_URL: http://crowdsec:8080
-      CROWDSEC_BOUNCER_KEY: ${CROWDSEC_BOUNCER_KEY:-change-me-in-production}
-      CROWDSEC_APPSEC_URL: http://crowdsec:7422
     volumes:
-      - ./nginx/collegeflow.conf:/etc/nginx/conf.d/default.conf:ro
+      - ${EDGE_NGINX_CONF:-./nginx/collegeflow.cloudflare.conf}:/etc/nginx/conf.d/default.conf:ro
       - ${EDGE_SSL_CERT_DIR:-./certs}:/etc/nginx/certs:ro
       - ${EDGE_CERTBOT_WEBROOT:-./certbot}:/var/www/certbot:ro
       - nginx_logs:/var/log/nginx
     extra_hosts:
       - "host.docker.internal:host-gateway"
-    depends_on:
-      - crowdsec
-      - anubis
     networks:
       - edge_net
     security_opt:
       - no-new-privileges:true
     healthcheck:
-      test: ["CMD-SHELL", "wget -qO- http://127.0.0.1:8080/nginx-health || exit 1"]
+      test: ["CMD-SHELL", "wget -qO- --no-check-certificate https://127.0.0.1/nginx-health || wget -qO- http://127.0.0.1:8080/nginx-health || exit 1"]
       interval: 30s
       timeout: 5s
       retries: 3
 
+  cloudflared:
+    image: cloudflare/cloudflared:2025.4.0
+    profiles: ["tunnel"]
+    container_name: collegeflow_edge_cloudflared
+    restart: unless-stopped
+    command: tunnel --no-autoupdate run --token ${CLOUDFLARE_TUNNEL_TOKEN:?CLOUDFLARE_TUNNEL_TOKEN must be set}
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    networks:
+      - edge_net
+    security_opt:
+      - no-new-privileges:true
+
   crowdsec:
-    image: crowdsecurity/crowdsec:latest
+    image: crowdsecurity/crowdsec:v1.6.8
+    profiles: ["crowdsec"]
     container_name: collegeflow_edge_crowdsec
     restart: unless-stopped
     environment:
@@ -53,7 +57,7 @@ services:
         crowdsecurity/base-http-scenarios
         crowdsecurity/appsec-virtual-patching
         crowdsecurity/appsec-generic-rules
-      BOUNCER_KEY_nginx: ${CROWDSEC_BOUNCER_KEY:-change-me-in-production}
+      BOUNCER_KEY_nginx: ${CROWDSEC_BOUNCER_KEY:?CROWDSEC_BOUNCER_KEY must be set when crowdsec profile is enabled}
     volumes:
       - ./crowdsec/acquis.yaml:/etc/crowdsec/acquis.yaml:ro
       - crowdsec_db:/var/lib/crowdsec/data
@@ -63,9 +67,15 @@ services:
       - edge_net
     security_opt:
       - no-new-privileges:true
+    healthcheck:
+      test: ["CMD-SHELL", "cscli version >/dev/null 2>&1 || exit 1"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
 
   anubis:
-    image: ghcr.io/techarohq/anubis:latest
+    image: ghcr.io/techarohq/anubis:v1.19.1
+    profiles: ["anubis"]
     container_name: collegeflow_edge_anubis
     restart: unless-stopped
     environment:
@@ -79,7 +89,7 @@ services:
       COOKIE_EXPIRATION_TIME: ${ANUBIS_COOKIE_EXPIRATION:-168h}
       OG_PASSTHROUGH: "true"
       OG_EXPIRY_TIME: "24h"
-      ED25519_PRIVATE_KEY_HEX: ${ANUBIS_ED25519_PRIVATE_KEY_HEX:-}
+      ED25519_PRIVATE_KEY_HEX: ${ANUBIS_ED25519_PRIVATE_KEY_HEX:?ANUBIS_ED25519_PRIVATE_KEY_HEX must be set when anubis profile is enabled}
     volumes:
       - ./anubis/botPolicies.yaml:/data/cfg/botPolicies.yaml:ro
     read_only: true
@@ -89,6 +99,11 @@ services:
       - edge_net
     security_opt:
       - no-new-privileges:true
+    healthcheck:
+      test: ["CMD-SHELL", "wget -qO- http://127.0.0.1:9090/metrics >/dev/null 2>&1 || exit 1"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
 
 networks:
   edge_net:

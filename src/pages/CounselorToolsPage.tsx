@@ -15,6 +15,7 @@ import {
   GraduationCap
 } from 'lucide-react';
 import { universities } from '../data/universitiesData';
+import { assertSafeUrl } from '../utils/safeUrl';
 import { localize, type ExploreLanguage } from '../utils/exploreDisplay';
 
 interface ReportRow {
@@ -94,7 +95,9 @@ export default function CounselorToolsPage({ language = 'en' }: { language?: Exp
 
   const fetchStudentSessions = async (workspaceId: string) => {
     try {
-      const res = await fetch(`/api/counselor/student/${workspaceId}`, { credentials: 'include' });
+      const res = await fetch(`/api/counselor/student/${encodeURIComponent(workspaceId)}`, {
+        credentials: 'include',
+      });
       if (res.ok) {
         const data = await res.json();
         setStudentSessions(data.workspace.comparisonSessions || []);
@@ -345,24 +348,29 @@ export default function CounselorToolsPage({ language = 'en' }: { language?: Exp
                 </div>
               ) : (
                 <div className="space-y-2 max-h-[300px] overflow-y-auto">
-                  {reports.map(report => (
-                    <div key={report.id} className="border border-slate-100 p-3 rounded-lg flex items-center justify-between hover:bg-slate-50 transition-colors">
-                      <div>
-                        <h5 className="text-xs font-bold text-slate-800">{report.sessionName || 'Custom Comparison'}</h5>
-                        <p className="text-[10px] text-slate-400 mt-0.5">
-                          Assembled {new Date(report.generatedAt).toLocaleDateString()}
-                        </p>
+                  {reports.map(report => {
+                    const safePdfUrl = assertSafeUrl(report.pdfUrl, { sameOriginOnly: true });
+                    return (
+                      <div key={report.id} className="border border-slate-100 p-3 rounded-lg flex items-center justify-between hover:bg-slate-50 transition-colors">
+                        <div>
+                          <h5 className="text-xs font-bold text-slate-800">{report.sessionName || 'Custom Comparison'}</h5>
+                          <p className="text-[10px] text-slate-400 mt-0.5">
+                            Assembled {new Date(report.generatedAt).toLocaleDateString()}
+                          </p>
+                        </div>
+                        {safePdfUrl && (
+                          <a
+                            href={safePdfUrl}
+                            download
+                            className="p-1.5 rounded-lg border border-slate-200 hover:bg-slate-50 text-slate-600"
+                            title="Download PDF"
+                          >
+                            <FileDown className="w-4 h-4" />
+                          </a>
+                        )}
                       </div>
-                      <a
-                        href={report.pdfUrl}
-                        download
-                        className="p-1.5 rounded-lg border border-slate-200 hover:bg-slate-50 text-slate-600"
-                        title="Download PDF"
-                      >
-                        <FileDown className="w-4 h-4" />
-                      </a>
-                    </div>
-                  ))}
+                    );
+                  })}
                 </div>
               )}
             </div>

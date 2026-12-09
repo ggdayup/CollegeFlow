@@ -5,11 +5,12 @@
  */
 
 import Redis from 'ioredis';
-import useSWR, { SWRConfiguration } from 'swr';
 
 // Redis connection URI.
 const REDIS_URL = process.env.REDIS_URL || 'redis://localhost:36379';
 const FASTAPI_SERVICE_URL = process.env.FASTAPI_SERVICE_URL || 'http://localhost:38080';
+const MAX_MEMORY_CACHE_ENTRIES = 1000;
+const PROXY_TIMEOUT_MS = 15_000;
 
 // Simple In-memory cache fallback in case Redis is offline or not installed
 class MemoryCache {
@@ -26,9 +27,22 @@ class MemoryCache {
   }
 
   async set(key: string, value: string, ttlSeconds: number): Promise<void> {
+    const now = Date.now();
+    if (this.cache.size >= MAX_MEMORY_CACHE_ENTRIES && !this.cache.has(key)) {
+      for (const [k, v] of this.cache.entries()) {
+        if (v.expiry <= now) {
+          this.cache.delete(k);
+        }
+      }
+      while (this.cache.size >= MAX_MEMORY_CACHE_ENTRIES) {
+        const oldestKey = this.cache.keys().next().value;
+        if (oldestKey === undefined) break;
+        this.cache.delete(oldestKey);
+      }
+    }
     this.cache.set(key, {
       value,
-      expiry: Date.now() + ttlSeconds * 1000,
+      expiry: now + ttlSeconds * 1000,
     });
   }
 }
@@ -148,11 +162,15 @@ export async function handleProxyRequest(
   if (headers['accept-language']) secureHeaders['accept-language'] = headers['accept-language'];
   if (headers['user-agent']) secureHeaders['user-agent'] = headers['user-agent'];
 
+  const controller = new AbortController();
+  const timeoutHandle = setTimeout(() => controller.abort(), PROXY_TIMEOUT_MS);
+
   try {
     const response = await fetch(targetUrl, {
       method: method.toUpperCase(),
       headers: secureHeaders,
       body: bodyData && method.toUpperCase() !== 'GET' ? JSON.stringify(bodyData) : undefined,
+      signal: controller.signal,
     });
 
     const contentType = response.headers.get('content-type') || '';
@@ -180,54 +198,9 @@ export async function handleProxyRequest(
       data: { error: 'Bad Gateway. Failed to proxy request to FastAPI microservice.' },
       fromCache: false,
     };
+  } finally {
+    clearTimeout(timeoutHandle);
   }
-}
-
-// ----------------------------------------------------
-// Next.js Pages Router API Handler
-// ----------------------------------------------------
-export async function apiProxyHandler(req: any, res: any) {
-  const { method, url, body, headers } = req;
-  const urlPath = url.replace(/^\/api\/proxy/, '') || '/';
-  
-  const result = await handleProxyRequest(method, urlPath, body, headers);
-  
-  res.setHeader('X-Cache-Status', result.fromCache ? 'HIT' : 'MISS');
-  res.status(result.status).json(result.data);
-}
-
-// ----------------------------------------------------
-// Next.js App Router API Handler Templates
-// ----------------------------------------------------
-export async function handleAppRouterProxy(request: Request) {
-  const url = new URL(request.url);
-  const path = url.pathname.replace(/^\/api\/proxy/, '') || '/';
-  const method = request.method;
-  
-  let body: any = undefined;
-  if (method !== 'GET' && method !== 'HEAD') {
-    try {
-      body = await request.json();
-    } catch {
-      // Body empty or not JSON
-    }
-  }
-
-  // Header extraction
-  const headersObj: Record<string, string> = {};
-  request.headers.forEach((val, key) => {
-    headersObj[key] = val;
-  });
-
-  const result = await handleProxyRequest(method, path, body, headersObj);
-
-  return new Response(JSON.stringify(result.data), {
-    status: result.status,
-    headers: {
-      'Content-Type': 'application/json',
-      'X-Cache-Status': result.fromCache ? 'HIT' : 'MISS',
-    },
-  });
 }
 
 // ----------------------------------------------------
@@ -243,47 +216,4 @@ export async function expressProxyMiddleware(req: any, res: any) {
   
   res.set('X-Cache-Status', result.fromCache ? 'HIT' : 'MISS');
   res.status(result.status).json(result.data);
-}
-
-// ----------------------------------------------------
-// Client-side Custom SWR Hook & Fetcher
-// ----------------------------------------------------
-/**
- * Direct fetch client that channels through our secure proxy
- */
-export async function apiProxyFetch<T>(endpoint: string, options: RequestInit = {}): Promise<T> {
-  const proxyUrl = `/api/proxy/${endpoint.replace(/^\//, '')}`;
-  
-  const response = await fetch(proxyUrl, {
-    ...options,
-    headers: {
-      ...options.headers,
-      'Content-Type': 'application/json',
-    },
-  });
-
-  if (!response.ok) {
-    const errorData = await response.json().catch(() => ({ error: 'Unknown API error' }));
-    throw new Error(errorData.error || `HTTP error! Status: ${response.status}`);
-  }
-
-  return response.json() as Promise<T>;
-}
-
-/**
- * Custom React SWR hook for stale-while-revalidate client fetching
- */
-export function useApiProxy<T>(endpoint: string, config?: SWRConfiguration) {
-  return useSWR<T, Error>(
-    endpoint ? `/api/proxy/${endpoint.replace(/^\//, '')}` : null,
-    async (url: string) => {
-      const path = url.replace(/^\/api\/proxy\//, '');
-      return apiProxyFetch<T>(path);
-    },
-    {
-      revalidateOnFocus: false,
-      dedupingInterval: 5000, // 5s deduping
-      ...config,
-    }
-  );
 }

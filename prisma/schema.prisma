@@ -141,6 +141,7 @@ model User {
   id                    String                @id @default(uuid())
   email                 String                @unique
   name                  String?
+  image                 String?
   passwordHash          String                @default("")
   emailVerified         Boolean               @default(false)
   emailVerifiedAt       DateTime?
@@ -394,6 +395,8 @@ model StudentWorkspace {
   inviteEmail        String
   inviteToken        String              @unique
   inviteAccepted     Boolean             @default(false)
+  inviteExpiresAt    DateTime?
+  inviteRevokedAt    DateTime?
   createdAt          DateTime            @default(now())
   comparisonSessions ComparisonSession[]
   counselorNotes     CounselorNote[]
@@ -619,15 +622,20 @@ model UniversityUndergradProfile {
 }
 
 model SharedShortlistSnapshot {
-  id            String   @id @default(uuid())
-  token         String   @unique
-  title         String
-  familySummary String?
-  backgroundJson Json?
-  itemsJson     Json
-  feedbackJson  Json?
-  viewCount     Int      @default(0)
-  createdAt     DateTime @default(now())
+  id              String    @id @default(uuid())
+  token           String    @unique
+  title           String
+  familySummary   String?
+  backgroundJson  Json?
+  itemsJson       Json
+  feedbackJson    Json?
+  viewCount       Int       @default(0)
+  creatorUserId   String?
+  revokeTokenHash String?
+  expiresAt       DateTime?
+  revokedAt       DateTime?
+  createdAt       DateTime  @default(now())
 
   @@index([createdAt])
+  @@index([expiresAt])
 }

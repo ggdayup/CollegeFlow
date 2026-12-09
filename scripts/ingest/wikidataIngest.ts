@@ -2,7 +2,7 @@ import 'dotenv/config';
 import { PrismaClient } from '@prisma/client';
 import { PrismaPg } from '@prisma/adapter-pg';
 import pg from 'pg';
-import { universities } from '../data/universitiesData.js'; // Use relative import with .js extension for ES modules compatibility in Node
+import { universities } from '../../src/data/universitiesData.js'; // Use relative import with .js extension for ES modules compatibility in Node
 
 // Initialize pg connection pool and Prisma Pg adapter for Prisma 7
 const pool = new pg.Pool({

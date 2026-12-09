@@ -257,7 +257,9 @@ export function getNicheGradeOrder(grade: string | null | undefined): number | n
     return null;
   }
   const normalized = grade.trim().toUpperCase();
-  const order = NICHE_GRADE_TO_ORDER[normalized];
+  const order = Object.hasOwn(NICHE_GRADE_TO_ORDER, normalized)
+    ? NICHE_GRADE_TO_ORDER[normalized]
+    : undefined;
   return order ?? null;
 }
 

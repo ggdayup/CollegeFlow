@@ -177,24 +177,28 @@ function normalizeCip6Code(cipCode: string): string {
 
 export function getCip2Label(cipCode: string): CipFamilyLabel {
   const cip2 = cipCode.trim().slice(0, 2);
-  return (
-    CIP_2DIGIT_DICTIONARY[cip2] ?? {
-      code: cip2,
-      nameEn: `CIP ${cip2}`,
-      nameZh: `专业大类 ${cip2}`,
-    }
-  );
+  if (Object.hasOwn(CIP_2DIGIT_DICTIONARY, cip2)) {
+    return CIP_2DIGIT_DICTIONARY[cip2];
+  }
+  return {
+    code: cip2,
+    nameEn: `CIP ${cip2}`,
+    nameZh: `专业大类 ${cip2}`,
+  };
 }
 
 export function getCip6ZhLabel(cipCode: string): string | null {
-  return CIP_6DIGIT_ZH_DICTIONARY[normalizeCip6Code(cipCode)] ?? null;
+  const normalized = normalizeCip6Code(cipCode);
+  return Object.hasOwn(CIP_6DIGIT_ZH_DICTIONARY, normalized)
+    ? CIP_6DIGIT_ZH_DICTIONARY[normalized]
+    : null;
 }
 
 export function getCip4ZhLabel(cipCode: string): string | null {
   const normalized = normalizeCip6Code(cipCode);
   const dotIdx = normalized.indexOf('.');
   const cip4 = dotIdx === 2 && normalized.length >= 5 ? normalized.slice(0, 5) : normalized.slice(0, 5);
-  return CIP_4DIGIT_ZH_DICTIONARY[cip4] ?? null;
+  return Object.hasOwn(CIP_4DIGIT_ZH_DICTIONARY, cip4) ? CIP_4DIGIT_ZH_DICTIONARY[cip4] : null;
 }
 
 export function resolveProgramZhName(
@@ -205,7 +209,9 @@ export function resolveProgramZhName(
   if (customZh) return customZh;
 
   const normalized = normalizeCip6Code(cipCode);
-  const exact6 = CIP_6DIGIT_ZH_DICTIONARY[normalized];
+  const exact6 = Object.hasOwn(CIP_6DIGIT_ZH_DICTIONARY, normalized)
+    ? CIP_6DIGIT_ZH_DICTIONARY[normalized]
+    : undefined;
   if (exact6) return exact6;
 
   const cip4Zh = getCip4ZhLabel(normalized);
@@ -220,7 +226,7 @@ export function resolveProgramZhName(
   }
 
   const cip2 = normalized.slice(0, 2);
-  return CIP_2DIGIT_DICTIONARY[cip2]?.nameZh ?? null;
+  return Object.hasOwn(CIP_2DIGIT_DICTIONARY, cip2) ? CIP_2DIGIT_DICTIONARY[cip2].nameZh : null;
 }
 
 export function formatProgramDisplayName(

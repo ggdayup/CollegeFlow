@@ -114,7 +114,7 @@ export const US_STATE_LABELS: Readonly<Record<string, { zh: string; en: string }
 
 export function formatStateLabel(code: string, language: 'zh' | 'zht' | 'en'): string {
   const upper = code.trim().toUpperCase();
-  const entry = US_STATE_LABELS[upper];
+  const entry = Object.hasOwn(US_STATE_LABELS, upper) ? US_STATE_LABELS[upper] : undefined;
   if (!entry) return upper;
   if (language === 'en') return `${entry.en} (${upper})`;
   const labelZh = language === 'zht' ? toTraditional(entry.zh) : toSimplified(entry.zh);
@@ -621,7 +621,7 @@ export function parseSortByParam(raw: string | null | undefined): ExploreMultiSo
     if (!trimmed) continue;
     const [rawField, rawDir] = trimmed.split(':');
     const field = rawField?.trim() as ExploreMultiSortField;
-    if (!field || !(field in MULTI_SORT_FIELD_META) || seen.has(field)) {
+    if (!field || !Object.hasOwn(MULTI_SORT_FIELD_META, field) || seen.has(field)) {
       continue;
     }
     const dir: SortDirection =
@@ -642,7 +642,7 @@ export function serializeSortByParam(rules: readonly ExploreMultiSortRule[]): st
   const seen = new Set<ExploreMultiSortField>();
   const parts: string[] = [];
   for (const rule of rules) {
-    if (!(rule.field in MULTI_SORT_FIELD_META) || seen.has(rule.field)) continue;
+    if (!Object.hasOwn(MULTI_SORT_FIELD_META, rule.field) || seen.has(rule.field)) continue;
     seen.add(rule.field);
     parts.push(`${rule.field}:${rule.dir}`);
     if (parts.length >= MAX_MULTI_SORT_RULES) break;
@@ -673,7 +673,8 @@ const LEGACY_SORT_TO_RULE_MAP: Readonly<Record<string, ExploreMultiSortRule>> = 
 
 export function legacySortToRule(sort: string | null | undefined): ExploreMultiSortRule | null {
   if (!sort) return null;
-  return LEGACY_SORT_TO_RULE_MAP[sort.trim()] ?? null;
+  const trimmed = sort.trim();
+  return Object.hasOwn(LEGACY_SORT_TO_RULE_MAP, trimmed) ? LEGACY_SORT_TO_RULE_MAP[trimmed] : null;
 }
 
 export function deriveFilterLinkedSortFields(params: URLSearchParams): ExploreMultiSortField[] {

@@ -59,7 +59,7 @@ async function solveAltchaChallenge(
   const target = challenge.challenge.toLowerCase();
   const maxNumber =
     typeof challenge.maxnumber === 'number' && challenge.maxnumber >= 0
-      ? challenge.maxnumber
+      ? Math.min(challenge.maxnumber, DEFAULT_MAX_NUMBER)
       : DEFAULT_MAX_NUMBER;
 
   const encoder = new TextEncoder();

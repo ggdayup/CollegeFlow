@@ -106,13 +106,6 @@ function needsOnboarding(user: ReturnType<typeof useSession>['user']): boolean {
   return !hasRole || !hasFields;
 }
 
-/**
- * Check if user is a demo user who should bypass onboarding.
- */
-function isDemoBypass(user: ReturnType<typeof useSession>['user']): boolean {
-  return user?.email?.toLowerCase() === 'demo@college.edu';
-}
-
 export default function OnboardingPage() {
   const { user, loading } = useSession();
   const navigate = useNavigate();
@@ -139,13 +132,6 @@ export default function OnboardingPage() {
   // Redirect if onboarding is already complete
   useEffect(() => {
     if (!loading && user && !needsOnboarding(user)) {
-      navigate('/');
-    }
-  }, [loading, user, navigate]);
-
-  // Demo bypass: auto-select STUDENT and skip to dashboard
-  useEffect(() => {
-    if (!loading && user && isDemoBypass(user)) {
       navigate('/');
     }
   }, [loading, user, navigate]);

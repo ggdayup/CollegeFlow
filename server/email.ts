@@ -5,6 +5,15 @@
 import nodemailer from 'nodemailer';
 import type { Transporter, SentMessageInfo } from 'nodemailer';
 
+export function escapeHtml(value: string): string {
+  return value
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&#39;');
+}
+
 /**
  * Create a nodemailer transporter from environment variables.
  * Falls back to console transport in dev mode.
@@ -17,11 +26,13 @@ export function createTransporter(): {
     || (process.env.NODE_ENV !== 'production' && !process.env.EMAIL_HOST);
 
   if (isDevMode) {
-    // Dev mode: use ethereal or fallback to a no-op transporter
     const transporter = nodemailer.createTransport({
       host: process.env.EMAIL_HOST || 'smtp.ethereal.email',
       port: parseInt(process.env.EMAIL_PORT || '587', 10),
       secure: process.env.EMAIL_SECURE === 'true',
+      connectionTimeout: 10_000,
+      greetingTimeout: 10_000,
+      socketTimeout: 15_000,
       auth: {
         user: process.env.EMAIL_USER || '',
         pass: process.env.EMAIL_PASSWORD || '',
@@ -31,11 +42,20 @@ export function createTransporter(): {
     return { transporter, isDevMode: true };
   }
 
-  // Production mode: use configured SMTP
+  // Production mode: use configured SMTP with explicit timeouts & TLS 1.2+
+  const secure = process.env.EMAIL_SECURE === 'true';
   const transporter = nodemailer.createTransport({
     host: process.env.EMAIL_HOST,
     port: parseInt(process.env.EMAIL_PORT || '587', 10),
-    secure: process.env.EMAIL_SECURE === 'true',
+    secure,
+    requireTLS: !secure,
+    connectionTimeout: 10_000,
+    greetingTimeout: 10_000,
+    socketTimeout: 15_000,
+    tls: {
+      minVersion: 'TLSv1.2',
+      rejectUnauthorized: true,
+    },
     auth: {
       user: process.env.EMAIL_USER,
       pass: process.env.EMAIL_PASSWORD,
@@ -55,15 +75,16 @@ export async function sendVerificationEmail(
   url: string,
   userName?: string,
 ): Promise<void> {
-  const frontendUrl = process.env.FRONTEND_URL || 'http://localhost:38030';
+  const frontendUrl = (process.env.FRONTEND_URL || 'http://localhost:38030').split(',')[0].trim().replace(/\/$/, '');
 
   // Extract token from the Better Auth verification URL
-  // Better Auth URL format: http://localhost:38090/api/auth/email-verification?callbackURL=...&token=xxx
   const urlObj = new URL(url);
   const token = urlObj.searchParams.get('token') || '';
-  const verificationLink = `${frontendUrl}/verify-email?token=${token}`;
+  const verificationLink = `${frontendUrl}/verify-email?token=${encodeURIComponent(token)}`;
 
   const displayName = userName || 'User';
+  const safeDisplayName = escapeHtml(displayName);
+  const safeVerificationLink = escapeHtml(verificationLink);
 
   if (isDevMode) {
     console.log(`[Email] ===== DEV MODE: Verification email for ${to} =====`);
@@ -104,7 +125,7 @@ export async function sendVerificationEmail(
           <tr>
             <td style="padding: 40px 32px;">
               <h2 style="margin: 0 0 16px; color: #0f172a; font-size: 20px; font-weight: 700;">
-                Hi ${displayName},
+                Hi ${safeDisplayName},
               </h2>
               <p style="margin: 0 0 24px; color: #475569; font-size: 16px; line-height: 1.6;">
                 Thanks for signing up! Please verify your email address to unlock full access to major comparisons, university maps, and career analytics.
@@ -113,7 +134,7 @@ export async function sendVerificationEmail(
               <table role="presentation" cellpadding="0" cellspacing="0" style="margin: 32px 0;">
                 <tr>
                   <td style="border-radius: 12px; background: linear-gradient(135deg, #2563eb, #1d4ed8);">
-                    <a href="${verificationLink}"
+                    <a href="${safeVerificationLink}"
                        style="display: inline-block; padding: 14px 32px; color: #ffffff; font-size: 16px; font-weight: 700; text-decoration: none; border-radius: 12px;">
                       Verify Email Address
                     </a>
@@ -124,7 +145,7 @@ export async function sendVerificationEmail(
                 Or copy and paste this link into your browser:
               </p>
               <p style="margin: 0; color: #3b82f6; font-size: 13px; word-break: break-all;">
-                ${verificationLink}
+                ${safeVerificationLink}
               </p>
             </td>
           </tr>
@@ -183,6 +204,8 @@ export async function sendResetPasswordEmail(
   userName?: string,
 ): Promise<void> {
   const displayName = userName || 'User';
+  const safeDisplayName = escapeHtml(displayName);
+  const safeResetLink = escapeHtml(resetLink);
 
   if (isDevMode) {
     console.log(`[Email] ===== DEV MODE: Password reset email for ${to} =====`);
@@ -222,7 +245,7 @@ export async function sendResetPasswordEmail(
           <tr>
             <td style="padding: 40px 32px;">
               <h2 style="margin: 0 0 16px; color: #0f172a; font-size: 20px; font-weight: 700;">
-                Hi ${displayName},
+                Hi ${safeDisplayName},
               </h2>
               <p style="margin: 0 0 24px; color: #475569; font-size: 16px; line-height: 1.6;">
                 We received a request to reset your password. Click the button below to set a new password. This link expires in 1 hour.
@@ -231,7 +254,7 @@ export async function sendResetPasswordEmail(
               <table role="presentation" cellpadding="0" cellspacing="0" style="margin: 32px 0;">
                 <tr>
                   <td style="border-radius: 12px; background: linear-gradient(135deg, #2563eb, #1d4ed8);">
-                    <a href="${resetLink}"
+                    <a href="${safeResetLink}"
                        style="display: inline-block; padding: 14px 32px; color: #ffffff; font-size: 16px; font-weight: 700; text-decoration: none; border-radius: 12px;">
                       Reset Password
                     </a>
@@ -242,7 +265,7 @@ export async function sendResetPasswordEmail(
                 Or copy and paste this link into your browser:
               </p>
               <p style="margin: 0; color: #3b82f6; font-size: 13px; word-break: break-all;">
-                ${resetLink}
+                ${safeResetLink}
               </p>
             </td>
           </tr>
@@ -314,6 +337,7 @@ export async function sendEmailOtp(
     'change-email': { en: 'Change Email Verification Code', zh: '更换邮箱验证码' },
   };
   const label = purposeLabels[type] || purposeLabels['sign-in'];
+  const safeOtp = escapeHtml(otp);
 
   if (isDevMode) {
     console.log(`[Email] ===== DEV MODE: Email OTP (${type}) for ${to} =====`);
@@ -328,7 +352,7 @@ export async function sendEmailOtp(
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>${label.en} - CollegeFlow</title>
+  <title>${escapeHtml(label.en)} - CollegeFlow</title>
 </head>
 <body style="margin: 0; padding: 0; background-color: #f8fafc; font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;">
   <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="background-color: #f8fafc; padding: 40px 0;">
@@ -338,7 +362,7 @@ export async function sendEmailOtp(
           <tr>
             <td style="background: linear-gradient(135deg, #1e40af, #3b82f6); padding: 28px 24px; text-align: center;">
               <h1 style="margin: 0; color: #ffffff; font-size: 22px; font-weight: 800;">CollegeFlow</h1>
-              <p style="margin: 6px 0 0; color: rgba(255,255,255,0.88); font-size: 13px;">${label.zh} · ${label.en}</p>
+              <p style="margin: 6px 0 0; color: rgba(255,255,255,0.88); font-size: 13px;">${escapeHtml(label.zh)} · ${escapeHtml(label.en)}</p>
             </td>
           </tr>
           <tr>
@@ -348,7 +372,7 @@ export async function sendEmailOtp(
                 Use the verification code below (valid for 5 minutes):
               </p>
               <div style="display: inline-block; margin: 16px 0 20px; padding: 16px 28px; background-color: #f1f5f9; border: 1px solid #cbd5e1; border-radius: 12px; font-size: 30px; font-weight: 800; letter-spacing: 8px; color: #0f172a; font-family: ui-monospace, SFMono-Regular, Menlo, monospace;">
-                ${otp}
+                ${safeOtp}
               </div>
               <p style="margin: 0; color: #64748b; font-size: 12px; line-height: 1.5;">
                 如果这不是您的操作，请忽略此邮件。<br/>

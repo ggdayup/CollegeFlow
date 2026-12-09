@@ -250,6 +250,17 @@ export function evaluateProductionEnv(
     });
   }
   findings.push(validateStrongSecret(env, 'ALTCHA_HMAC_SECRET'));
+  if (
+    !isBlank(env.BETTER_AUTH_SECRET) &&
+    !isBlank(env.ALTCHA_HMAC_SECRET) &&
+    env.BETTER_AUTH_SECRET!.trim() === env.ALTCHA_HMAC_SECRET!.trim()
+  ) {
+    findings.push({
+      key: 'ALTCHA_HMAC_SECRET',
+      severity: 'FAIL',
+      message: 'ALTCHA_HMAC_SECRET must be cryptographically distinct from BETTER_AUTH_SECRET.',
+    });
+  }
 
   if (!isBlank(env.INTERNAL_FASTAPI_SECRET)) {
     findings.push(validateStrongSecret(env, 'INTERNAL_FASTAPI_SECRET', 16));

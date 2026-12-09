@@ -82,7 +82,16 @@ export function normalizeStripeEvent(event: Stripe.Event): NormalizedBillingEven
   const metaPlanId = normalizePlanId(metadata.planId || metadata.planType || '') ?? undefined;
 
   switch (event.type) {
-    case 'checkout.session.completed': {
+    case 'checkout.session.completed':
+    case 'checkout.session.async_payment_succeeded': {
+      if (rawObj.payment_status !== 'paid') {
+        return {
+          kind: 'ignored',
+          provider: 'stripe',
+          eventId: event.id,
+          eventType: event.type,
+        };
+      }
       const customerId =
         typeof rawObj.customer === 'string'
           ? rawObj.customer

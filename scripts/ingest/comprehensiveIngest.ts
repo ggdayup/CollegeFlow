@@ -4,14 +4,14 @@ import pg from 'pg';
 import dotenv from 'dotenv';
 import path from 'path';
 import { GoogleGenAI } from '@google/genai';
-import { universities as staticUnis } from '../data/universitiesData.js';
+import { universities as staticUnis } from '../../src/data/universitiesData.js';
 import {
   realQSRanks,
   realUSNewsRanks,
   fallbackUniversities,
   FallbackUniversity
 } from './rankingsFallbackData.js';
-import { getUniversityNameZh, getUniversityNameZht } from '../utils/chineseLocalization.js';
+import { getUniversityNameZh, getUniversityNameZht } from '../../src/utils/chineseLocalization.js';
 
 // Load environment configurations
 dotenv.config();
@@ -575,7 +575,7 @@ async function main() {
     try {
       console.log('🔄 Calling College Scorecard Ingestion pipeline for newly added/enriched US schools...');
       const { execSync } = await import('child_process');
-      execSync('npx tsx src/ingest/collegeScorecardIngest.ts', { stdio: 'inherit' });
+      execSync('npx tsx scripts/ingest/collegeScorecardIngest.ts', { stdio: 'inherit' });
       console.log('   ✓ U.S. College Scorecard outcomes synchronized successfully.');
     } catch (err: any) {
       console.warn('⚠️ Scorecard synchronization skipped or failed:', err.message);

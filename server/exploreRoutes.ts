@@ -10,6 +10,7 @@ import type pg from 'pg';
 import type { PrismaClient } from '@prisma/client';
 import type {
   AdmissionTier,
+  AiShortlistDraftRequest,
   AidPerspective,
   CdsHighlight,
   ControlType,
@@ -38,21 +39,27 @@ import type {
   ExploreUniversityFinancialAidSources,
   ExploreUniversityItem,
   ExtractedExploreCriteria,
+  FamilyCommentEntry,
+  FamilyReactionEntry,
+  FamilyReactionKind,
   GuidedSplitAxis,
   InstitutionRankingSource,
   MajorRankingItem,
   PrincetonReviewBadge,
   RankingSnapshot,
+  SharedShortlistFeedback,
   SharedShortlistHydratedItem,
   SharedShortlistInputItem,
   SharedShortlistResponse,
   StudentBackground,
   SubjectRankingSource,
+  SubmitSharedShortlistFeedbackRequest,
   TieringSensitivity,
   UniversityRankingsSummary,
   UsCensusRegion,
 } from '../src/types/explore.ts';
 import { CIP_2DIGIT_DICTIONARY, getCip2Label } from '../src/utils/cipDictionary.ts';
+import { normalizeSearchQueryToSimplified } from '../src/utils/chineseLocalization.ts';
 import { formatIpedsLabel } from '../src/utils/exploreDisplay.ts';
 import { parseSortByParam, REGION_TO_STATES } from '../src/utils/exploreFacets.ts';
 import { detectRankingDivergences, getPrincetonTopicLabel } from '../src/utils/rankingEngine.ts';
@@ -69,6 +76,7 @@ import {
   resolveQuotaActorFromUser,
   sanitizeDiscoveryMessages,
 } from './exploreQuota.ts';
+import { buildAiShortlistDraft } from './exploreCopilotDraft.ts';
 import { ALL_GUIDED_SPLIT_AXES, type GuidedSplitStats } from './exploreGuidedTree.ts';
 import {
   exploreCatalogRateLimiter,
@@ -676,8 +684,14 @@ function resolveSearchAliases(rawQuery: string): string[] {
 
 function findMatchingCip2Codes(keyword: string): string[] {
   const q = keyword.trim().toLowerCase();
+  const simplifiedQ = normalizeSearchQueryToSimplified(keyword.trim()).toLowerCase();
   return Object.values(CIP_2DIGIT_DICTIONARY)
-    .filter((entry) => entry.nameEn.toLowerCase().includes(q) || entry.nameZh.toLowerCase().includes(q))
+    .filter(
+      (entry) =>
+        entry.nameEn.toLowerCase().includes(q) ||
+        entry.nameZh.toLowerCase().includes(q) ||
+        (simplifiedQ.length > 0 && entry.nameZh.toLowerCase().includes(simplifiedQ))
+    )
     .map((entry) => entry.code);
 }
 
@@ -909,13 +923,23 @@ export async function buildExploreWhereClause(
   const params: unknown[] = [country];
 
   if (q) {
-    const aliases = resolveSearchAliases(q);
+    const simplifiedQ = normalizeSearchQueryToSimplified(q);
+    const aliases = Array.from(
+      new Set([
+        ...resolveSearchAliases(q),
+        ...(simplifiedQ && simplifiedQ !== q ? resolveSearchAliases(simplifiedQ) : []),
+      ])
+    );
     const likeIdx = params.push(`%${escapeIlike(q)}%`);
     const orClauses = [
       `p."nameEn" ILIKE $${likeIdx} ESCAPE '\\'`,
       `p."nameZh" ILIKE $${likeIdx} ESCAPE '\\'`,
       `p."city" ILIKE $${likeIdx} ESCAPE '\\'`,
     ];
+    if (simplifiedQ && simplifiedQ !== q) {
+      const simplifiedIdx = params.push(`%${escapeIlike(simplifiedQ)}%`);
+      orClauses.push(`p."nameZh" ILIKE $${simplifiedIdx} ESCAPE '\\'`);
+    }
     if (/^[a-zA-Z]{2}$/.test(q)) {
       const stateIdx = params.push(q.toUpperCase());
       orClauses.push(`p."state" = $${stateIdx}`);
@@ -971,7 +995,12 @@ export async function buildExploreWhereClause(
       conditions.push(`p."unitId" = ANY($${idx}::text[])`);
     } else {
       const matchedCip2 = findMatchingCip2Codes(cipRaw);
+      const simplifiedCip = normalizeSearchQueryToSimplified(cipRaw);
       const likeIdx = params.push(`%${escapeIlike(cipRaw)}%`);
+      const simplifiedLikeClause =
+        simplifiedCip && simplifiedCip !== cipRaw
+          ? `OR m."nameZh" ILIKE $${params.push(`%${escapeIlike(simplifiedCip)}%`)} ESCAPE '\\'`
+          : '';
       const subParts = [
         `EXISTS (
           SELECT 1 FROM "InstitutionProgramField" pf
@@ -985,6 +1014,7 @@ export async function buildExploreWhereClause(
               OR (c."title" IS NOT NULL AND c."title" NOT LIKE 'CIP %' AND c."title" ILIKE $${likeIdx} ESCAPE '\\')
               OR m."nameEn" ILIKE $${likeIdx} ESCAPE '\\'
               OR m."nameZh" ILIKE $${likeIdx} ESCAPE '\\'
+              ${simplifiedLikeClause}
             )
         )`,
       ];
@@ -3295,6 +3325,106 @@ export function createExploreRouter(
     }
   });
 
+  const parseReactionKind = (raw: unknown): FamilyReactionKind | null => {
+    if (raw === 'LIKE' || raw === 'QUESTION' || raw === 'OVER_BUDGET') {
+      return raw;
+    }
+    return null;
+  };
+
+  const isSafeRecordKey = (key: string): boolean =>
+    key !== '__proto__' && key !== 'constructor' && key !== 'prototype';
+
+  const sanitizeAuthorName = (raw: unknown): string => {
+    if (typeof raw !== 'string') return '';
+    return raw
+      .replace(/https?:\/\/\S+/gi, '')
+      .replace(/[\r\n\t]+/g, ' ')
+      .trim()
+      .slice(0, 24);
+  };
+
+  const sanitizeFeedbackCommentBody = (raw: unknown): string => {
+    if (typeof raw !== 'string') return '';
+    return raw
+      .replace(/https?:\/\/\S+/gi, '[link removed]')
+      .replace(/\bIPEDS\b/gi, 'Dept. of Ed. Data')
+      .replace(/\r\n?/g, '\n')
+      .trim()
+      .slice(0, 240);
+  };
+
+  const sanitizeSharedShortlistFeedback = (raw: unknown): SharedShortlistFeedback => {
+    const empty: SharedShortlistFeedback = {
+      reactionsByUniversity: {},
+      comments: [],
+    };
+    if (!raw || typeof raw !== 'object' || Array.isArray(raw)) {
+      return empty;
+    }
+    const obj = raw as Record<string, unknown>;
+    const rawReactions =
+      obj.reactionsByUniversity &&
+      typeof obj.reactionsByUniversity === 'object' &&
+      !Array.isArray(obj.reactionsByUniversity)
+        ? (obj.reactionsByUniversity as Record<string, unknown>)
+        : {};
+
+    const reactionsByUniversity: Record<string, FamilyReactionEntry[]> = {};
+    for (const [uniId, list] of Object.entries(rawReactions)) {
+      const cleanUniId = typeof uniId === 'string' ? uniId.trim().slice(0, 80) : '';
+      if (!cleanUniId || !isSafeRecordKey(cleanUniId) || !Array.isArray(list)) continue;
+      const cleanedEntries: FamilyReactionEntry[] = [];
+      for (const entry of list) {
+        if (!entry || typeof entry !== 'object' || Array.isArray(entry)) continue;
+        const rec = entry as Record<string, unknown>;
+        const authorName = sanitizeAuthorName(rec.authorName);
+        const reaction = parseReactionKind(rec.reaction);
+        if (!authorName || !reaction) continue;
+        const clientId =
+          typeof rec.clientId === 'string' && rec.clientId.trim()
+            ? rec.clientId.trim().slice(0, 64)
+            : authorName;
+        const updatedAt =
+          typeof rec.updatedAt === 'string' && rec.updatedAt.trim()
+            ? rec.updatedAt.trim().slice(0, 64)
+            : new Date().toISOString();
+        cleanedEntries.push({ authorName, clientId, reaction, updatedAt });
+        if (cleanedEntries.length >= 80) break;
+      }
+      if (cleanedEntries.length > 0) {
+        reactionsByUniversity[cleanUniId] = cleanedEntries;
+      }
+    }
+
+    const comments: FamilyCommentEntry[] = [];
+    if (Array.isArray(obj.comments)) {
+      for (const entry of obj.comments) {
+        if (!entry || typeof entry !== 'object' || Array.isArray(entry)) continue;
+        const rec = entry as Record<string, unknown>;
+        const authorName = sanitizeAuthorName(rec.authorName);
+        const body = sanitizeFeedbackCommentBody(rec.body);
+        if (!authorName || !body) continue;
+        const id =
+          typeof rec.id === 'string' && rec.id.trim()
+            ? rec.id.trim().slice(0, 64)
+            : crypto.randomUUID();
+        const universityId =
+          typeof rec.universityId === 'string' && rec.universityId.trim()
+            ? rec.universityId.trim().slice(0, 80)
+            : null;
+        const createdAt =
+          typeof rec.createdAt === 'string' && rec.createdAt.trim()
+            ? rec.createdAt.trim().slice(0, 64)
+            : new Date().toISOString();
+        comments.push({ id, universityId, authorName, body, createdAt });
+        if (comments.length >= 100) break;
+      }
+    }
+
+    return { reactionsByUniversity, comments };
+  };
+
   router.get('/shortlists/:token', exploreCatalogRateLimiter, async (req, res) => {
     try {
       const token = typeof req.params.token === 'string' ? req.params.token.trim() : '';
@@ -3308,10 +3438,11 @@ export function createExploreRouter(
         familySummary: string | null;
         backgroundJson: unknown;
         itemsJson: unknown;
+        feedbackJson: unknown;
         viewCount: number;
         createdAt: Date | string;
       }>(
-        `SELECT "token", "title", "familySummary", "backgroundJson", "itemsJson", "viewCount", "createdAt"
+        `SELECT "token", "title", "familySummary", "backgroundJson", "itemsJson", "feedbackJson", "viewCount", "createdAt"
          FROM "SharedShortlistSnapshot"
          WHERE "token" = $1
            AND "revokedAt" IS NULL
@@ -3333,6 +3464,7 @@ export function createExploreRouter(
 
       const bg = sanitizeShortlistBackground(parseJsonSafe(row.backgroundJson));
       const storedItems = sanitizeShortlistItems(parseJsonSafe(row.itemsJson));
+      const feedback = sanitizeSharedShortlistFeedback(parseJsonSafe(row.feedbackJson));
       const ids = storedItems.map((item) => item.universityId);
       const hydratedBase = await hydrateCompareItems(ids, bg, 5);
       const metaById = new Map(storedItems.map((item) => [item.universityId, item]));
@@ -3361,6 +3493,7 @@ export function createExploreRouter(
         tierSummary,
         balanceHintsZh,
         balanceHintsEn,
+        feedback,
         viewCount: row.viewCount + (countView ? 1 : 0),
         createdAt,
       };
@@ -3435,6 +3568,258 @@ export function createExploreRouter(
       res.status(500).json({ error: 'INTERNAL_SERVER_ERROR' });
     }
   });
+
+  router.post(
+    '/shortlists/:token/feedback',
+    express.json({ limit: '16kb' }),
+    exploreWriteRateLimiter,
+    async (req, res) => {
+      const token = typeof req.params.token === 'string' ? req.params.token.trim() : '';
+      if (!/^[A-Za-z0-9_-]{6,64}$/.test(token)) {
+        return res.status(400).json({ error: 'VALIDATION_ERROR', message: 'Invalid share token' });
+      }
+
+      const body = req.body as Partial<SubmitSharedShortlistFeedbackRequest> | null;
+      const action = body?.action === 'react' || body?.action === 'comment' ? body.action : null;
+      const authorName = sanitizeAuthorName(body?.authorName);
+      if (!action || !authorName) {
+        return res.status(400).json({
+          error: 'VALIDATION_ERROR',
+          message: 'action and authorName are required',
+        });
+      }
+
+      const rawUniId =
+        typeof body?.universityId === 'string' && body.universityId.trim()
+          ? body.universityId.trim().slice(0, 80)
+          : null;
+      if (rawUniId && !isSafeRecordKey(rawUniId)) {
+        return res.status(400).json({
+          error: 'VALIDATION_ERROR',
+          message: 'Invalid universityId',
+        });
+      }
+      const reaction = action === 'react' ? parseReactionKind(body?.reaction) : null;
+      const commentBody = action === 'comment' ? sanitizeFeedbackCommentBody(body?.body) : '';
+      const clientId =
+        typeof body?.clientId === 'string' && body.clientId.trim()
+          ? body.clientId.trim().slice(0, 64)
+          : authorName;
+
+      if (action === 'react' && (!rawUniId || !reaction)) {
+        return res.status(400).json({
+          error: 'VALIDATION_ERROR',
+          message: 'universityId and valid reaction are required for react action',
+        });
+      }
+      if (action === 'comment' && !commentBody) {
+        return res.status(400).json({
+          error: 'VALIDATION_ERROR',
+          message: 'Non-empty comment body is required',
+        });
+      }
+
+      const client = await writePool.connect();
+      try {
+        await client.query('BEGIN');
+        const snapRes = await client.query<{
+          itemsJson: unknown;
+          feedbackJson: unknown;
+        }>(
+          `SELECT "itemsJson", "feedbackJson"
+           FROM "SharedShortlistSnapshot"
+           WHERE "token" = $1
+             AND "revokedAt" IS NULL
+             AND ("expiresAt" IS NULL OR "expiresAt" > NOW())
+           FOR UPDATE`,
+          [token]
+        );
+
+        if (snapRes.rows.length === 0) {
+          await client.query('ROLLBACK');
+          return res.status(404).json({ error: 'NOT_FOUND' });
+        }
+
+        const storedItems = sanitizeShortlistItems(parseJsonSafe(snapRes.rows[0].itemsJson));
+        const validUniIds = new Set(storedItems.map((i) => i.universityId));
+        if (rawUniId && !validUniIds.has(rawUniId)) {
+          await client.query('ROLLBACK');
+          return res.status(400).json({
+            error: 'VALIDATION_ERROR',
+            message: 'universityId is not part of this shared shortlist',
+          });
+        }
+
+        const feedback = sanitizeSharedShortlistFeedback(parseJsonSafe(snapRes.rows[0].feedbackJson));
+        const nowIso = new Date().toISOString();
+
+        if (action === 'react' && rawUniId && reaction) {
+          const existingList = Object.hasOwn(feedback.reactionsByUniversity, rawUniId)
+            ? feedback.reactionsByUniversity[rawUniId]
+            : [];
+          const existingIdx = existingList.findIndex(
+            (r) => r.clientId === clientId && r.authorName === authorName
+          );
+          if (existingIdx >= 0 && existingList[existingIdx].reaction === reaction) {
+            existingList.splice(existingIdx, 1);
+          } else if (existingIdx >= 0) {
+            existingList[existingIdx] = {
+              authorName,
+              clientId,
+              reaction,
+              updatedAt: nowIso,
+            };
+          } else {
+            existingList.push({
+              authorName,
+              clientId,
+              reaction,
+              updatedAt: nowIso,
+            });
+          }
+          if (existingList.length > 0) {
+            feedback.reactionsByUniversity[rawUniId] = existingList.slice(-80);
+          } else {
+            delete feedback.reactionsByUniversity[rawUniId];
+          }
+        } else if (action === 'comment' && commentBody) {
+          feedback.comments.push({
+            id: crypto.randomUUID(),
+            universityId: rawUniId,
+            authorName,
+            body: commentBody,
+            createdAt: nowIso,
+          });
+          if (feedback.comments.length > 100) {
+            feedback.comments = feedback.comments.slice(-100);
+          }
+        }
+
+        await client.query(
+          `UPDATE "SharedShortlistSnapshot"
+           SET "feedbackJson" = $1::jsonb
+           WHERE "token" = $2`,
+          [JSON.stringify(feedback), token]
+        );
+        await client.query('COMMIT');
+        return res.json({ feedback });
+      } catch (err) {
+        await client.query('ROLLBACK').catch(() => {});
+        console.error('[Explore] Failed to update shared shortlist feedback:', err);
+        return res.status(500).json({ error: 'INTERNAL_SERVER_ERROR' });
+      } finally {
+        client.release();
+      }
+    }
+  );
+
+  router.post(
+    '/copilot/draft',
+    express.json({ limit: '16kb' }),
+    exploreCatalogRateLimiter,
+    async (req, res) => {
+      try {
+        const body = (req.body ?? {}) as Partial<AiShortlistDraftRequest>;
+        const criteria = sanitizeCriteria(body.criteria);
+        const sanitizedBg = sanitizeShortlistBackground(body.background);
+        const sensitivity = parseSensitivity(body.background?.sensitivity);
+        const bg: StudentBackground | null = sanitizedBg
+          ? sanitizedBg
+          : sensitivity
+            ? { sat: null, act: null, annualBudgetUsd: null, sensitivity }
+            : null;
+
+        const language =
+          body.language === 'zh' || body.language === 'zht' || body.language === 'en'
+            ? body.language
+            : 'zh';
+        const aidPerspective: AidPerspective | undefined =
+          body.aidPerspective === 'international' || body.aidPerspective === 'domestic'
+            ? body.aidPerspective
+            : criteria.aidPerspective ?? undefined;
+        const excludeUniversityIds = Array.isArray(body.excludeUniversityIds)
+          ? body.excludeUniversityIds
+              .filter((id): id is string => typeof id === 'string' && id.trim().length > 0)
+              .map((id) => id.trim())
+              .slice(0, 60)
+          : [];
+        const targetCount =
+          typeof body.targetCount === 'number' && Number.isFinite(body.targetCount)
+            ? Math.min(9, Math.max(3, Math.round(body.targetCount)))
+            : 8;
+        const focusTier =
+          body.focusTier === 'REACH' || body.focusTier === 'TARGET' || body.focusTier === 'SAFETY'
+            ? body.focusTier
+            : null;
+
+        const { whereFilters } = buildCriteriaWhereInput(criteria);
+        const where = await buildExploreWhereClause(whereFilters, getCip2UnitMap);
+
+        if (where.emptyShortCircuit) {
+          const emptyDraft = buildAiShortlistDraft({
+            candidates: [],
+            candidatePoolTotal: 0,
+            background: bg,
+            language,
+            aidPerspective,
+            excludeUniversityIds,
+            targetCount,
+            focusTier,
+          });
+          return res.json(emptyDraft);
+        }
+
+        const [countRes, candidatesRes] = await Promise.all([
+          pool.query<{ total: string }>(
+            `SELECT COUNT(*)::text AS total FROM "UniversityUndergradProfile" p WHERE ${where.whereSql}`,
+            where.params
+          ),
+          pool.query<ProfileDbRow>(
+            `WITH stratified AS (
+              SELECT ${PROFILE_SELECT_COLS},
+                ROW_NUMBER() OVER (
+                  PARTITION BY CASE
+                    WHEN p."acceptanceRate" IS NOT NULL AND p."acceptanceRate" <= 0.22 THEN 1
+                    WHEN p."acceptanceRate" IS NOT NULL AND p."acceptanceRate" <= 0.52 THEN 2
+                    WHEN p."acceptanceRate" IS NOT NULL AND p."acceptanceRate" > 0.52 THEN 3
+                    ELSE 4
+                  END
+                  ORDER BY
+                    p."rankingUsNews" ASC NULLS LAST,
+                    p."gradRate6yr" DESC NULLS LAST,
+                    p."undergradEnrollment" DESC NULLS LAST,
+                    p."nameEn" ASC
+                ) AS bucket_rn
+              FROM "UniversityUndergradProfile" p
+              WHERE ${where.whereSql}
+            )
+            SELECT * FROM stratified
+            WHERE bucket_rn <= 55
+            LIMIT 180`,
+            where.params
+          ),
+        ]);
+
+        const candidatePoolTotal = Number(countRes.rows[0]?.total ?? 0);
+        const candidates = candidatesRes.rows.map((r) => mapProfileRow(r, bg));
+        const draft = buildAiShortlistDraft({
+          candidates,
+          candidatePoolTotal,
+          background: bg,
+          language,
+          aidPerspective,
+          excludeUniversityIds,
+          targetCount,
+          focusTier,
+        });
+
+        return res.json(draft);
+      } catch (err) {
+        console.error('[Explore] Failed to build AI shortlist draft:', err);
+        return res.status(500).json({ error: 'INTERNAL_SERVER_ERROR' });
+      }
+    }
+  );
 
   router.post(
     '/chat',

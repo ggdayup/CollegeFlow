@@ -702,6 +702,37 @@ export interface SharedShortlistHydratedItem extends ExploreCompareItem {
   note: string;
 }
 
+export type FamilyReactionKind = 'LIKE' | 'QUESTION' | 'OVER_BUDGET';
+
+export interface FamilyReactionEntry {
+  authorName: string;
+  clientId: string;
+  reaction: FamilyReactionKind;
+  updatedAt: string;
+}
+
+export interface FamilyCommentEntry {
+  id: string;
+  universityId: string | null;
+  authorName: string;
+  body: string;
+  createdAt: string;
+}
+
+export interface SharedShortlistFeedback {
+  reactionsByUniversity: Record<string, FamilyReactionEntry[]>;
+  comments: FamilyCommentEntry[];
+}
+
+export interface SubmitSharedShortlistFeedbackRequest {
+  action: 'react' | 'comment';
+  authorName: string;
+  clientId?: string;
+  universityId?: string | null;
+  reaction?: FamilyReactionKind;
+  body?: string;
+}
+
 export interface SharedShortlistResponse {
   token: string;
   title: string;
@@ -711,6 +742,60 @@ export interface SharedShortlistResponse {
   tierSummary: Record<AdmissionTier, number> & { total: number };
   balanceHintsZh: string[];
   balanceHintsEn: string[];
+  feedback?: SharedShortlistFeedback;
   viewCount: number;
   createdAt: string;
+}
+
+export type AiShortlistDraftMode = 'PERSONALIZED' | 'SELECTIVITY_GRADIENT';
+
+export interface AiShortlistDraftItem {
+  universityId: string;
+  unitId: string | null;
+  nameEn: string;
+  nameZh: string | null;
+  city: string | null;
+  state: string | null;
+  controlType: ControlType;
+  rankingUsNews: number | null;
+  rankingUsNewsCategory?: string | null;
+  rankingQs: number | null;
+  nicheGrade?: string | null;
+  admissions: ExploreUniversityAdmissions;
+  cost: ExploreUniversityCost;
+  financialAid?: ExploreUniversityFinancialAid;
+  outcomes: ExploreUniversityOutcomes;
+  provenance: ExploreUniversityProvenance;
+  recommendedTier: Exclude<AdmissionTier, 'UNRATED'>;
+  tierBadgeLabelZh: string;
+  tierBadgeLabelEn: string;
+  tierAssessment?: TierAssessment;
+  budgetAssessment?: BudgetAssessment;
+  reasonsZh: string[];
+  reasonsEn: string[];
+  sourceSummaryZh: string;
+  sourceSummaryEn: string;
+}
+
+export interface AiShortlistDraftRequest {
+  criteria?: ExtractedExploreCriteria;
+  background?: StudentBackground | null;
+  language?: 'zh' | 'zht' | 'en';
+  aidPerspective?: AidPerspective;
+  excludeUniversityIds?: string[];
+  targetCount?: number;
+  focusTier?: Exclude<AdmissionTier, 'UNRATED'> | null;
+}
+
+export interface AiShortlistDraftResponse {
+  mode: AiShortlistDraftMode;
+  candidatePoolTotal: number;
+  items: AiShortlistDraftItem[];
+  tierCounts: Record<Exclude<AdmissionTier, 'UNRATED'>, number> & { total: number };
+  headlineZh: string;
+  headlineEn: string;
+  summaryZh: string;
+  summaryEn: string;
+  diagnosticsZh: string[];
+  diagnosticsEn: string[];
 }

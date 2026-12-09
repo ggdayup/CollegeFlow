@@ -11,7 +11,8 @@ import { useEntitlements } from '../utils/useEntitlements';
 import { useSession } from '../utils/useSession';
 import FrostedGlass from './FrostedGlass';
 import DataSourceBadge from './DataSourceBadge';
-import { toTraditional } from '../utils/chineseLocalization';
+import { localize, localizeZhText } from '../utils/exploreDisplay';
+import { US_STATE_LABELS } from '../utils/exploreFacets';
 import { 
   Search, 
   HelpCircle, 
@@ -130,32 +131,30 @@ export default function UniversityNavigator({ language, onLinkNationalMajor }: U
   const { canCreatePrerequisiteLinks } = useEntitlements(user).entitlements;
   const nav = useUniversityNavigator();
 
+  const t = (zh: string, en: string) => localize(language, zh, en);
+
   const getUniversityName = (u: any) => {
     if (!u) return '';
     if (language === 'en') return u.nameEn;
-    if (language === 'zht') return u.nameZht || toTraditional(u.nameZh || u.nameEn);
-    return u.nameZh || u.nameEn;
+    return localizeZhText(language, u.nameZht || u.nameZh || u.nameEn);
   };
 
   const getSchoolName = (s: any) => {
     if (!s) return '';
     if (language === 'en') return s.nameEn;
-    if (language === 'zht') return s.nameZht || toTraditional(s.nameZh || s.nameEn);
-    return s.nameZh || s.nameEn;
+    return localizeZhText(language, s.nameZht || s.nameZh || s.nameEn);
   };
 
   const getMajorName = (m: any) => {
     if (!m) return '';
     if (language === 'en') return m.nameEn;
-    if (language === 'zht') return m.nameZht || toTraditional(m.nameZh || m.nameEn);
-    return m.nameZh || m.nameEn;
+    return localizeZhText(language, m.nameZht || m.nameZh || m.nameEn);
   };
 
   const getFieldName = (f: any) => {
     if (!f) return '';
     if (language === 'en') return f.nameEn;
-    if (language === 'zht') return f.nameZht || toTraditional(f.nameZh || f.nameEn);
-    return f.nameZh || f.nameEn;
+    return localizeZhText(language, f.nameZht || f.nameZh || f.nameEn);
   };
 
   const {
@@ -244,31 +243,31 @@ export default function UniversityNavigator({ language, onLinkNationalMajor }: U
     return (
       <div className="grid grid-cols-5 gap-1 border-t border-slate-100 pt-2 mb-2 bg-slate-50/50 p-1 rounded-lg border border-slate-150">
         <div className="text-center">
-          <div className="text-[8px] font-bold text-slate-400">{language === 'zh' ? '数' : 'M'}</div>
+          <div className="text-[8px] font-bold text-slate-400">{t('数', 'M')}</div>
           <div className={`text-[9px] font-extrabold rounded-md mt-0.5 border ${getDemandBadgeClass(demands.math)}`}>
             {getDemandLabel(demands.math, language)}
           </div>
         </div>
         <div className="text-center">
-          <div className="text-[8px] font-bold text-slate-400">{language === 'zh' ? '物' : 'P'}</div>
+          <div className="text-[8px] font-bold text-slate-400">{t('物', 'P')}</div>
           <div className={`text-[9px] font-extrabold rounded-md mt-0.5 border ${getDemandBadgeClass(demands.physics)}`}>
             {getDemandLabel(demands.physics, language)}
           </div>
         </div>
         <div className="text-center">
-          <div className="text-[8px] font-bold text-slate-400">{language === 'zh' ? '化' : 'C'}</div>
+          <div className="text-[8px] font-bold text-slate-400">{t('化', 'C')}</div>
           <div className={`text-[9px] font-extrabold rounded-md mt-0.5 border ${getDemandBadgeClass(demands.chemistry)}`}>
             {getDemandLabel(demands.chemistry, language)}
           </div>
         </div>
         <div className="text-center">
-          <div className="text-[8px] font-bold text-slate-400">{language === 'zh' ? '生' : 'B'}</div>
+          <div className="text-[8px] font-bold text-slate-400">{t('生', 'B')}</div>
           <div className={`text-[9px] font-extrabold rounded-md mt-0.5 border ${getDemandBadgeClass(demands.biology)}`}>
             {getDemandLabel(demands.biology, language)}
           </div>
         </div>
         <div className="text-center">
-          <div className="text-[8px] font-bold text-slate-400">{language === 'zh' ? '人' : 'H'}</div>
+          <div className="text-[8px] font-bold text-slate-400">{t('人', 'H')}</div>
           <div className={`text-[9px] font-extrabold rounded-md mt-0.5 border ${getDemandBadgeClass(demands.humanities)}`}>
             {getDemandLabel(demands.humanities, language)}
           </div>
@@ -309,20 +308,22 @@ export default function UniversityNavigator({ language, onLinkNationalMajor }: U
           <div className="space-y-1">
             <h3 className="text-base font-black text-slate-900 tracking-tight flex items-center gap-2">
               <Compass className="w-5 h-5 text-blue-600" />
-              <span>{language === 'zh' ? '全球标杆大学本科生院导航中心' : 'Global University Academic & School Hub'}</span>
+              <span>{t('全球标杆大学本科生院导航中心', 'Global University Academic & School Hub')}</span>
             </h3>
             <p className="text-xs text-slate-500">
-              {language === 'zh' 
-                ? '支持精准检索高水准标杆院校，直观透视其本科各大学院设置、招考机制及核心细分专业大类。' 
-                : 'Browse elite institutions, investigate internal undergraduate colleges, entry patterns, and direct major pathways.'}
+              {t(
+                '支持精准检索高水准标杆院校，直观透视其本科各大学院设置、招考机制及核心细分专业大类。',
+                'Browse elite institutions, investigate internal undergraduate colleges, entry patterns, and direct major pathways.'
+              )}
             </p>
           </div>
           <div className="shrink-0 flex items-center gap-1.5 self-start sm:self-center px-3 py-1.5 bg-blue-50 border border-blue-100 rounded-xl">
             <span className="w-2.5 h-2.5 bg-blue-600 rounded-full animate-pulse" />
             <span className="text-[11px] font-black font-mono text-blue-700 tracking-wider">
-              {language === 'zh' 
-                ? `${finalUnis.length} 所全球名校数据已衔接` 
-                : `${finalUnis.length} ELITE UNIVERSITIES INTEGRATED`}
+              {t(
+                `${finalUnis.length} 所全球名校数据已衔接`,
+                `${finalUnis.length} ELITE UNIVERSITIES INTEGRATED`
+              )}
             </span>
           </div>
         </div>
@@ -330,7 +331,7 @@ export default function UniversityNavigator({ language, onLinkNationalMajor }: U
         {/* 1a. Landmark Snapshots / Quick Shortcuts */}
         <div className="space-y-2">
           <span className="text-[11px] font-black text-slate-400 uppercase tracking-widest block font-mono">
-            {language === 'zh' ? '🏫 标杆及代表性名校快捷直达 (BILINGUAL COMPASS)' : '🏫 Landmark & Representative Universities Compass'}
+            {t('🏫 标杆及代表性名校快捷直达 (BILINGUAL COMPASS)', '🏫 Landmark & Representative Universities Compass')}
           </span>
           <div className="flex flex-wrap gap-2">
             {landmarks.map(uni => {
@@ -349,7 +350,7 @@ export default function UniversityNavigator({ language, onLinkNationalMajor }: U
                   }`}
                 >
                   <School className={`w-3.5 h-3.5 ${isSelected ? 'text-white' : 'text-slate-400'}`} />
-                  <span>{language === 'zh' ? uni.shortNameZh : uni.shortNameEn}</span>
+                  <span>{t(uni.shortNameZh, uni.shortNameEn)}</span>
                   <span className={`text-[9px] font-mono rounded px-1 ${isSelected ? 'bg-white/20 text-white' : 'bg-slate-100 text-slate-500'}`}>
                     {uni.prestigeNumber}
                   </span>
@@ -367,7 +368,7 @@ export default function UniversityNavigator({ language, onLinkNationalMajor }: U
             <div className="space-y-4">
               <div className="flex items-center gap-1.5 text-xs font-black text-slate-800 uppercase tracking-wider font-mono">
                 <Filter className="w-3.5 h-3.5 text-blue-600" />
-                <span>{language === 'zh' ? '高级搜索与筛选' : 'Directory Controls'}</span>
+                <span>{t('高级搜索与筛选', 'Directory Controls')}</span>
               </div>
 
               {/* Text query Search */}
@@ -375,7 +376,7 @@ export default function UniversityNavigator({ language, onLinkNationalMajor }: U
                 <Search className="absolute left-3 top-2.5 h-4 w-4 text-slate-400" />
                 <input
                   type="text"
-                  placeholder={language === 'zh' ? "搜索大学名称 (中/EN)..." : "Search university names..."}
+                  placeholder={t('搜索大学名称 (中/EN)...', 'Search university names...')}
                   value={uniSearchQuery}
                   onChange={(e) => setUniSearchQuery(e.target.value)}
                   className="w-full pl-9 pr-4 py-2 text-xs rounded-xl border border-slate-200 bg-slate-50 text-slate-800 placeholder:text-slate-400 focus:outline-none focus:border-blue-500 focus:bg-white transition-all font-sans"
@@ -385,7 +386,7 @@ export default function UniversityNavigator({ language, onLinkNationalMajor }: U
               {/* Type Category Filter */}
               <div className="space-y-1.5">
                 <label className="text-[10px] font-bold text-slate-500 block uppercase font-mono">
-                  {language === 'zh' ? '学府建制类别' : 'Institution Structure'}
+                  {t('学府建制类别', 'Institution Structure')}
                 </label>
                 <div className="grid grid-cols-2 gap-1.5">
                   {[
@@ -403,7 +404,7 @@ export default function UniversityNavigator({ language, onLinkNationalMajor }: U
                           : 'bg-slate-50/50 text-slate-600 border-slate-100 hover:bg-slate-50'
                       }`}
                     >
-                      {language === 'zh' ? f.labelZh : f.labelEn}
+                      {t(f.labelZh, f.labelEn)}
                     </button>
                   ))}
                 </div>
@@ -412,7 +413,7 @@ export default function UniversityNavigator({ language, onLinkNationalMajor }: U
               {/* Geographic Country Filter */}
               <div className="space-y-1.5">
                 <label className="text-[10px] font-bold text-slate-500 block uppercase font-mono">
-                  {language === 'zh' ? '🌎 国家与地区分布' : '🌎 Country & Region'}
+                  {t('🌎 国家与地区分布', '🌎 Country & Region')}
                 </label>
                 <select
                   value={uniCountryFilter}
@@ -422,7 +423,7 @@ export default function UniversityNavigator({ language, onLinkNationalMajor }: U
                   }}
                   className="w-full select-thin px-2.5 py-1.5 text-[11px] rounded-xl border border-slate-200 bg-slate-50 text-slate-700 focus:outline-none focus:border-blue-500 transition-all font-mono"
                 >
-                  <option value="all">{language === 'zh' ? '🌎 全部国家 (All Countries)' : '🌎 All Countries'}</option>
+                  <option value="all">{t('🌎 全部国家 (All Countries)', '🌎 All Countries')}</option>
                   {uniqueCountries.map(c => {
                     let flag = '📍';
                     if (c === 'United States' || c === 'United States of America') flag = '🇺🇸';
@@ -436,8 +437,8 @@ export default function UniversityNavigator({ language, onLinkNationalMajor }: U
                     else if (c === 'Germany') flag = '🇩🇪';
                     else if (c === 'France') flag = '🇫🇷';
                     
-                    const displayName = language === 'zh'
-                      ? `${COUNTRY_ZH[c] || c} (${c})`
+                    const displayName = language !== 'en'
+                      ? `${localizeZhText(language, COUNTRY_ZH[c] || c)} (${c})`
                       : c;
                     return (
                       <option key={c} value={c}>{flag} {displayName}</option>
@@ -456,17 +457,18 @@ export default function UniversityNavigator({ language, onLinkNationalMajor }: U
                     className="space-y-1.5 overflow-hidden"
                   >
                     <label className="text-[10px] font-bold text-slate-500 block uppercase font-mono">
-                      {language === 'zh' ? '🇺🇸 地理州域分布' : '🇺🇸 Regional State'}
+                      {t('🇺🇸 地理州域分布', '🇺🇸 Regional State')}
                     </label>
                     <select
                       value={uniStateFilter}
                       onChange={(e) => setUniStateFilter(e.target.value)}
                       className="w-full select-thin px-2.5 py-1.5 text-[11px] rounded-xl border border-slate-200 bg-slate-50 text-slate-700 focus:outline-none focus:border-blue-500 transition-all font-mono"
                     >
-                      <option value="all">{language === 'zh' ? '🇺🇸 全部州域 (All States)' : '🇺🇸 All States'}</option>
+                      <option value="all">{t('🇺🇸 全部州域 (All States)', '🇺🇸 All States')}</option>
                       {uniqueStates.map(st => {
-                        const displayName = language === 'zh'
-                          ? `${US_STATE_ZH[st] || st} (${st})`
+                        const rawStateZh = US_STATE_LABELS[st]?.zh || US_STATE_ZH[st] || st;
+                        const displayName = language !== 'en'
+                          ? `${localizeZhText(language, rawStateZh)} (${st})`
                           : st;
                         return (
                           <option key={st} value={st}>📍 {displayName}</option>
@@ -480,23 +482,23 @@ export default function UniversityNavigator({ language, onLinkNationalMajor }: U
               {/* Ranking & Sorting System */}
               <div className="space-y-1.5 pt-1">
                 <label className="text-[10px] font-bold text-slate-500 block uppercase font-mono">
-                  {language === 'zh' ? '📊 排序系统规则' : '📊 Ranking & Sorting'}
+                  {t('📊 排序系统规则', '📊 Ranking & Sorting')}
                 </label>
                 <select
                   value={uniSortBy}
                   onChange={(e) => setUniSortBy(e.target.value)}
                   className="w-full select-thin px-2.5 py-1.5 text-[11px] rounded-xl border border-slate-200 bg-slate-50 text-slate-700 focus:outline-none focus:border-blue-500 transition-all font-mono"
                 >
-                  <option value="nameEn">{language === 'zh' ? '🔤 字母顺序 (A-Z)' : '🔤 Alphabetical (A-Z)'}</option>
-                  <option value="qsRank">{language === 'zh' ? '🏆 QS 世界排名优先' : '🏆 Best QS World Rank'}</option>
-                  <option value="usNewsRank">{language === 'zh' ? '🏛️ US News 排名优先' : '🏛️ Best US News Rank'}</option>
+                  <option value="nameEn">{t('🔤 字母顺序 (A-Z)', '🔤 Alphabetical (A-Z)')}</option>
+                  <option value="qsRank">{t('🏆 QS 世界排名优先', '🏆 Best QS World Rank')}</option>
+                  <option value="usNewsRank">{t('🏛️ US News 排名优先', '🏛️ Best US News Rank')}</option>
                 </select>
               </div>
             </div>
 
             {/* Micro Counter Indicator */}
             <div className="border-t border-slate-100 pt-3 flex items-center justify-between text-[11px] text-slate-400 font-mono">
-              <span>{language === 'zh' ? '检索条件匹配：' : 'Filtered Matches:'}</span>
+              <span>{t('检索条件匹配：', 'Filtered Matches:')}</span>
               <span className="font-extrabold text-slate-700">{filteredUniversities.length} / {finalUnis.length}</span>
             </div>
           </div>
@@ -507,10 +509,10 @@ export default function UniversityNavigator({ language, onLinkNationalMajor }: U
               <div className="flex-1 flex flex-col items-center justify-center p-8 bg-white border border-slate-200 rounded-2xl text-center space-y-2">
                 <Compass className="w-8 h-8 text-slate-300 animate-spin" />
                 <h4 className="text-xs font-black text-slate-700">
-                  {language === 'zh' ? '未找到符合匹配的大学' : 'No Universities Found'}
+                  {t('未找到符合匹配的大学', 'No Universities Found')}
                 </h4>
                 <p className="text-[10px] text-slate-400 max-w-xs">
-                  {language === 'zh' ? '请尝试修改关键字、建制分类或州域筛选。' : 'Try adjusting search terms, institutions type, or state region filters.'}
+                  {t('请尝试修改关键字、建制分类或州域筛选。', 'Try adjusting search terms, institutions type, or state region filters.')}
                 </p>
                 <button
                   onClick={() => {
@@ -521,7 +523,7 @@ export default function UniversityNavigator({ language, onLinkNationalMajor }: U
                   }}
                   className="px-3 py-1 bg-slate-100 hover:bg-slate-200 transition-all text-[10px] font-bold text-slate-600 rounded bg-stone-100 border border-stone-200 cursor-pointer"
                 >
-                  {language === 'zh' ? '重置筛选条件' : 'Reset Filters'}
+                  {t('重置筛选条件', 'Reset Filters')}
                 </button>
               </div>
             ) : (
@@ -554,11 +556,11 @@ export default function UniversityNavigator({ language, onLinkNationalMajor }: U
                                 ? 'bg-blue-600 text-white'
                                 : 'bg-slate-100 text-slate-500 border border-slate-200'
                             }`}>
-                              {uni.badgeZh && language === 'zh' ? uni.badgeZh : uni.badgeEn}
+                              {uni.badgeZh ? t(uni.badgeZh, uni.badgeEn) : uni.badgeEn}
                             </span>
                             <span className="text-slate-400 text-[9px] flex items-center gap-0.5 font-mono">
                               <MapPin className="w-2.5 h-2.5 block" />
-                              {language === 'zh' ? uni.locationZh : uni.locationEn}
+                              {t(uni.locationZh, uni.locationEn)}
                             </span>
                           </div>
 
@@ -574,7 +576,7 @@ export default function UniversityNavigator({ language, onLinkNationalMajor }: U
                           </div>
 
                           <p className="text-[10px] text-slate-500 leading-snug line-clamp-1">
-                            {language === 'zh' ? uni.taglineZh : uni.taglineEn}
+                            {t(uni.taglineZh, uni.taglineEn)}
                           </p>
                         </div>
 
@@ -609,17 +611,17 @@ export default function UniversityNavigator({ language, onLinkNationalMajor }: U
                   className="px-2.5 py-1 rounded bg-white border border-slate-200 text-slate-600 text-xs hover:bg-slate-50 disabled:opacity-40 disabled:hover:bg-white cursor-pointer transition-all flex items-center gap-0.5"
                 >
                   <ChevronLeft className="w-3.5 h-3.5" />
-                  <span>{language === 'zh' ? '上一页' : 'Prev'}</span>
+                  <span>{t('上一页', 'Prev')}</span>
                 </button>
                 <span className="text-slate-500 font-bold font-mono">
-                  {language === 'zh' ? `第 ${uniPage} / ${totalPages} 页` : `Page ${uniPage} of ${totalPages}`}
+                  {t(`第 ${uniPage} / ${totalPages} 页`, `Page ${uniPage} of ${totalPages}`)}
                 </span>
                 <button
                   disabled={uniPage === totalPages}
                   onClick={() => setUniPage(p => Math.min(totalPages, p + 1))}
                   className="px-2.5 py-1 rounded bg-white border border-slate-200 text-slate-600 text-xs hover:bg-slate-50 disabled:opacity-40 disabled:hover:bg-white cursor-pointer transition-all flex items-center gap-0.5"
                 >
-                  <span>{language === 'zh' ? '下一页' : 'Next'}</span>
+                  <span>{t('下一页', 'Next')}</span>
                   <ChevronRight className="w-3.5 h-3.5" />
                 </button>
               </div>
@@ -651,39 +653,39 @@ export default function UniversityNavigator({ language, onLinkNationalMajor }: U
             <h2 className="text-2xl sm:text-3xl font-black text-white tracking-tight leading-tight">
               {language === 'en'
                 ? `${activeUni.shortNameEn} — Undergraduate Academic Explorer`
-                : `${getUniversityName(activeUni)} · ${language === 'zht' ? '本科選專業地圖與聯動' : '本科选专业地图与联动'}`}
+                : `${getUniversityName(activeUni)} · ${t('本科选专业地图与联动', 'Undergraduate Academic Explorer')}`}
             </h2>
             
             <p className="text-slate-200 text-xs sm:text-sm leading-relaxed font-normal">
-              {language === 'zh' ? activeUni.descriptionZh : activeUni.descriptionEn}
+              {t(activeUni.descriptionZh, activeUni.descriptionEn)}
             </p>
 
             <div className="bg-white/5 border border-white/10 p-3 rounded-2xl text-[11px] text-slate-300 max-w-xl">
               <strong className="text-amber-400 font-bold block mb-0.5">
-                {language === 'zh' ? '📌 大类与选系特色制度要点：' : '📌 Crucial Academic Rule Highlight:'}
+                {t('📌 大类与选系特色制度要点：', '📌 Crucial Academic Rule Highlight:')}
               </strong>
-              {language === 'zh' ? activeUni.keyFactZh : activeUni.keyFactEn}
+              {t(activeUni.keyFactZh, activeUni.keyFactEn)}
             </div>
           </div>
 
           {/* Quick Metrics Badge and Stats right-side */}
           <div className="bg-white/5 p-4 rounded-2xl border border-white/10 flex flex-col justify-between shrink-0 lg:w-72 min-h-[140px] space-y-3">
             <span className="text-slate-300 text-[10px] font-bold uppercase tracking-widest block border-b border-white/10 pb-1.5 font-mono">
-              {language === 'zh' ? '🏆 权威名校双排榜年份对照' : '🏆 OFFICIAL DUAL RANKINGS'}
+              {t('🏆 权威名校双排榜年份对照', '🏆 OFFICIAL DUAL RANKINGS')}
             </span>
             
             <div className="grid grid-cols-2 gap-3">
               {/* US NEWS */}
               <div className="space-y-0.5">
                 <span className="text-[9px] font-bold text-slate-350 text-slate-300 font-mono uppercase block">
-                  {language === 'zh' ? `US News (${activeUni.usNewsYear})` : `US News (${activeUni.usNewsYear})`}
+                  {`US News (${activeUni.usNewsYear})`}
                 </span>
                 <div className="flex items-baseline gap-1">
                   <span className="text-amber-400 text-xl font-black font-mono">#{activeUni.usNewsRank}</span>
                   <span className="text-[9px] text-slate-300 font-bold font-mono">
                     {activeUni.isGlobalRank 
-                      ? (language === 'zh' ? '全球' : 'Global') 
-                      : (language === 'zh' ? '全美' : 'U.S.')}
+                      ? t('全球', 'Global') 
+                      : t('全美', 'U.S.')}
                   </span>
                 </div>
               </div>
@@ -691,21 +693,22 @@ export default function UniversityNavigator({ language, onLinkNationalMajor }: U
               {/* QS WORLD */}
               <div className="space-y-0.5">
                 <span className="text-[9px] font-bold text-slate-350 text-slate-300 font-mono uppercase block">
-                  {language === 'zh' ? `QS World (${activeUni.qsYear})` : `QS World (${activeUni.qsYear})`}
+                  {`QS World (${activeUni.qsYear})`}
                 </span>
                 <div className="flex items-baseline gap-1">
                   <span className="text-sky-300 text-xl font-black font-mono">#{activeUni.qsRank}</span>
                   <span className="text-[9px] text-slate-300 font-bold font-mono">
-                    {language === 'zh' ? '全球' : 'World'}
+                    {t('全球', 'World')}
                   </span>
                 </div>
               </div>
             </div>
 
             <p className="text-[10px] text-slate-300 border-t border-white/10 pt-2 leading-tight">
-              {language === 'zh' 
-                ? '支持点击底部具体的大学专业直接下钻，联动中位职业报酬。' 
-                : 'Click any undergraduate program below to automatically pull salary indices.'}
+              {t(
+                '支持点击底部具体的大学专业直接下钻，联动中位职业报酬。',
+                'Click any undergraduate program below to automatically pull salary indices.'
+              )}
             </p>
           </div>
         </div>
@@ -731,55 +734,58 @@ export default function UniversityNavigator({ language, onLinkNationalMajor }: U
             </div>
 
             <h3 className="text-lg font-black text-slate-900 tracking-tight">
-              {language === 'zh' ? '课程大纲对齐中 · Catalog Sync Pending' : 'Catalog Sync Pending / 课程大纲对齐中'}
+              {t('课程大纲对齐中 · Catalog Sync Pending', 'Catalog Sync Pending')}
             </h3>
             
             <p className="text-xs text-slate-505 text-slate-500 leading-relaxed">
-              {language === 'zh'
-                ? `本系统严格遵循 100% 专业真实性原则，拒绝任何人工编造、假冒或推测性专业目录。`
-                : `We strictly adhere to a 100% program authenticity rule. We reject any fabricated, simulated, or imagined college major mappings.`}
+              {t(
+                '本系统严格遵循 100% 专业真实性原则，拒绝任何人工编造、假冒或推测性专业目录。',
+                'We strictly adhere to a 100% program authenticity rule. We reject any fabricated, simulated, or imagined college major mappings.'
+              )}
             </p>
           </div>
 
           <div className="bg-slate-50/80 border border-slate-200/60 p-5 rounded-2xl max-w-2xl mx-auto space-y-4 text-left">
             <h4 className="text-[11px] font-black text-slate-500 uppercase tracking-widest block font-mono border-b border-slate-200 pb-2 flex items-center gap-1.5">
               <Info className="w-4 h-4 text-blue-500" />
-              <span>{language === 'zh' ? '当前学府对齐审计数据 (AUDIT MATRIX)' : 'UNIVERSITY AUDIT MATRIX'}</span>
+              <span>{t('当前学府对齐审计数据 (AUDIT MATRIX)', 'UNIVERSITY AUDIT MATRIX')}</span>
             </h4>
 
             <div className="grid grid-cols-2 sm:grid-cols-4 gap-4 text-xs font-mono">
               <div className="space-y-1">
-                <span className="text-[10px] text-slate-400 block">{language === 'zh' ? '国际 QS 排名' : 'QS World Rank'}</span>
+                <span className="text-[10px] text-slate-400 block">{t('国际 QS 排名', 'QS World Rank')}</span>
                 <strong className="text-slate-800 font-extrabold">#{activeUni.qsRank && activeUni.qsRank < 999 ? activeUni.qsRank : 'Unranked'}</strong>
               </div>
               <div className="space-y-1">
-                <span className="text-[10px] text-slate-400 block">{language === 'zh' ? '全美 US News' : 'US News Rank'}</span>
+                <span className="text-[10px] text-slate-400 block">{t('全美 US News', 'US News Rank')}</span>
                 <strong className="text-slate-800 font-extrabold">#{activeUni.usNewsRank && activeUni.usNewsRank < 999 ? activeUni.usNewsRank : 'Unranked'}</strong>
               </div>
               <div className="space-y-1">
-                <span className="text-[10px] text-slate-400 block">{language === 'zh' ? '院校数据覆盖' : 'Institution Coverage'}</span>
+                <span className="text-[10px] text-slate-400 block">{t('院校数据覆盖', 'Institution Coverage')}</span>
                 <strong className="text-slate-800 font-extrabold">
-                  {activeUni.scorecardUnitId ? (language === 'zh' ? '已覆盖' : 'Covered') : 'N/A'}
+                  {activeUni.scorecardUnitId ? t('已覆盖', 'Covered') : 'N/A'}
                 </strong>
               </div>
               <div className="space-y-1">
-                <span className="text-[10px] text-slate-400 block">{language === 'zh' ? '资料验证状态' : 'Profile Verification'}</span>
+                <span className="text-[10px] text-slate-400 block">{t('资料验证状态', 'Profile Verification')}</span>
                 <strong className="text-slate-800 font-extrabold">
-                  {activeUni.wikidataId ? (language === 'zh' ? '已核验' : 'Verified') : 'N/A'}
+                  {activeUni.wikidataId ? t('已核验', 'Verified') : 'N/A'}
                 </strong>
               </div>
             </div>
 
             <div className="border-t border-slate-200/60 pt-3 text-[11px] text-slate-500 leading-normal space-y-1.5">
               <p>
-                {language === 'zh'
-                  ? `⚙️ 官方爬虫及 Gemini 提取清洗管道已针对 ${getUniversityName(activeUni)} 立项。我们将通过 Scrapy 实时读取学校注册处 (Registrar Office) 真实发布的本科专业与课程大纲文档，严密校验后入库激活。`
-                  : `⚙️ Official Scrapy and Gemini parser pipeline has been scheduled for ${getUniversityName(activeUni)}. We will scrape official Registrar directories, parse real-world curriculum details, and activate verified programs only.`}
+                {t(
+                  `⚙️ 官方爬虫及 Gemini 提取清洗管道已针对 ${getUniversityName(activeUni)} 立项。我们将通过 Scrapy 实时读取学校注册处 (Registrar Office) 真实发布的本科专业与课程大纲文档，严密校验后入库激活。`,
+                  `⚙️ Official Scrapy and Gemini parser pipeline has been scheduled for ${getUniversityName(activeUni)}. We will scrape official Registrar directories, parse real-world curriculum details, and activate verified programs only.`
+                )}
               </p>
               <p className="text-[10px] italic text-slate-400">
-                {language === 'zh'
-                  ? `提示：数据库暂不可用时，本系统已在后台加载 Premium Curated 高校的完整硬编目录作为备份，确保核心搜索可用。`
-                  : `Note: When dynamic DB catalog is offline, the system safely serves authentic curated hard-coded definitions for premium entities.`}
+                {t(
+                  '提示：数据库暂不可用时，本系统已在后台加载 Premium Curated 高校的完整硬编目录作为备份，确保核心搜索可用。',
+                  'Note: When dynamic DB catalog is offline, the system safely serves authentic curated hard-coded definitions for premium entities.'
+                )}
               </p>
             </div>
           </div>
@@ -796,7 +802,7 @@ export default function UniversityNavigator({ language, onLinkNationalMajor }: U
                 type="text"
                 value={searchQuery}
                 onChange={(e) => setSearchQuery(e.target.value)}
-                placeholder={language === 'zh' ? `在 ${activeUni.shortNameZh} 所有院系内搜索...` : `Search inside ${activeUni.shortNameEn}...`}
+                placeholder={t(`在 ${activeUni.shortNameZh} 所有院系内搜索...`, `Search inside ${activeUni.shortNameEn}...`)}
                 className="w-full bg-slate-50 border border-slate-200 rounded-xl pl-10 pr-9 py-2 text-xs text-slate-800 placeholder-slate-400 focus:outline-none focus:border-blue-500 transition-all font-medium"
               />
               <Search className="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2" />
@@ -813,7 +819,7 @@ export default function UniversityNavigator({ language, onLinkNationalMajor }: U
             {/* School selection scroll list */}
             <div className="space-y-1.5 max-h-[500px] overflow-y-auto pr-1">
               <div className="text-[10px] font-extrabold text-slate-450 text-slate-500 uppercase tracking-widest px-2.5 mb-2 flex items-center justify-between">
-                <span>{language === 'zh' ? '选择专业学术生院' : 'Academic Divisions'}</span>
+                <span>{t('选择专业学术生院', 'Academic Divisions')}</span>
                 <span className="font-mono text-blue-600 bg-blue-50 px-2 py-0.5 rounded-full text-[9px] font-bold">
                   {activeUni.schools.length} Schools
                 </span>
@@ -849,7 +855,7 @@ export default function UniversityNavigator({ language, onLinkNationalMajor }: U
                           {school.code}
                         </span>
                         <span className={`text-[10px] font-semibold ${isSelected ? 'text-slate-300' : 'text-slate-400'}`}>
-                          {school.tagZh && language === 'zh' ? school.tagZh : school.tagEn}
+                          {school.tagZh ? t(school.tagZh, school.tagEn) : school.tagEn}
                         </span>
                       </div>
                       <h4 className="font-extrabold text-xs line-clamp-1 tracking-tight">
@@ -882,7 +888,7 @@ export default function UniversityNavigator({ language, onLinkNationalMajor }: U
                   <h3 className="font-extrabold text-slate-800 text-base flex items-center gap-2">
                     <Search className="w-5 h-5 text-blue-600" />
                     <span>
-                      {language === 'zh' ? '搜索结果' : 'Search Results'}
+                      {t('搜索结果', 'Search Results')}
                     </span>
                     <span className="text-xs bg-slate-100 border border-slate-200 text-slate-500 px-2.5 py-0.5 rounded-full font-bold">
                       "{searchQuery}"
@@ -892,7 +898,7 @@ export default function UniversityNavigator({ language, onLinkNationalMajor }: U
                     onClick={() => setSearchQuery('')}
                     className="text-xs font-semibold text-rose-600 hover:text-rose-700 bg-rose-50 px-2.5 py-1.5 rounded-lg border border-rose-105 cursor-pointer"
                   >
-                    {language === 'zh' ? '返回学院列表' : 'Back to Divisions'}
+                    {t('返回学院列表', 'Back to Divisions')}
                   </button>
                 </div>
 
@@ -900,12 +906,13 @@ export default function UniversityNavigator({ language, onLinkNationalMajor }: U
                   <div className="text-center py-12 text-slate-400 space-y-2">
                     <Info className="w-8 h-8 text-amber-500 mx-auto" />
                     <p className="font-bold text-sm text-slate-700">
-                      {language === 'zh' ? '未找到符合条件的专业或院系' : 'No academic tracks match your search'}
+                      {t('未找到符合条件的专业或院系', 'No academic tracks match your search')}
                     </p>
                     <p className="text-xs text-slate-400 max-w-sm mx-auto">
-                      {language === 'zh' 
-                        ? `请尝试使用其他关键字（如 BBA, CS, AI, Math, 物理, 建筑 等）在 ${activeUni.shortNameZh} 全院内重选。` 
-                        : `Try searching for BBA, CS, AI, Math, Physics, or Bioengineering in ${activeUni.shortNameEn}.`}
+                      {t(
+                        `请尝试使用其他关键字（如 BBA, CS, AI, Math, 物理, 建筑 等）在 ${activeUni.shortNameZh} 全院内重选。`,
+                        `Try searching for BBA, CS, AI, Math, Physics, or Bioengineering in ${activeUni.shortNameEn}.`
+                      )}
                     </p>
                   </div>
                 ) : (
@@ -934,14 +941,14 @@ export default function UniversityNavigator({ language, onLinkNationalMajor }: U
                             }}
                             className="text-[10px] text-blue-600 font-bold hover:underline flex items-center gap-0.5 cursor-pointer"
                           >
-                            <span>{language === 'zh' ? '进入生院面板' : 'Observe Division'}</span>
+                            <span>{t('进入生院面板', 'Observe Division')}</span>
                             <ChevronRight className="w-3 h-3" />
                           </button>
                         </div>
 
                         {matchingMajors.length === 0 ? (
                           <p className="text-xs text-slate-400 italic">
-                            {language === 'zh' ? '整个学部学院名称匹配此项关键字。' : 'The overall school registry matches the search query.'}
+                            {t('整个学部学院名称匹配此项关键字。', 'The overall school registry matches the search query.')}
                           </p>
                         ) : (
                           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5 pt-1">
@@ -974,7 +981,7 @@ export default function UniversityNavigator({ language, onLinkNationalMajor }: U
                                     className="mt-4 w-full bg-blue-50 hover:bg-blue-105 text-blue-700 py-1.5 rounded-lg border border-blue-100 text-[10px] font-bold flex items-center justify-center gap-1 cursor-pointer transition-colors"
                                   >
                                     <ArrowRightLeft className="w-3 h-3" />
-                                    <span>{language === 'zh' ? '🧮 联动全美行业薪资 / 难度分析' : 'Link National Career Data'}</span>
+                                    <span>{t('🧮 联动全美行业薪资 / 难度分析', 'Link National Career Data')}</span>
                                   </button>
                                 )}
                               </div>
@@ -1006,7 +1013,7 @@ export default function UniversityNavigator({ language, onLinkNationalMajor }: U
                     
                     {activeSchool.tagEn && (
                       <span className="px-2.5 py-0.5 rounded-full text-xs font-bold leading-none bg-amber-50 text-amber-800 border border-amber-200">
-                        {language === 'zh' && activeSchool.tagZh ? activeSchool.tagZh : activeSchool.tagEn}
+                        {activeSchool.tagZh ? t(activeSchool.tagZh, activeSchool.tagEn) : activeSchool.tagEn}
                       </span>
                     )}
                   </div>
@@ -1016,20 +1023,12 @@ export default function UniversityNavigator({ language, onLinkNationalMajor }: U
                       {getSchoolName(activeSchool)}
                     </h3>
                     <p className="text-slate-500 text-xs sm:text-sm mt-1 font-medium">
-                      {language === 'en'
-                        ? activeSchool.subtitleEn
-                        : language === 'zht'
-                          ? toTraditional(activeSchool.subtitleZh || activeSchool.subtitleEn)
-                          : activeSchool.subtitleZh || activeSchool.subtitleEn}
+                      {t(activeSchool.subtitleZh || activeSchool.subtitleEn, activeSchool.subtitleEn)}
                     </p>
                   </div>
 
                   <p className="text-slate-650 text-slate-700 text-xs leading-relaxed bg-slate-50 p-4 rounded-2xl border border-slate-100">
-                    {language === 'en'
-                      ? activeSchool.descriptionEn
-                      : language === 'zht'
-                        ? toTraditional(activeSchool.descriptionZh || activeSchool.descriptionEn)
-                        : activeSchool.descriptionZh || activeSchool.descriptionEn}
+                    {t(activeSchool.descriptionZh || activeSchool.descriptionEn, activeSchool.descriptionEn)}
                   </p>
                 </div>
 
@@ -1038,11 +1037,7 @@ export default function UniversityNavigator({ language, onLinkNationalMajor }: U
                   <div className="flex items-center gap-2">
                     <span className="w-2 h-2 rounded-full bg-blue-600 animate-pulse shrink-0" />
                     <span className="text-xs font-black text-slate-700 tracking-tight">
-                      {language === 'en'
-                        ? 'Select Degree Level'
-                        : language === 'zht'
-                          ? '選擇學位層級'
-                          : '选择学位层级'}
+                      {t('选择学位层级', 'Select Degree Level')}
                     </span>
                   </div>
                   <div className="flex bg-slate-100 p-1 rounded-xl gap-1 shrink-0 shadow-inner">
@@ -1062,11 +1057,7 @@ export default function UniversityNavigator({ language, onLinkNationalMajor }: U
                               : 'text-slate-500 hover:text-slate-800'
                           }`}
                         >
-                          {language === 'en'
-                            ? tab.labelEn
-                            : language === 'zht'
-                              ? toTraditional(tab.labelZh)
-                              : tab.labelZh}
+                          {t(tab.labelZh, tab.labelEn)}
                         </button>
                       );
                     })}
@@ -1092,18 +1083,12 @@ export default function UniversityNavigator({ language, onLinkNationalMajor }: U
                         </div>
                         <div className="space-y-1">
                           <h4 className="text-sm font-bold text-slate-800">
-                            {language === 'en'
-                              ? 'No Programs Found'
-                              : language === 'zht'
-                                ? '未找到學位項目'
-                                : '未找到学位项目'}
+                            {t('未找到学位项目', 'No Programs Found')}
                           </h4>
                           <p className="text-[11px] text-slate-500 max-w-xs leading-normal">
                             {language === 'en'
                               ? `The ${activeSchool.nameEn} does not offer programs at this degree level.`
-                              : language === 'zht'
-                                ? `該學院（${getSchoolName(activeSchool)}）暫無此學位層級的項目開設。`
-                                : `该学院（${getSchoolName(activeSchool)}）暂无此学位层级的项目开设。`}
+                              : localizeZhText(language, `该学院（${getSchoolName(activeSchool)}）暂无此学位层级的项目开设。`)}
                           </p>
                         </div>
                       </motion.div>
@@ -1147,7 +1132,7 @@ export default function UniversityNavigator({ language, onLinkNationalMajor }: U
                                 </h4>
                                 {cat.descriptionEn && (
                                   <p className="text-[11px] text-slate-500 mt-1 leading-normal">
-                                    {language === 'zh' && cat.descriptionZh ? cat.descriptionZh : cat.descriptionEn}
+                                    {cat.descriptionZh ? t(cat.descriptionZh, cat.descriptionEn) : cat.descriptionEn}
                                   </p>
                                 )}
                               </div>
@@ -1189,7 +1174,7 @@ export default function UniversityNavigator({ language, onLinkNationalMajor }: U
                                         <div className="bg-amber-50/20 border border-amber-150 rounded-xl p-2.5 text-[10px] text-amber-805 flex items-start gap-1">
                                           <Info className="w-3.5 h-3.5 text-amber-500 shrink-0 mt-0.5" />
                                           <p className="text-amber-850 font-medium leading-relaxed">
-                                            {language === 'zh' && m.notesZh ? m.notesZh : m.notesEn}
+                                            {m.notesZh ? t(m.notesZh, m.notesEn || m.notesZh) : m.notesEn}
                                           </p>
                                         </div>
                                       )}
@@ -1213,7 +1198,7 @@ export default function UniversityNavigator({ language, onLinkNationalMajor }: U
                                             className="flex-1 bg-slate-50 hover:bg-slate-100 text-slate-705 py-2 px-3 rounded-xl border border-slate-200 text-[10px] font-extrabold flex items-center justify-center gap-1.5 cursor-pointer transition-colors active:scale-[0.98]"
                                           >
                                             <ArrowRightLeft className="w-3.5 h-3.5 text-blue-600 font-bold shrink-0" />
-                                            <span>{language === 'zh' ? '联动薪资回报' : language === 'zht' ? '連動薪資回報' : 'Career ROI'}</span>
+                                            <span>{t('联动薪资回报', 'Career ROI')}</span>
                                           </button>
                                         )}
                                       </div>
@@ -1235,7 +1220,7 @@ export default function UniversityNavigator({ language, onLinkNationalMajor }: U
                         <span className="text-slate-700 font-extrabold leading-normal">
                           {language === 'en'
                             ? `The ${activeSchool.nameEn} administers ${activeSchool.majors?.length || 0} core degree tracks:`
-                            : `${getSchoolName(activeSchool)} ${language === 'zht' ? '共有' : '共有'} ${activeSchool.majors?.length || 0} ${language === 'zht' ? '個專業項目分支建立映射：' : '个专业项目分支建立映射：'}`}
+                            : `${getSchoolName(activeSchool)} ${localizeZhText(language, `共有 ${activeSchool.majors?.length || 0} 个专业项目分支建立映射：`)}`}
                         </span>
                       </div>
 
@@ -1276,7 +1261,7 @@ export default function UniversityNavigator({ language, onLinkNationalMajor }: U
                                 <div className="bg-amber-50/20 border border-amber-150 rounded-xl p-2.5 text-[10px] text-auto flex items-start gap-1">
                                   <Info className="w-3.5 h-3.5 text-amber-500 shrink-0 mt-0.5" />
                                   <p className="text-amber-850 font-medium leading-relaxed">
-                                    {language === 'zh' && m.notesZh ? m.notesZh : m.notesEn}
+                                    {m.notesZh ? t(m.notesZh, m.notesEn || m.notesZh) : m.notesEn}
                                   </p>
                                 </div>
                               )}
@@ -1300,7 +1285,7 @@ export default function UniversityNavigator({ language, onLinkNationalMajor }: U
                                     className="flex-1 bg-slate-50 hover:bg-slate-100 text-slate-705 py-2 px-3 rounded-xl border border-slate-200 text-[10px] font-extrabold flex items-center justify-center gap-1.5 cursor-pointer transition-colors active:scale-[0.98]"
                                   >
                                     <ArrowRightLeft className="w-3.5 h-3.5 text-blue-600 font-bold shrink-0" />
-                                    <span>{language === 'zh' ? '联动薪资回报' : language === 'zht' ? '連動薪資回報' : 'Career ROI'}</span>
+                                    <span>{t('联动薪资回报', 'Career ROI')}</span>
                                   </button>
                                 )}
                               </div>
@@ -1319,15 +1304,16 @@ export default function UniversityNavigator({ language, onLinkNationalMajor }: U
           <div className="border-t border-slate-200 pt-8 mt-8 space-y-8">
             <div>
               <span className="text-[10px] font-extrabold text-blue-600 uppercase tracking-widest block">
-                {language === 'zh' ? '标杆专业学术图谱' : 'ACADEMIC BLUEPRINT'}
+                {t('标杆专业学术图谱', 'ACADEMIC BLUEPRINT')}
               </span>
               <h3 className="text-lg font-black text-slate-900 tracking-tight mt-0.5">
-                {language === 'zh' ? '🎓 标杆本科专业课程结构与先修依赖流向' : '🎓 Curriculum Structure & Prerequisite Dependencies'}
+                {t('🎓 标杆本科专业课程结构与先修依赖流向', '🎓 Curriculum Structure & Prerequisite Dependencies')}
               </h3>
               <p className="text-xs text-slate-500 mt-1">
-                {language === 'zh'
-                  ? `以下以当前选定的学部学系核心课程体系为例，展示学分分布饼图及多学期拖拽先修关系弧线图。`
-                  : `Showing the core degree blueprint credit ratios and interactive prerequisite mapping details below.`}
+                {t(
+                  '以下以当前选定的学部学系核心课程体系为例，展示学分分布饼图及多学期拖拽先修关系弧线图。',
+                  'Showing the core degree blueprint credit ratios and interactive prerequisite mapping details below.'
+                )}
               </p>
             </div>
             
@@ -1366,7 +1352,7 @@ export default function UniversityNavigator({ language, onLinkNationalMajor }: U
                 
                 <div className="flex items-center gap-2">
                   <span className="bg-amber-400 text-slate-950 font-mono text-[9px] px-2 py-0.5 rounded font-black uppercase tracking-wider">
-                    {language === 'zh' ? '全美映射' : 'US MAPPER'}
+                    {t('全美映射', 'US MAPPER')}
                   </span>
                   <span className="text-[10px] text-sky-200 font-bold tracking-tight">Georgetown CEW Dataset</span>
                 </div>
@@ -1394,7 +1380,7 @@ export default function UniversityNavigator({ language, onLinkNationalMajor }: U
                 <div className="grid grid-cols-2 gap-4 bg-slate-50 border border-slate-150 p-3.5 rounded-2xl text-xs text-slate-700">
                   <div>
                     <span className="text-slate-400 block text-[9px] font-bold uppercase tracking-wider mb-0.5">
-                      {language === 'zh' ? '国民一级行业门类' : 'Broad Field Group'}
+                      {t('国民一级行业门类', 'Broad Field Group')}
                     </span>
                     <strong className="text-slate-800 mt-1 block font-bold leading-snug">
                       {showcaseMajorObj.bf ? getFieldName(showcaseMajorObj.bf) : ''}
@@ -1402,7 +1388,7 @@ export default function UniversityNavigator({ language, onLinkNationalMajor }: U
                   </div>
                   <div>
                     <span className="text-slate-400 block text-[9px] font-bold uppercase tracking-wider mb-0.5">
-                      {language === 'zh' ? '学门二级细分专业分类' : 'Detailed Academic Area'}
+                      {t('学门二级细分专业分类', 'Detailed Academic Area')}
                     </span>
                     <strong className="text-slate-800 mt-1 block font-bold leading-snug">
                       {showcaseMajorObj.df ? getFieldName(showcaseMajorObj.df) : ''}
@@ -1413,13 +1399,13 @@ export default function UniversityNavigator({ language, onLinkNationalMajor }: U
                 {/* 2. Key Salary Metrics Grid */}
                 <div className="space-y-3">
                   <h5 className="text-xs font-bold text-slate-700 uppercase tracking-widest pl-1">
-                    {language === 'zh' ? '📊 本科生涯职业中位薪酬回报' : '📊 Prime Alumni Earnings Prospect'}
+                    {t('📊 本科生涯职业中位薪酬回报', '📊 Prime Alumni Earnings Prospect')}
                   </h5>
                   
                   <div className="grid grid-cols-2 gap-3">
                     <div className="border border-slate-200 p-4 rounded-2xl flex flex-col justify-between">
                       <span className="text-slate-400 text-[10px] font-bold tracking-widest uppercase">
-                        {language === 'zh' ? '起步中位数 (22-26岁)' : 'Recent Graduate (22-26)'}
+                        {t('起步中位数 (22-26岁)', 'Recent Graduate (22-26)')}
                       </span>
                       <div className="mt-2.5">
                         <strong className="text-slate-900 text-lg font-black tracking-tight font-mono">
@@ -1431,7 +1417,7 @@ export default function UniversityNavigator({ language, onLinkNationalMajor }: U
 
                     <div className="bg-emerald-50/50 border border-emerald-200 p-4 rounded-2xl flex flex-col justify-between relative overflow-hidden">
                       <span className="text-emerald-800 text-[10px] font-bold tracking-widest uppercase relative z-10">
-                        {language === 'zh' ? '黄金年龄段 (25-54岁)' : 'Prime-Age Peak (25-54)'}
+                        {t('黄金年龄段 (25-54岁)', 'Prime-Age Peak (25-54)')}
                       </span>
                       <div className="mt-2.5 relative z-10">
                         <strong className="text-emerald-700 text-lg font-black tracking-tight font-mono">
@@ -1446,7 +1432,7 @@ export default function UniversityNavigator({ language, onLinkNationalMajor }: U
                 {/* 3. Core Academic Subject Demands Indicators */}
                 <div className="space-y-3 border-t border-slate-100 pt-4">
                   <h5 className="text-xs font-bold text-slate-700 uppercase tracking-widest pl-1">
-                    {language === 'zh' ? '🧠 学科核心能力关联需求 (5D 雷达图谱)' : '🧠 Critical Subject Demands (5D Radar Chart)'}
+                    {t('🧠 学科核心能力关联需求 (5D 雷达图谱)', '🧠 Critical Subject Demands (5D Radar Chart)')}
                   </h5>
 
                   <div className="grid grid-cols-1 md:grid-cols-2 gap-4 items-center bg-slate-50/45 p-4 border border-slate-150 rounded-2xl">
@@ -1469,7 +1455,7 @@ export default function UniversityNavigator({ language, onLinkNationalMajor }: U
                           <div key={sub.key} className="space-y-1">
                             <div className="flex items-center justify-between text-xs">
                               <span className="font-bold text-slate-700">
-                                {language === 'zh' ? sub.labelZh : sub.labelEn}
+                                {t(sub.labelZh, sub.labelEn)}
                               </span>
                               <span className={`text-[10px] px-2 py-0.5 rounded font-black border uppercase ${getDemandBadgeClass(sub.val)}`}>
                                 {getDemandLabel(sub.val, language)}
@@ -1494,14 +1480,14 @@ export default function UniversityNavigator({ language, onLinkNationalMajor }: U
                     <div className="flex items-center gap-2">
                       <Briefcase className="w-4 h-4 text-slate-400 shrink-0" />
                       <div>
-                        <span className="text-slate-450 text-[10px] block">{language === 'zh' ? '近期青年学术失业率' : 'Recent Unemployment'}</span>
+                        <span className="text-slate-450 text-[10px] block">{t('近期青年学术失业率', 'Recent Unemployment')}</span>
                         <strong className="text-slate-800 font-extrabold">{showcaseMajorObj.df.unemploymentRecentPercent}%</strong>
                       </div>
                     </div>
                     <div className="flex items-center gap-2">
                       <TrendingUp className="w-4 h-4 text-blue-500 shrink-0" />
                       <div>
-                        <span className="text-slate-450 text-[10px] block">{language === 'zh' ? '毕业生近年增减势' : 'Grad Supply Change'}</span>
+                        <span className="text-slate-450 text-[10px] block">{t('毕业生近年增减势', 'Grad Supply Change')}</span>
                         <strong className={`font-extrabold ${showcaseMajorObj.df.degreeProductionChangePercent >= 0 ? 'text-emerald-700' : 'text-rose-600'}`}>
                           {showcaseMajorObj.df.degreeProductionChangePercent >= 0 ? '+' : ''}
                           {showcaseMajorObj.df.degreeProductionChangePercent}%
@@ -1519,7 +1505,7 @@ export default function UniversityNavigator({ language, onLinkNationalMajor }: U
                   onClick={() => setShowcaseNationalMajorId(null)}
                   className="flex-1 text-center py-2.5 bg-slate-200 hover:bg-slate-250 hover:bg-slate-300 text-slate-705 text-xs font-bold rounded-xl transition-colors cursor-pointer border border-slate-250"
                 >
-                  {language === 'zh' ? '关闭对话框' : 'Close Details'}
+                  {t('关闭对话框', 'Close Details')}
                 </button>
 
                 {onLinkNationalMajor && (
@@ -1530,7 +1516,7 @@ export default function UniversityNavigator({ language, onLinkNationalMajor }: U
                     }}
                     className="flex-1 text-center py-2.5 bg-blue-600 hover:bg-blue-700 text-white text-xs font-bold rounded-xl shadow-xs hover:shadow-md transition-all flex items-center justify-center gap-1 cursor-pointer font-extrabold"
                   >
-                    <span>{language === 'zh' ? '🎯 联动定位至主目录' : '🎯 Jump to National DB'}</span>
+                    <span>{t('🎯 联动定位至主目录', '🎯 Jump to National DB')}</span>
                     <ChevronRight className="w-3.5 h-3.5" />
                   </button>
                 )}
@@ -1554,7 +1540,7 @@ export default function UniversityNavigator({ language, onLinkNationalMajor }: U
               <div className="flex items-center gap-2 mb-3">
                 <Compass className="w-4 h-4 text-purple-600" />
                 <h4 className="text-sm font-bold text-slate-900">
-                  {language === 'zh' ? '本科专业目录' : 'Bachelor Programs'}
+                  {t('本科专业目录', 'Bachelor Programs')}
                 </h4>
                 <span className="text-[10px] text-slate-400 font-mono">
                   {ipedsPrograms.length} programs

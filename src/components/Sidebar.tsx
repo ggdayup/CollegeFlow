@@ -6,6 +6,7 @@
 import { Link, useLocation, useNavigate } from 'react-router-dom';
 import { Sparkles, LayoutDashboard, Compass, Star, BarChart3, Settings } from 'lucide-react';
 import { useSession } from '../utils/useSession';
+import { localize } from '../utils/exploreDisplay';
 
 interface SidebarProps {
   language: 'zh' | 'zht' | 'en';
@@ -19,7 +20,7 @@ interface NavItem {
   icon: React.ReactElement;
 }
 
-const t = (zh: string, en: string, lang: 'zh' | 'zht' | 'en') => (lang === 'en' ? en : zh);
+const t = (zh: string, en: string, lang: 'zh' | 'zht' | 'en') => localize(lang, zh, en);
 
 function getNavItems(userType: string | null, role: string | null): NavItem[] {
   const isCounselor = userType === 'COUNSELOR' || role === 'COUNSELOR';

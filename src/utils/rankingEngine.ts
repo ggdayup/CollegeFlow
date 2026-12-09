@@ -8,6 +8,14 @@ import type {
   RankingSnapshot,
   SubjectRankingSource,
 } from '../types/explore';
+import {
+  PRINCETON_TOPIC_LABELS_ZH,
+  formatSubjectRankingDisplay,
+  getPrincetonTopicLabel,
+  resolveSubjectRankingZhName,
+} from './subjectLocalization';
+
+export { PRINCETON_TOPIC_LABELS_ZH, getPrincetonTopicLabel };
 
 export type RankingLanguage = 'en' | 'zh' | 'zht';
 
@@ -217,6 +225,18 @@ export const SUBJECT_RANKING_SOURCE_META: Record<SubjectRankingSource, SubjectRa
   },
 };
 
+export const SUBJECT_RANKING_SOURCE_ORDER: readonly SubjectRankingSource[] = [
+  'USN_UNDERGRAD',
+  'QS_SUBJECT',
+  'CSRANKINGS',
+  'NICHE_MAJOR',
+] as const;
+
+export interface SubjectRankingSourceGroup {
+  source: SubjectRankingSource;
+  items: MajorRankingItem[];
+}
+
 export const NICHE_GRADE_TO_ORDER: Readonly<Record<string, number>> = {
   'A+': 1,
   A: 2,
@@ -231,50 +251,6 @@ export const NICHE_GRADE_TO_ORDER: Readonly<Record<string, number>> = {
   D: 11,
   'D-': 12,
 };
-
-export const PRINCETON_TOPIC_LABELS_ZH: Readonly<Record<string, string>> = {
-  FRIENDLIEST_STUDENTS: '最友善的学生群体',
-  THEIR_STUDENTS_LOVE_THESE_COLLEGES: '学生最喜爱的大学',
-  BEST_CAMPUS_FOOD: '最佳校园美食',
-  BEST_CAREER_SERVICES: '最佳职业发展服务',
-  BEST_HEALTH_SERVICES: '最佳校园医疗服务',
-  BEST_RUN_COLLEGES: '最佳行政与校园管理',
-  BEST_STUDENT_SUPPORT_COUNSELING_SERVICES: '最佳学生支持与心理咨询',
-  COLLEGE_CITY_GETS_HIGH_MARKS: '高分大学城体验',
-  TOWN_GOWN_RELATIONS_ARE_GREAT: '最佳校城社区关系',
-  BEST_ATHLETIC_FACILITIES: '最佳体育设施',
-  BEST_COLLEGE_DORMS: '最佳大学宿舍',
-  BEST_QUALITY_LIFE: '最佳校园生活质量',
-  BEST_SCIENCE_LAB_FACILITIES: '最佳科学实验室设施',
-  GREAT_FINANCIAL_AID: '最佳奖助学金支持',
-  HAPPIEST_STUDENTS: '幸福感最高的学生',
-  BEST_CLASSROOM_EXPERIENCE: '最佳课堂教学体验',
-  BEST_COLLEGE_LIBRARY: '最佳大学图书馆',
-  MOST_ACCESSIBLE_PROFESSORS: '最平易近人的教授',
-  PROFESSORS_GET_HIGH_MARKS: '高评分教授团队',
-  BEST_VALUE_COLLEGES: '最具性价比大学',
-  BEST_SCHOOLS_FOR_INTERNSHIPS: '最佳实习机会',
-  BEST_ALUMNI_NETWORK: '最佳校友网络',
-  GREEN_COLLEGES: '绿色环保校园',
-};
-
-export function getPrincetonTopicLabel(
-  listKey: string,
-  fallbackEn: string,
-  language: RankingLanguage = 'zh'
-): string {
-  if (language === 'en') {
-    return fallbackEn;
-  }
-  const normalized = listKey
-    .trim()
-    .toUpperCase()
-    .replace(/[^A-Z0-9]+/g, '_')
-    .replace(/^_|_$/g, '');
-  return Object.hasOwn(PRINCETON_TOPIC_LABELS_ZH, normalized)
-    ? PRINCETON_TOPIC_LABELS_ZH[normalized]
-    : fallbackEn;
-}
 
 export function getNicheGradeOrder(grade: string | null | undefined): number | null {
   if (!grade) {
@@ -358,10 +334,14 @@ export function formatRankDisplay(
 
   let rankPart: string | null = null;
   if (explicitDisplay) {
+    const localizedExplicit =
+      language === 'en'
+        ? explicitDisplay
+        : explicitDisplay.replace(/\s*\(tied\)/gi, getTiedSuffix(language));
     rankPart =
-      isTied && !hasTiedMarker(explicitDisplay) && (!grade || explicitDisplay !== grade)
-        ? `${explicitDisplay}${getTiedSuffix(language)}`
-        : explicitDisplay;
+      isTied && !hasTiedMarker(localizedExplicit) && (!grade || localizedExplicit !== grade)
+        ? `${localizedExplicit}${getTiedSuffix(language)}`
+        : localizedExplicit;
   } else if (hasRank) {
     const lower = snapshot.rankInteger as number;
     const hasBand = snapshot.rankUpper != null && snapshot.rankUpper > lower;
@@ -461,10 +441,11 @@ function buildMajorCitation(
   percentile: number | null
 ): RankingDivergenceCitation {
   const meta = SUBJECT_RANKING_SOURCE_META[major.source];
+  const zhSubject = formatSubjectRankingDisplay(major, 'zh').primary;
   return {
     source: major.source,
     labelEn: `${meta.shortLabelEn} (${major.sourceSubjectName || major.category})`,
-    labelZh: `${meta.shortLabelZh}（${major.sourceSubjectName || major.category}）`,
+    labelZh: `${meta.shortLabelZh}（${zhSubject}）`,
     rankDisplay: formatRankDisplay(major, 'en'),
     year: major.year,
     percentile,
@@ -548,6 +529,7 @@ function detectOverallVsMajorDivergence(
   const overallMeta = RANKING_SOURCE_META[overallAnchor.source];
   const majorMeta = SUBJECT_RANKING_SOURCE_META[bestMajor.major.source];
   const subjectName = bestMajor.major.sourceSubjectName || bestMajor.major.category;
+  const subjectNameZh = resolveSubjectRankingZhName(bestMajor.major) ?? subjectName;
   const overallRankStr = formatRankDisplay(overallAnchor.snapshot, 'en');
   const majorRankStr = formatRankDisplay(bestMajor.major, 'en');
 
@@ -556,11 +538,11 @@ function detectOverallVsMajorDivergence(
       type: 'OVERALL_VS_MAJOR',
       severity,
       headlineEn: `Stronger ${subjectName} ranking than overall standing`,
-      headlineZh: `${subjectName}专业排名显著高于综合排名`,
+      headlineZh: `${subjectNameZh}专业排名显著高于综合排名`,
       explanationEn: `${majorMeta.shortLabelEn} places ${subjectName} at ${majorRankStr} (${bestMajor.major.year}), compared with ${overallRankStr} in ${overallMeta.shortLabelEn} (${overallAnchor.snapshot.year}).`,
-      explanationZh: `${majorMeta.shortLabelZh}将该校 ${subjectName} 排在 ${majorRankStr}（${bestMajor.major.year}），而 ${overallMeta.shortLabelZh}综合排名为 ${overallRankStr}（${overallAnchor.snapshot.year}）。`,
+      explanationZh: `${majorMeta.shortLabelZh}将该校${subjectNameZh}排在 ${majorRankStr}（${bestMajor.major.year}），而 ${overallMeta.shortLabelZh}综合排名为 ${overallRankStr}（${overallAnchor.snapshot.year}）。`,
       methodologyCueEn: `${overallMeta.shortLabelEn} reflects institution-wide outcomes and reputation across all disciplines, whereas ${majorMeta.shortLabelEn} focuses specifically on ${subjectName} (${majorMeta.scopeEn}).`,
-      methodologyCueZh: `${overallMeta.shortLabelZh}反映全校跨学科整体指标与声誉，而${majorMeta.shortLabelZh}聚焦于 ${subjectName} 专业本身（${majorMeta.scopeZh}）。`,
+      methodologyCueZh: `${overallMeta.shortLabelZh}反映全校跨学科整体指标与声誉，而${majorMeta.shortLabelZh}聚焦于${subjectNameZh}专业本身（${majorMeta.scopeZh}）。`,
       citations: [
         buildOverallCitation(overallAnchor),
         buildMajorCitation(bestMajor.major, majorPct),
@@ -572,9 +554,9 @@ function detectOverallVsMajorDivergence(
     type: 'OVERALL_VS_MAJOR',
     severity,
     headlineEn: `Higher overall institutional standing than ${subjectName} rank`,
-    headlineZh: `综合排名高于 ${subjectName} 单科排名`,
+    headlineZh: `综合排名高于${subjectNameZh}单科排名`,
     explanationEn: `${overallMeta.shortLabelEn} places the institution at ${overallRankStr} (${overallAnchor.snapshot.year}), whereas ${majorMeta.shortLabelEn} places ${subjectName} at ${majorRankStr} (${bestMajor.major.year}).`,
-    explanationZh: `${overallMeta.shortLabelZh}综合排名为 ${overallRankStr}（${overallAnchor.snapshot.year}），而${majorMeta.shortLabelZh}在 ${subjectName} 方向排在 ${majorRankStr}（${bestMajor.major.year}）。`,
+    explanationZh: `${overallMeta.shortLabelZh}综合排名为 ${overallRankStr}（${overallAnchor.snapshot.year}），而${majorMeta.shortLabelZh}在${subjectNameZh}方向排在 ${majorRankStr}（${bestMajor.major.year}）。`,
     methodologyCueEn: `Broad institutional prestige in ${overallMeta.shortLabelEn} can differ from standalone department rankings in ${majorMeta.shortLabelEn}, which weight ${majorMeta.scopeEn.toLowerCase()} metrics.`,
     methodologyCueZh: `${overallMeta.shortLabelZh}衡量整体学校声誉与资源，与${majorMeta.shortLabelZh}（${majorMeta.scopeZh}）侧重的单科规模或科研产出存在口径差异。`,
     citations: [
@@ -677,4 +659,66 @@ export function detectRankingDivergences(
   }
 
   return insights;
+}
+
+function compareMajorRankingItems(
+  source: SubjectRankingSource,
+  a: MajorRankingItem,
+  b: MajorRankingItem
+): number {
+  if (source === 'CSRANKINGS') {
+    const aOverall = a.category === 'OVERALL' ? 0 : 1;
+    const bOverall = b.category === 'OVERALL' ? 0 : 1;
+    if (aOverall !== bOverall) return aOverall - bOverall;
+  }
+
+  const rankA = a.rankInteger ?? Number.POSITIVE_INFINITY;
+  const rankB = b.rankInteger ?? Number.POSITIVE_INFINITY;
+  if (rankA !== rankB) return rankA - rankB;
+
+  if (source !== 'CSRANKINGS') {
+    const aOverall = a.category === 'OVERALL' ? 0 : 1;
+    const bOverall = b.category === 'OVERALL' ? 0 : 1;
+    if (aOverall !== bOverall) return aOverall - bOverall;
+  }
+
+  return a.sourceSubjectName.localeCompare(b.sourceSubjectName);
+}
+
+/**
+ * Group subject/major rankings by authoritative source in canonical order,
+ * sorting entries cleanly within each source without mutating the input array.
+ */
+export function groupMajorRankingsBySource(
+  majorRankings: readonly MajorRankingItem[]
+): SubjectRankingSourceGroup[] {
+  if (majorRankings.length === 0) return [];
+
+  const buckets = new Map<SubjectRankingSource, MajorRankingItem[]>();
+  for (const item of majorRankings) {
+    const bucket = buckets.get(item.source);
+    if (bucket) {
+      bucket.push(item);
+    } else {
+      buckets.set(item.source, [item]);
+    }
+  }
+
+  const orderedSources: SubjectRankingSource[] = [...SUBJECT_RANKING_SOURCE_ORDER];
+  for (const source of buckets.keys()) {
+    if (!orderedSources.includes(source)) {
+      orderedSources.push(source);
+    }
+  }
+
+  const groups: SubjectRankingSourceGroup[] = [];
+  for (const source of orderedSources) {
+    const items = buckets.get(source);
+    if (!items || items.length === 0) continue;
+    groups.push({
+      source,
+      items: items.toSorted((a, b) => compareMajorRankingItems(source, a, b)),
+    });
+  }
+  return groups;
 }

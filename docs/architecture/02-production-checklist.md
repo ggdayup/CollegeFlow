@@ -35,6 +35,10 @@
 
 ## Pre-Launch Checklist
 
+### Container Build & Preflight Validation
+- [ ] Build the host-agnostic application image from the root [`Dockerfile`](../../Dockerfile): `docker build -t collegeflow-app .` (multi-stage Node 22 build with `dist/`, Prisma client, and `server/`).
+- [ ] Create `.env.production` from [`.env.production.example`](../../.env.production.example) (gitignored) and verify `npm run preflight:prod -- --env-file .env.production` exits `0` (add `--live` once PostgreSQL/Redis are reachable).
+
 ### Core Application & Secrets
 - [ ] `NODE_ENV=production` set on the Express BFF.
 - [ ] `BETTER_AUTH_SECRET` and distinct `ALTCHA_HMAC_SECRET` generated with `openssl rand -base64 32` and stored in secrets manager (never committed; BFF fails fast on startup if missing or weak).
@@ -45,10 +49,15 @@
 - [ ] `INTERNAL_FASTAPI_SECRET` configured between BFF and FastAPI pipeline (FastAPI rejects unauthenticated internal calls and private-network SSRF crawl targets).
 - [ ] `npm run preflight:prod -- --env-file .env.production` passes cleanly.
 
-### Edge Anti-Scraping & WAF (`deploy/edge/` + Cloudflare)
-- [ ] Deploy the edge stack from [`deploy/edge/docker-compose.edge.yml`](../../deploy/edge/docker-compose.edge.yml) following [`deploy/edge/README.md`](../../deploy/edge/README.md) (use Cloudflare Tunnel or Authenticated Origin Pulls + Cloudflare IP allowlist).
-- [ ] Mount production TLS certificates (`fullchain.pem`, `privkey.pem`), verify canonical `Host` enforcement (`444` on unknown hosts), and verify `Cache-Control: private, no-store` on `/api/*` and HTML entrypoints.
+### Edge Anti-Scraping & WAF (`deploy/edge/` or Cloudflare Tunnel)
+> **Cloudflare Public Proxy / Tunnel deployments:** Follow [03-cloudflare-edge-operations.md](03-cloudflare-edge-operations.md) and [ADR-008](../adr/ADR-008-cloudflare-tunnel-edge-and-security-hardening.md) (Cloudflare Tunnel directly to `:38090` with `CF-Connecting-IP` extraction, hostname-scoped Edge WAF/Cache/HSTS rules, and pre-launch Zero Trust Access gate) instead of stacking unmodified Anubis + Hop-2 `limit_req` behind Cloudflare.
+- [ ] Deploy the modular edge stack from [`deploy/edge/docker-compose.edge.yml`](../../deploy/edge/docker-compose.edge.yml) following [`deploy/edge/README.md`](../../deploy/edge/README.md) (use Cloudflare Tunnel or Authenticated Origin Pulls + Cloudflare IP allowlist).
+- [ ] Mount production TLS certificates (`fullchain.pem`, `privkey.pem`), verify HTTP -> HTTPS 301 redirect, verify canonical `Host` enforcement (`444` on unknown hosts), and verify `Cache-Control: private, no-store` on `/api/*` and HTML entrypoints.
 - [ ] Configure Cloudflare SSL/TLS `Full (Strict)`, disable Rocket Loader / Email Address Obfuscation (for Strict CSP), and bypass cache on `/api/*` and HTML.
+- [ ] Configure unique `CROWDSEC_BOUNCER_KEY` and verify CrowdSec collections (`nginx`, `http-cve`, `base-http-scenarios`, `appsec-virtual-patching`, `appsec-generic-rules`) are active.
+- [ ] Configure Anubis (`ANUBIS_COOKIE_DOMAIN`, `ANUBIS_DIFFICULTY`, `ANUBIS_ED25519_PRIVATE_KEY_HEX`) and verify `deploy/edge/anubis/botPolicies.yaml` challenges untrusted scrapers while allowing verified search crawlers on public HTML.
+- [ ] Verify `POST /api/stripe/webhook` bypasses Anubis PoW and preserves raw request bodies for Stripe signature verification.
+- [ ] Verify OAuth callbacks (`/api/auth/callback/*` and `/api/auth/oauth2/callback/*`, including Apple Sign-In `form_post` per [ADR-007](../adr/ADR-007-multi-channel-authentication-and-account-linking.md)) bypass Anubis PoW in [`deploy/edge/nginx/collegeflow.conf`](../../deploy/edge/nginx/collegeflow.conf) and [`deploy/edge/anubis/botPolicies.yaml`](../../deploy/edge/anubis/botPolicies.yaml).
 - [ ] Verify `X-Robots-Tag: noindex, nofollow` is returned on `/api/*` responses.
 - [ ] Set `TRUST_PROXY_HOPS=1` on Express BFF to match Hop 1 `CF-Connecting-IP` real-IP restoration.
 

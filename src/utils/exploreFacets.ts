@@ -1,3 +1,4 @@
+import { toSimplified, toTraditional } from './chineseLocalization.ts';
 import type {
   AcceptanceTierBucket,
   AidPerspective,
@@ -115,7 +116,9 @@ export function formatStateLabel(code: string, language: 'zh' | 'zht' | 'en'): s
   const upper = code.trim().toUpperCase();
   const entry = Object.hasOwn(US_STATE_LABELS, upper) ? US_STATE_LABELS[upper] : undefined;
   if (!entry) return upper;
-  return language === 'en' ? `${entry.en} (${upper})` : `${entry.zh} (${upper})`;
+  if (language === 'en') return `${entry.en} (${upper})`;
+  const labelZh = language === 'zht' ? toTraditional(entry.zh) : toSimplified(entry.zh);
+  return `${labelZh} (${upper})`;
 }
 
 export const USN_CATEGORY_OPTIONS: ReadonlyArray<{

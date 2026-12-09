@@ -19,7 +19,7 @@ import {
 } from 'lucide-react';
 import { useSession } from '../utils/useSession';
 import { broadFields } from '../data/majorsData';
-import { toTraditional } from '../utils/chineseLocalization';
+import { localize, localizeZhText } from '../utils/exploreDisplay';
 
 interface StudentDashboardPageProps {
   language: 'zh' | 'zht' | 'en';
@@ -27,7 +27,7 @@ interface StudentDashboardPageProps {
   onNavigateToCompare: () => void;
 }
 
-const t = (zh: string, en: string, lang: 'zh' | 'zht' | 'en') => (lang === 'en' ? en : lang === 'zht' ? toTraditional(zh) : zh);
+const t = (zh: string, en: string, lang: 'zh' | 'zht' | 'en') => localize(lang, zh, en);
 
 /**
  * Market Signals — 4 compact cards showing global market trends.

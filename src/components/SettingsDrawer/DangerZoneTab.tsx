@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { AlertTriangle, Trash2 } from 'lucide-react';
 import { clearClientUserStorage } from '../../utils/safeUrl';
+import { localize } from '../../utils/exploreDisplay';
 
 interface DangerZoneTabProps {
   language: 'zh' | 'zht' | 'en';
@@ -10,7 +11,7 @@ export default function DangerZoneTab({ language }: DangerZoneTabProps) {
   const [confirm, setConfirm] = useState('');
   const [deleting, setDeleting] = useState(false);
   const [error, setError] = useState('');
-  const t = (zh: string, en: string) => language === 'en' ? en : zh;
+  const t = (zh: string, en: string) => localize(language, zh, en);
 
   const deleteAccount = async () => {
     if (confirm !== 'DELETE') return;

@@ -18,6 +18,7 @@ import type {
   UsNewsCategory,
 } from '../src/types/explore.ts';
 import { CIP_2DIGIT_DICTIONARY, getCip2Label } from '../src/utils/cipDictionary.ts';
+import { localize, localizeZhText } from '../src/utils/exploreDisplay.ts';
 import {
   formatChatOfficialData,
   formatChatOfficialDatabase,
@@ -178,7 +179,7 @@ export const AID_POLICY_LABELS: Record<AidPolicyFilter, Record<ChatLanguage, str
 };
 
 export const MAJOR_RANKING_SOURCE_LABELS: Record<SubjectRankingSource, Record<ChatLanguage, string>> = {
-  USN_UNDERGRAD: { zh: 'US News 本科专业榜', zht: 'US News 本科專業榜', en: 'US News Undergrad Subject' },
+  USN_UNDERGRAD: { zh: 'US News 本科专业榜', zht: 'US News 大學部專業榜', en: 'US News Undergrad Subject' },
   QS_SUBJECT: { zh: 'QS 学科排名', zht: 'QS 學科排名', en: 'QS Subject Ranking' },
   CSRANKINGS: { zh: 'CSRankings', zht: 'CSRankings', en: 'CSRankings' },
   NICHE_MAJOR: { zh: 'Niche 专业榜', zht: 'Niche 專業榜', en: 'Niche Major Ranking' },
@@ -269,7 +270,7 @@ export function buildSystemPrompt(
     language === 'en'
       ? 'Respond in English (approx. 60-170 English words).'
       : language === 'zht'
-        ? 'Respond in Traditional Chinese (繁體中文, approx. 90-260 Chinese characters).'
+        ? 'Respond in Traditional Chinese using Taiwan/Hong Kong/Macau regional vocabulary (繁體中文，採用台灣／港澳常用詞彙，如「電腦」「軟體」「資料」「網路」「史丹佛」, approx. 90-260 Chinese characters).'
         : 'Respond in Simplified Chinese (简体中文, approx. 90-260 Chinese characters).';
 
   const surfaceRules =
@@ -493,10 +494,10 @@ export function summarizeCriteria(criteria: ExtractedExploreCriteria, language: 
   const parts: string[] = [];
   if (criteria.cip) {
     const label = getCip2Label(criteria.cip);
-    parts.push(language === 'en' ? label.nameEn : label.nameZh);
+    parts.push(language === 'en' ? label.nameEn : localizeZhText(language, label.nameZh));
   }
   if (criteria.regionNote) {
-    parts.push(criteria.regionNote);
+    parts.push(language === 'en' ? criteria.regionNote : localizeZhText(language, criteria.regionNote));
   } else if (criteria.regions && criteria.regions.length > 0) {
     parts.push(criteria.regions.map((r) => CENSUS_REGION_LABELS[r][language]).join('/'));
   } else if (criteria.states && criteria.states.length > 0) {
@@ -512,23 +513,27 @@ export function summarizeCriteria(criteria: ExtractedExploreCriteria, language: 
   }
   if (criteria.minCoa && criteria.maxCoa) {
     parts.push(
-      language === 'en'
-        ? `COA $${criteria.minCoa.toLocaleString('en-US')}–$${criteria.maxCoa.toLocaleString('en-US')}`
-        : `总费用 $${criteria.minCoa.toLocaleString('en-US')}–$${criteria.maxCoa.toLocaleString('en-US')}`
+      localize(
+        language,
+        `总费用 $${criteria.minCoa.toLocaleString('en-US')}–$${criteria.maxCoa.toLocaleString('en-US')}`,
+        `COA $${criteria.minCoa.toLocaleString('en-US')}–$${criteria.maxCoa.toLocaleString('en-US')}`
+      )
     );
   } else if (criteria.maxCoa) {
     parts.push(
-      language === 'en'
-        ? `COA <= $${criteria.maxCoa.toLocaleString('en-US')}`
-        : language === 'zht'
-          ? `總費用 <= $${criteria.maxCoa.toLocaleString('en-US')}`
-          : `总费用 <= $${criteria.maxCoa.toLocaleString('en-US')}`
+      localize(
+        language,
+        `总费用 <= $${criteria.maxCoa.toLocaleString('en-US')}`,
+        `COA <= $${criteria.maxCoa.toLocaleString('en-US')}`
+      )
     );
   } else if (criteria.minCoa) {
     parts.push(
-      language === 'en'
-        ? `COA >= $${criteria.minCoa.toLocaleString('en-US')}`
-        : `总费用 >= $${criteria.minCoa.toLocaleString('en-US')}`
+      localize(
+        language,
+        `总费用 >= $${criteria.minCoa.toLocaleString('en-US')}`,
+        `COA >= $${criteria.minCoa.toLocaleString('en-US')}`
+      )
     );
   }
   if (criteria.maxNetPrice) {
@@ -614,17 +619,17 @@ export const TERMINOLOGY_EXPLANATIONS: Record<TerminologyTopic, Record<ChatLangu
   },
   cip: {
     zh: '专业大类（CIP 两位分类）是美国教育部统一的专业分类标准，把各校名称各异的本科专业归类为计算机(11)、工程(14)、商科(52)、社科(45)等标准大类，方便跨校统一筛选。',
-    zht: '專業大類（CIP 兩位分類）是美國教育部統一的專業分類標準，把各校名稱各異的本科專業歸類為計算機(11)、工程(14)、商科(52)、社科(45)等標準大類，方便跨校統一篩選。',
+    zht: '專業大類（CIP 兩位分類）是美國教育部統一的專業分類標準，把各校名稱各異的大學部專業歸類為電腦(11)、工程(14)、商科(52)、社科(45)等標準大類，方便跨校統一篩選。',
     en: '2-digit CIP major categories are the federal U.S. standard for grouping varied degree titles (e.g., 11 Computer Science, 14 Engineering, 52 Business) so you can filter consistently across universities.',
   },
   lac_vs_national: {
     zh: '综合研究型大学（National Universities）通常规模更大、专业与科研实验室齐全、同时覆盖本科与硕博；文理学院（Liberal Arts Colleges）专注本科通识教育、班级更小、教授精力集中在本科教学与导师指导。',
-    zht: '綜合研究型大學（National Universities）通常規模更大、專業與科研實驗室齊全、同時覆蓋本科與碩博；文理學院（Liberal Arts Colleges）專注本科通識教育、班級更小、教授精力集中在本科教學與導師指導。',
+    zht: '綜合研究型大學（National Universities）通常規模更大、專業與科研實驗室齊全、同時覆蓋大學部與碩博；文理學院（Liberal Arts Colleges）專注大學部通識教育、班級更小、教授精力集中在大學部教學與導師指導。',
     en: 'National Universities typically offer larger campuses, broad research programs, and graduate schools, whereas Liberal Arts Colleges focus primarily on undergraduate teaching with smaller classes and close faculty advising.',
   },
   retention_grad: {
     zh: '大一留存率（Retention Rate）指大一新生第二年继续留在本校就读的比例，体现新生满意度与学术支持；6 年毕业率（6-Year Graduation Rate）衡量学生最终顺利获得本科学位的核心产出质量。',
-    zht: '大一留存率（Retention Rate）指大一新生第二年繼續留在本校就讀的比例，體現新生滿意度與學術支持；6 年畢業率（6-Year Graduation Rate）衡量學生最終順利獲得本科學位的核心產出品質。',
+    zht: '大一留存率（Retention Rate）指大一新生第二年繼續留在本校就讀的比例，體現新生滿意度與學術支援；6 年畢業率（6-Year Graduation Rate）衡量學生最終順利獲得大學部學位的核心產出品質。',
     en: 'First-year Retention Rate tracks how many freshmen return for sophomore year (reflecting student satisfaction and support), while the 6-Year Graduation Rate measures the share who complete their bachelor’s degree.',
   },
   no_loan_full_need: {
@@ -700,7 +705,7 @@ export function buildVisibleSchoolsComparisonAnswer(
   const notReported =
     language === 'en' ? 'Not reported' : language === 'zht' ? '暫無官方數據' : '暂无官方数据';
   const schoolName = (s: HydratedVisibleSchool) =>
-    language === 'en' ? s.nameEn : s.nameZh ? `${s.nameZh} (${s.nameEn})` : s.nameEn;
+    language === 'en' ? s.nameEn : s.nameZh ? `${localizeZhText(language, s.nameZh)} (${s.nameEn})` : s.nameEn;
 
   const asksCost = /便宜|学费|學費|费用|費用|最贵|最貴|coa|net\s*price|净费用|淨費用|cost|cheap/i.test(
     latestMessage
@@ -749,13 +754,13 @@ export function buildVisibleSchoolsComparisonAnswer(
       const flags: string[] = [];
       if (s.intlNeedBlind === true) flags.push('Intl Need-Blind');
       if (s.intlNeedAidAvailable === true) {
-        flags.push(language === 'en' ? 'Intl Need Aid' : '国际生助学金');
+        flags.push(localize(language, '国际生助学金', 'Intl Need Aid'));
       }
       if (s.intlMeritAidAvailable === true) {
-        flags.push(language === 'en' ? 'Intl Merit Aid' : '国际生奖学金');
+        flags.push(localize(language, '国际生奖学金', 'Intl Merit Aid'));
       }
       if (s.offersMeritAid === true) {
-        flags.push(language === 'en' ? 'Merit Aid' : 'Merit奖学金');
+        flags.push(localize(language, 'Merit 奖学金', 'Merit Aid'));
       }
       const policyStr = flags.length > 0 ? flags.join('/') : notReported;
       metrics.push(
@@ -1096,9 +1101,7 @@ export function computeCriteriaDelta(
     const label = getCip2Label(cip);
     return language === 'en'
       ? `Major: ${label.nameEn}`
-      : language === 'zht'
-        ? `專業：${label.nameZh}`
-        : `专业：${label.nameZh}`;
+      : `${localize(language, '专业', 'Major')}：${localizeZhText(language, label.nameZh)}`;
   };
 
   const formatRegions = (regions?: UsCensusRegion[]): string | null => {

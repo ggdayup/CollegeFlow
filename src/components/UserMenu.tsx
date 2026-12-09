@@ -3,6 +3,7 @@ import { useNavigate } from 'react-router-dom';
 import { User, Settings, LogOut, Shield, ChevronDown } from 'lucide-react';
 import { type SessionUser } from '../utils/useSession';
 import { clearClientUserStorage } from '../utils/safeUrl';
+import { localize } from '../utils/exploreDisplay';
 import '../styles/modern-overlays.css';
 
 interface UserMenuProps {
@@ -69,7 +70,7 @@ export default function UserMenu({ user, language }: UserMenuProps) {
     window.location.href = '/';
   };
 
-  const t = (zh: string, en: string) => (language === 'en' ? en : zh);
+  const t = (zh: string, en: string) => localize(language, zh, en);
 
   const panelContent = (
     <>

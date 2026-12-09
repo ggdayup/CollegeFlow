@@ -9,7 +9,7 @@
 import React, { useState, useRef, useEffect, useMemo } from 'react';
 import { motion, useMotionValue, AnimatePresence } from 'motion/react';
 import { Cpu, ArrowRight, Layers, Sparkles, MoveHorizontal } from 'lucide-react';
-import { toTraditional } from '../utils/chineseLocalization';
+import { localize, localizeZhText } from '../utils/exploreDisplay';
 
 interface CourseNode {
   id: string;
@@ -37,11 +37,7 @@ export default function PrerequisiteFlow({ language }: PrerequisiteFlowProps) {
   const timelineRef = useRef<HTMLDivElement>(null);
   const courseRefs = useRef<Record<string, HTMLDivElement | null>>({});
 
-  const t = (zh: string, en: string) => {
-    if (language === 'zh') return zh;
-    if (language === 'zht') return toTraditional(zh);
-    return en;
-  };
+  const t = (zh: string, en: string) => localize(language, zh, en);
 
   // Coordinate connections state
   const [connections, setConnections] = useState<Array<{
@@ -139,10 +135,10 @@ export default function PrerequisiteFlow({ language }: PrerequisiteFlowProps) {
   ];
 
   const courses = useMemo(() => {
-    if (language !== 'zht') return rawCourses;
+    if (language === 'en') return rawCourses;
     return rawCourses.map(c => ({
       ...c,
-      nameZh: toTraditional(c.nameZh)
+      nameZh: localizeZhText(language, c.nameZh)
     }));
   }, [language]);
 

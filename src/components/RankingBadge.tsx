@@ -8,11 +8,14 @@ import type {
 import { localize, localizeZhText, type ExploreLanguage } from '../utils/exploreDisplay';
 import {
   formatRankDisplay,
-  getPrincetonTopicLabel,
   RANKING_SOURCE_META,
   SUBJECT_RANKING_SOURCE_META,
   type FormattableRankSnapshot,
 } from '../utils/rankingEngine';
+import {
+  formatInstitutionRankingCategory,
+  formatSubjectRankingDisplay,
+} from '../utils/subjectLocalization';
 
 export type AnyRankingSource = InstitutionRankingSource | SubjectRankingSource;
 
@@ -174,11 +177,16 @@ export default function RankingBadge({
                 {year ? ` · ${year}` : ''}
                 {category && category !== 'OVERALL'
                   ? ` · ${
-                      source === 'PRINCETON_REVIEW'
-                        ? language === 'en'
-                          ? category
-                          : localizeZhText(language, getPrincetonTopicLabel(category, category, language))
-                        : category
+                      isInst
+                        ? formatInstitutionRankingCategory(source, category, language)
+                        : formatSubjectRankingDisplay(
+                            {
+                              source,
+                              category,
+                              sourceSubjectName: sourceSubjectName ?? category,
+                            },
+                            language
+                          ).primary
                     }`
                   : ''}
               </div>
@@ -193,7 +201,21 @@ export default function RankingBadge({
               <span className="font-semibold text-slate-500">
                 {localize(language, '榜单原始学科：', 'Published subject: ')}
               </span>
-              {sourceSubjectName}
+              {!isInst && language !== 'en'
+                ? (() => {
+                    const subjDisplay = formatSubjectRankingDisplay(
+                      {
+                        source,
+                        category: category ?? 'OVERALL',
+                        sourceSubjectName,
+                      },
+                      language
+                    );
+                    return subjDisplay.secondary
+                      ? `${subjDisplay.primary}（${subjDisplay.secondary}）`
+                      : subjDisplay.primary;
+                  })()
+                : sourceSubjectName}
               {resolvedScope && (
                 <span className="ml-1.5 rounded bg-indigo-50 px-1.5 py-0.5 text-[10px] font-semibold text-indigo-700">
                   {formatDegreeScopeLabel(resolvedScope, language)}

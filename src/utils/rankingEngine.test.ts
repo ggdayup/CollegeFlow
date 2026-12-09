@@ -4,11 +4,17 @@ import {
   NICHE_GRADE_TO_ORDER,
   RANKING_SOURCE_META,
   SUBJECT_RANKING_SOURCE_META,
+  SUBJECT_RANKING_SOURCE_ORDER,
   computeRankPercentile,
   detectRankingDivergences,
   formatRankDisplay,
   getNicheGradeOrder,
+  groupMajorRankingsBySource,
 } from './rankingEngine';
+import {
+  formatInstitutionRankingCategory,
+  formatSubjectRankingDisplay,
+} from './subjectLocalization';
 import type { MajorRankingItem, RankingSnapshot } from '../types/explore';
 
 test('RANKING_SOURCE_META and SUBJECT_RANKING_SOURCE_META define all P0 sources and warnings', () => {
@@ -66,6 +72,18 @@ test('formatRankDisplay preserves ties, bands, Niche grades, and explicit Not ra
   assert.equal(formatRankDisplay({ rankInteger: 15, rankUpper: 20, tieCount: 6 }, 'en'), '#15-20 (Tied)');
   assert.equal(formatRankDisplay({ rankInteger: 15, rankUpper: 20, tieCount: 6 }, 'zh'), '#15-20 (并列)');
   assert.equal(formatRankDisplay({ rankInteger: 15, rankUpper: 20, tieCount: 6 }, 'zht'), '#15-20 (並列)');
+  assert.equal(
+    formatRankDisplay({ rankInteger: 38, rankDisplay: '#38 (Tied)', tieCount: 2 }, 'zh'),
+    '#38 (并列)'
+  );
+  assert.equal(
+    formatRankDisplay({ rankInteger: 38, rankDisplay: '#38 (Tied)', tieCount: 2 }, 'zht'),
+    '#38 (並列)'
+  );
+  assert.equal(
+    formatRankDisplay({ rankInteger: 38, rankDisplay: '#38 (Tied)', tieCount: 2 }, 'en'),
+    '#38 (Tied)'
+  );
 
   assert.equal(formatRankDisplay({ rankInteger: 51, rankUpper: 100 }, 'en'), '#51-100');
   assert.equal(formatRankDisplay({ rankInteger: 51, rankUpper: 100, rankDisplay: '#51-100' }, 'en'), '#51-100');
@@ -242,4 +260,208 @@ test('detectRankingDivergences returns empty array when data is missing or sourc
     }),
     []
   );
+});
+
+test('groupMajorRankingsBySource orders sources canonically, sorts items cleanly, and avoids mutating input', () => {
+  assert.deepEqual(groupMajorRankingsBySource([]), []);
+
+  const input: MajorRankingItem[] = [
+    {
+      source: 'NICHE_MAJOR',
+      category: 'OVERALL',
+      sourceSubjectName: 'Economics',
+      degreeScope: 'UNDERGRAD',
+      cip2: '45',
+      rankInteger: 2,
+      year: 2027,
+      verificationId: 'NICHE-2027-MAJ-ECON-0002',
+    },
+    {
+      source: 'CSRANKINGS',
+      category: 'AI',
+      sourceSubjectName: 'Artificial Intelligence',
+      degreeScope: 'RESEARCH',
+      cip2: '11',
+      rankInteger: 37,
+      year: 2026,
+      verificationId: 'CSR-2026-AI-037',
+    },
+    {
+      source: 'CSRANKINGS',
+      category: 'INTERDISCIPLINARY',
+      sourceSubjectName: 'Interdisciplinary Areas',
+      degreeScope: 'RESEARCH',
+      cip2: '11',
+      rankInteger: 27,
+      year: 2026,
+      verificationId: 'CSR-2026-INTER-027',
+    },
+    {
+      source: 'CSRANKINGS',
+      category: 'OVERALL',
+      sourceSubjectName: 'Computer Science',
+      degreeScope: 'RESEARCH',
+      cip2: '11',
+      rankInteger: 38,
+      year: 2026,
+      verificationId: 'CSR-2026-OVERALL-039',
+    },
+    {
+      source: 'USN_UNDERGRAD',
+      category: 'OVERALL',
+      sourceSubjectName: 'Psychology Programs',
+      degreeScope: 'UNDERGRAD',
+      cip2: '42',
+      rankInteger: 2,
+      year: 2027,
+      verificationId: 'USN-2027-UG-PSY-0002',
+    },
+    {
+      source: 'USN_UNDERGRAD',
+      category: 'OVERALL',
+      sourceSubjectName: 'Economics',
+      degreeScope: 'UNDERGRAD',
+      cip2: '45',
+      rankInteger: 1,
+      year: 2027,
+      verificationId: 'USN-2027-UG-ECON-0001',
+    },
+    {
+      source: 'USN_UNDERGRAD',
+      category: 'UNRANKED',
+      sourceSubjectName: 'Special Track',
+      degreeScope: 'UNDERGRAD',
+      cip2: null,
+      rankInteger: null,
+      year: 2027,
+      verificationId: 'USN-2027-UG-SPEC-0000',
+    },
+  ];
+
+  const snapshotBefore = input.map((item) => item.verificationId);
+  const grouped = groupMajorRankingsBySource(input);
+
+  // Input order preserved
+  assert.deepEqual(
+    input.map((item) => item.verificationId),
+    snapshotBefore
+  );
+
+  // Only present sources returned, in canonical order (QS_SUBJECT omitted because absent)
+  assert.deepEqual(SUBJECT_RANKING_SOURCE_ORDER, [
+    'USN_UNDERGRAD',
+    'QS_SUBJECT',
+    'CSRANKINGS',
+    'NICHE_MAJOR',
+  ]);
+  assert.deepEqual(
+    grouped.map((g) => g.source),
+    ['USN_UNDERGRAD', 'CSRANKINGS', 'NICHE_MAJOR']
+  );
+
+  // USN_UNDERGRAD sorted by rankInteger ascending with null rank last
+  assert.deepEqual(
+    grouped[0].items.map((item) => item.sourceSubjectName),
+    ['Economics', 'Psychology Programs', 'Special Track']
+  );
+
+  // CSRANKINGS keeps OVERALL first, then sub-areas sorted by rankInteger ascending
+  assert.deepEqual(
+    grouped[1].items.map((item) => item.category),
+    ['OVERALL', 'INTERDISCIPLINARY', 'AI']
+  );
+
+  assert.equal(grouped[2].items[0].sourceSubjectName, 'Economics');
+});
+
+test('formatSubjectRankingDisplay localizes all sources cleanly and suppresses raw SNAKE_CASE category leaks', () => {
+  const usn = formatSubjectRankingDisplay(
+    {
+      source: 'USN_UNDERGRAD',
+      category: 'INTERNATIONAL_ECONOMICS',
+      sourceSubjectName: 'International Economics',
+    },
+    'zh'
+  );
+  assert.equal(usn.primary, '国际经济学');
+  assert.equal(usn.secondary, 'International Economics');
+  assert.equal(usn.qualifierBadge, null);
+
+  const usnZht = formatSubjectRankingDisplay(
+    {
+      source: 'USN_UNDERGRAD',
+      category: 'INTERNATIONAL_ECONOMICS',
+      sourceSubjectName: 'International Economics',
+    },
+    'zht'
+  );
+  assert.equal(usnZht.primary, '國際經濟學');
+
+  const noDoc = formatSubjectRankingDisplay(
+    {
+      source: 'USN_UNDERGRAD',
+      category: 'NODOC_CIVIL',
+      sourceSubjectName: 'Civil',
+    },
+    'zh'
+  );
+  assert.equal(noDoc.primary, '土木工程');
+  assert.equal(noDoc.qualifierBadge, '无博士点院校');
+  assert.equal(noDoc.secondary, 'Civil');
+
+  const qs = formatSubjectRankingDisplay(
+    {
+      source: 'QS_SUBJECT',
+      category: 'SOCIAL_SCIENCES_MANAGEMENT',
+      sourceSubjectName: 'Social Sciences & Management',
+    },
+    'zh'
+  );
+  assert.equal(qs.primary, '社会科学与管理');
+  assert.equal(qs.qualifierBadge, null);
+
+  const csr = formatSubjectRankingDisplay(
+    {
+      source: 'CSRANKINGS',
+      category: 'THEORY',
+      sourceSubjectName: 'Theory',
+    },
+    'zh'
+  );
+  assert.equal(csr.primary, '计算理论');
+
+  const niche = formatSubjectRankingDisplay(
+    {
+      source: 'NICHE_MAJOR',
+      category: 'ANTHROPOLOGY_ARCHAEOLOGY',
+      sourceSubjectName: 'Anthropology Archaeology',
+    },
+    'zh'
+  );
+  assert.equal(niche.primary, '人类学与考古学');
+
+  const en = formatSubjectRankingDisplay(
+    {
+      source: 'USN_UNDERGRAD',
+      category: 'NODOC_CIVIL',
+      sourceSubjectName: 'Civil',
+    },
+    'en'
+  );
+  assert.equal(en.primary, 'Civil');
+  assert.equal(en.secondary, null);
+  assert.equal(en.qualifierBadge, 'No Doctorate');
+});
+
+test('formatInstitutionRankingCategory localizes institutional ranking category tokens across sources', () => {
+  assert.equal(formatInstitutionRankingCategory('US_NEWS', 'NATIONAL', 'zh'), '全美综合大学');
+  assert.equal(formatInstitutionRankingCategory('US_NEWS', 'LIBERAL_ARTS', 'zh'), '全美文理学院');
+  assert.equal(formatInstitutionRankingCategory('QS', 'WORLD', 'zh'), '全球综合榜');
+  assert.equal(formatInstitutionRankingCategory('WSJ', 'US_COMBINED', 'zh'), '全美本科综合');
+  assert.equal(formatInstitutionRankingCategory('NICHE', 'BEST_COLLEGES', 'zh'), '全美综合大学');
+  assert.equal(
+    formatInstitutionRankingCategory('PRINCETON_REVIEW', 'HAPPIEST_STUDENTS', 'zh'),
+    '幸福感最高的学生'
+  );
+  assert.equal(formatInstitutionRankingCategory('US_NEWS', 'NATIONAL', 'en'), 'National Universities');
 });

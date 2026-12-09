@@ -2,7 +2,7 @@ import React from 'react';
 import { SubjectDemands } from '../types';
 import { getDemandLabel } from '../utils/demands';
 
-import { toTraditional } from '../utils/chineseLocalization';
+import { localize } from '../utils/exploreDisplay';
 
 interface SubjectRadarChartProps {
   demands: SubjectDemands;
@@ -12,11 +12,7 @@ interface SubjectRadarChartProps {
 export default function SubjectRadarChart({ demands, language }: SubjectRadarChartProps) {
   const valueMap = { L: 1, M: 2, H: 3 };
 
-  const t = (zh: string, en: string) => {
-    if (language === 'zh') return zh;
-    if (language === 'zht') return toTraditional(zh);
-    return en;
-  };
+  const t = (zh: string, en: string) => localize(language, zh, en);
   
   const subjects = [
     { key: 'math', labelEn: 'Math', labelZh: t('数学', 'Math'), val: valueMap[demands.math] },

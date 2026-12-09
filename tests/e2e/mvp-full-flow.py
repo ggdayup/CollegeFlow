@@ -73,6 +73,19 @@ def extract_session_cookie(set_cookie_headers):
     return None
 
 
+def browser_password_login(page, email, password):
+    """Log in via /login, switching from the default Email OTP tab to Password tab (ADR-007)."""
+    page.goto(f"{APP}/login", wait_until="domcontentloaded", timeout=15000)
+    pw_tab = page.locator('button:has-text("密码登录"), button:has-text("Password")').first
+    pw_tab.wait_for(state="visible", timeout=10000)
+    pw_tab.click()
+    page.wait_for_selector('input[type="password"]', state="visible", timeout=10000)
+    page.fill('input[type="email"]', email)
+    page.fill('input[type="password"]', password)
+    page.click('button[type="submit"]')
+    page.wait_for_timeout(3000)
+
+
 def run_e2e():
     with sync_playwright() as p:
         browser = p.chromium.launch(headless=True)
@@ -100,12 +113,7 @@ def run_e2e():
             # Sign-up returns a session cookie via Set-Cookie
             # We need to do sign-in to get a fresh session
             log("TEST 1b: Counselor Login")
-            page.goto(f"{APP}/login", wait_until="networkidle", timeout=15000)
-            # Use the form
-            page.fill('input[type="email"]', COUNSELOR_EMAIL)
-            page.fill('input[type="password"]', COUNSELOR_PW)
-            page.click('button[type="submit"], button:has-text("Sign In"), button:has-text("登录")')
-            page.wait_for_timeout(3000)
+            browser_password_login(page, COUNSELOR_EMAIL, COUNSELOR_PW)
             counselor_cookies = page.context.cookies()
             cookie_str = "; ".join([f"{c['name']}={c['value']}" for c in counselor_cookies])
             print(f"  Cookies: {cookie_str[:60]}...")
@@ -165,11 +173,7 @@ def run_e2e():
             # Create new browser context for student (separate session)
             student_context = browser.new_context(viewport={"width": 1280, "height": 720})
             student_page = student_context.new_page()
-            student_page.goto(f"{APP}/login", wait_until="networkidle", timeout=15000)
-            student_page.fill('input[type="email"]', STUDENT_EMAIL)
-            student_page.fill('input[type="password"]', STUDENT_PW)
-            student_page.click('button[type="submit"], button:has-text("Sign In"), button:has-text("登录")')
-            student_page.wait_for_timeout(3000)
+            browser_password_login(student_page, STUDENT_EMAIL, STUDENT_PW)
             student_cookies = student_page.context.cookies()
             student_cookie_str = "; ".join([f"{c['name']}={c['value']}" for c in student_cookies])
 
@@ -342,11 +346,7 @@ def run_e2e():
             # Login as student2
             student2_context = browser.new_context(viewport={"width": 1280, "height": 720})
             student2_page = student2_context.new_page()
-            student2_page.goto(f"{APP}/login", wait_until="domcontentloaded", timeout=15000)
-            student2_page.fill('input[type="email"]', student2_email)
-            student2_page.fill('input[type="password"]', student2_pw)
-            student2_page.click('button[type="submit"], button:has-text("Sign In"), button:has-text("登录")')
-            student2_page.wait_for_timeout(3000)
+            browser_password_login(student2_page, student2_email, student2_pw)
             student2_cookies = student2_page.context.cookies()
             student2_cookie_str = "; ".join([f"{c['name']}={c['value']}" for c in student2_cookies])
 

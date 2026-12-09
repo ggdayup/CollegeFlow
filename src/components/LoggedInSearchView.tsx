@@ -6,6 +6,7 @@
 import React, { useState, useEffect, useRef } from 'react';
 import { Search, Compass, School, Sparkles, User, GraduationCap, ChevronDown, Check } from 'lucide-react';
 import { motion, AnimatePresence } from 'motion/react';
+import { localize } from '../utils/exploreDisplay';
 
 interface Student {
   workspaceId: string;
@@ -25,7 +26,7 @@ interface LoggedInSearchViewProps {
   onSearch: (query: string) => void;
 }
 
-const t = (zh: string, en: string, lang: 'zh' | 'zht' | 'en') => (lang === 'en' ? en : zh);
+const t = (zh: string, en: string, lang: 'zh' | 'zht' | 'en') => localize(lang, zh, en);
 
 export default function LoggedInSearchView({
   language,

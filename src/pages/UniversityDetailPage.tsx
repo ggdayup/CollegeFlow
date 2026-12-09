@@ -22,17 +22,20 @@ import {
 } from 'lucide-react';
 import BackgroundBar from '../components/BackgroundBar';
 import DataSourceBadge from '../components/DataSourceBadge';
-import RankingBadge, { formatDegreeScopeLabel } from '../components/RankingBadge';
+import { AdmissionsFitRuler, BudgetComparisonBar } from '../components/InsightVisuals';
+import RankingBadge from '../components/RankingBadge';
 import RankingDivergenceCallout from '../components/RankingDivergenceCallout';
+import SubjectRankingsSection from '../components/SubjectRankingsSection';
 import type { AdmissionTier, ExploreUniversityDetail, RankingSnapshot } from '../types/explore';
 import { formatProgramDisplayName } from '../utils/cipDictionary';
+import { resolveAidPerspective } from '../utils/exploreFacets';
 import {
   detectRankingDivergences,
   formatRankDisplay,
   getPrincetonTopicLabel,
   RANKING_SOURCE_META,
-  SUBJECT_RANKING_SOURCE_META,
 } from '../utils/rankingEngine';
+import { formatInstitutionRankingCategory } from '../utils/subjectLocalization';
 import {
   BUDGET_META,
   formatAcceptanceRate,
@@ -272,7 +275,7 @@ export default function UniversityDetailPage({ language = 'zh' }: UniversityDeta
     <div className="mx-auto max-w-6xl space-y-6 px-4 py-6 sm:px-6 lg:px-8">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <Link
-          to="/"
+          to="/explore"
           className="inline-flex items-center gap-1.5 text-sm font-semibold text-slate-600 transition-colors hover:text-slate-900"
         >
           <ArrowLeft className="h-4 w-4" />
@@ -493,6 +496,13 @@ export default function UniversityDetailPage({ language = 'zh' }: UniversityDeta
                 <span>{advisory}</span>
               </div>
             )}
+            <div className="mt-3 pt-2.5 border-t border-slate-200/70">
+              <AdmissionsFitRuler
+                admissions={detail.admissions}
+                background={background}
+                language={language}
+              />
+            </div>
           </div>
 
           <div className="rounded-xl border border-slate-200/80 bg-slate-50/70 p-4">
@@ -503,6 +513,15 @@ export default function UniversityDetailPage({ language = 'zh' }: UniversityDeta
               {hasBudget ? budgetLabel : t('未设置年度预算', 'No annual budget set')}
             </p>
             <p className="mt-1.5 text-xs leading-relaxed text-slate-600">{budgetReason}</p>
+            <div className="mt-3 pt-2.5 border-t border-slate-200/70">
+              <BudgetComparisonBar
+                cost={detail.cost}
+                financialAid={detail.financialAid}
+                annualBudgetUsd={background.annualBudgetUsd}
+                aidPerspective={resolveAidPerspective(null, language)}
+                language={language}
+              />
+            </div>
           </div>
         </div>
       </section>
@@ -676,14 +695,7 @@ export default function UniversityDetailPage({ language = 'zh' }: UniversityDeta
                         </td>
                         <td className="py-2.5 pr-4 text-xs text-slate-600 tabular-nums">
                           {snap.year} ·{' '}
-                          {snap.source === 'PRINCETON_REVIEW'
-                            ? language === 'en'
-                              ? snap.category
-                              : localizeZhText(
-                                  language,
-                                  getPrincetonTopicLabel(snap.category, snap.category, language)
-                                )
-                            : snap.category}
+                          {formatInstitutionRankingCategory(snap.source, snap.category, language)}
                         </td>
                         <td className="py-2.5 pr-4 text-xs text-slate-600 max-w-md">
                           {language === 'en'
@@ -731,81 +743,11 @@ export default function UniversityDetailPage({ language = 'zh' }: UniversityDeta
         </section>
       )}
 
-      {majorRankings.length > 0 && (
-        <section className="rounded-2xl border border-slate-200 bg-white p-6 shadow-xs space-y-4">
-          <div>
-            <h2 className="flex items-center gap-2 text-base font-bold text-slate-900">
-              <GraduationCap className="h-5 w-5 text-indigo-600" />
-              {t('专业与学科排名', 'Subject & Major Rankings')}
-            </h2>
-            <p className="mt-0.5 text-xs text-slate-500">
-              {t(
-                '明确区分本科专业评价、全球综合学科与院系顶会科研产出口径',
-                'Explicitly distinguishes undergraduate program peer ratings, global subject scores, and faculty research output'
-              )}
-            </p>
-          </div>
-
-          <div className="overflow-x-auto">
-            <table className="w-full text-left text-xs sm:text-sm">
-              <thead>
-                <tr className="border-b border-slate-200 text-xs font-semibold text-slate-500">
-                  <th className="py-2.5 pr-4">{t('榜单来源', 'Source')}</th>
-                  <th className="py-2.5 pr-4">{t('学科 / 方向', 'Subject / Area')}</th>
-                  <th className="py-2.5 pr-4">{t('口径范围', 'Degree Scope')}</th>
-                  <th className="py-2.5 pr-4">{t('名次', 'Rank')}</th>
-                  <th className="py-2.5 pr-4">{t('年份', 'Year')}</th>
-                  <th className="py-2.5 text-right">{t('核验编号', 'Audit ID')}</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-slate-100">
-                {majorRankings.map((mr, idx) => {
-                  const meta = SUBJECT_RANKING_SOURCE_META[mr.source];
-                  return (
-                    <tr
-                      key={`${mr.source}-${mr.category}-${mr.sourceSubjectName}-${mr.year}-${idx}`}
-                      className="hover:bg-slate-50/70"
-                    >
-                      <td className="py-2.5 pr-4 font-semibold text-slate-900">
-                        {language === 'en'
-                          ? meta.shortLabelEn
-                          : localizeZhText(language, meta.shortLabelZh)}
-                      </td>
-                      <td className="py-2.5 pr-4 text-slate-800">
-                        {mr.sourceSubjectName}
-                        {mr.category && mr.category !== 'OVERALL' && (
-                          <span className="ml-1.5 rounded bg-slate-100 px-1.5 py-0.5 font-mono text-[10px] text-slate-500">
-                            {mr.category}
-                          </span>
-                        )}
-                      </td>
-                      <td className="py-2.5 pr-4">
-                        <span className="inline-flex rounded-md border border-indigo-200 bg-indigo-50 px-2 py-0.5 text-[11px] font-semibold text-indigo-700">
-                          {formatDegreeScopeLabel(mr.degreeScope, language)}
-                        </span>
-                      </td>
-                      <td className="py-2.5 pr-4 font-mono font-bold text-slate-900 tabular-nums">
-                        {formatRankDisplay(mr, language)}
-                        {mr.totalRanked != null && (
-                          <span className="ml-1 text-[10px] font-normal text-slate-400">
-                            / {mr.totalRanked}
-                          </span>
-                        )}
-                      </td>
-                      <td className="py-2.5 pr-4 font-mono text-xs text-slate-600 tabular-nums">
-                        {mr.year}
-                      </td>
-                      <td className="py-2.5 text-right font-mono text-[11px] text-slate-400">
-                        {mr.verificationId}
-                      </td>
-                    </tr>
-                  );
-                })}
-              </tbody>
-            </table>
-          </div>
-        </section>
-      )}
+      <SubjectRankingsSection
+        majorRankings={majorRankings}
+        language={language}
+        universityId={detail.universityId}
+      />
 
       {detail.cdsHighlights.length > 0 && (
         <section className="rounded-2xl border border-indigo-200/80 bg-white p-6 shadow-xs">
@@ -940,7 +882,7 @@ export default function UniversityDetailPage({ language = 'zh' }: UniversityDeta
                           <div className="font-medium text-slate-900">{primary}</div>
                           <div className="mt-0.5 flex flex-wrap items-center gap-x-2 gap-y-1">
                             {secondary && (
-                              <span className="text-xs text-slate-500">{secondary}</span>
+                              <span className="text-[11px] text-slate-400">{secondary}</span>
                             )}
                             <span className="inline-flex items-center rounded border border-slate-200 bg-slate-50 px-1.5 py-0.5 font-mono text-[10px] text-slate-500 tabular-nums">
                               CIP {prog.cipCode}

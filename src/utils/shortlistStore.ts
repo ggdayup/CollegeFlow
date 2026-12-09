@@ -5,6 +5,8 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import type {
   AdmissionTier,
+  AiShortlistDraftItem,
+  AiShortlistDraftMode,
   ControlType,
   ExploreUniversityItem,
   SharedShortlistHydratedItem,
@@ -341,6 +343,87 @@ export function importSharedShortlist(
 
   persistShortlist(next);
   return next;
+}
+
+export interface AdoptAiDraftOptions {
+  draftMode?: AiShortlistDraftMode;
+  includeRationaleNotes?: boolean;
+  language?: 'zh' | 'zht' | 'en';
+  overriddenIds?: ReadonlySet<string>;
+}
+
+export function adoptAiDraftItems(
+  draftItems: ReadonlyArray<AiShortlistDraftItem>,
+  options: AdoptAiDraftOptions = {}
+): { items: ShortlistItem[]; addedCount: number; skippedExistingCount: number } {
+  const existing = loadShortlist();
+  const existingIds = new Set(existing.map((item) => item.universityId));
+  const bg = loadBackground();
+  const now = new Date().toISOString();
+  const lang = options.language ?? 'zh';
+  const includeNotes = options.includeRationaleNotes ?? true;
+
+  const additions: ShortlistItem[] = [];
+  const seenIncoming = new Set<string>();
+  let skippedExistingCount = 0;
+
+  for (const draft of draftItems) {
+    if (!draft.universityId || seenIncoming.has(draft.universityId)) continue;
+    seenIncoming.add(draft.universityId);
+    if (existingIds.has(draft.universityId)) {
+      skippedExistingCount += 1;
+      continue;
+    }
+
+    const computedAssessment = evaluateUniversityTier(
+      {
+        admissions: draft.admissions,
+        cost: draft.cost,
+      },
+      bg
+    );
+    const isExplicitlyOverridden = options.overriddenIds?.has(draft.universityId) ?? false;
+    const needsExplicitTier =
+      isExplicitlyOverridden ||
+      options.draftMode === 'SELECTIVITY_GRADIENT' ||
+      computedAssessment.tier === 'UNRATED';
+
+    const primaryReason =
+      lang === 'en' ? draft.reasonsEn[0] ?? '' : draft.reasonsZh[0] ?? draft.reasonsEn[0] ?? '';
+    const note = includeNotes && primaryReason ? primaryReason.slice(0, 260) : '';
+
+    additions.push({
+      universityId: draft.universityId,
+      unitId: draft.unitId,
+      nameEn: draft.nameEn,
+      nameZh: draft.nameZh,
+      state: draft.state,
+      controlType: isValidControlType(draft.controlType)
+        ? draft.controlType
+        : 'PRIVATE_NONPROFIT',
+      rankingUsNews: draft.rankingUsNews,
+      acceptanceRate: draft.admissions.acceptanceRate,
+      estimatedOutOfStateCoa: draft.cost.estimatedOutOfStateCoa,
+      satTotal25: draft.admissions.satTotal25,
+      satTotal75: draft.admissions.satTotal75,
+      actComposite25: draft.admissions.actComposite25,
+      actComposite75: draft.admissions.actComposite75,
+      systemTier: computedAssessment.tier,
+      manualTier: needsExplicitTier ? draft.recommendedTier : null,
+      note,
+      addedAt: now,
+    });
+  }
+
+  const next = [...additions, ...existing];
+  if (additions.length > 0) {
+    persistShortlist(next);
+  }
+  return {
+    items: next,
+    addedCount: additions.length,
+    skippedExistingCount,
+  };
 }
 
 export function isInShortlist(universityId: string): boolean {

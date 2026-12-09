@@ -38,6 +38,10 @@ bots:
     path_regex: ^/api/billing/webhook/(stripe|dodo|paddle)$
     action: ALLOW
 
+  - name: allow-auth-oauth-callbacks
+    path_regex: ^/api/auth/(callback|oauth2/callback)/.*$
+    action: ALLOW
+
   # -------------------------------------------------------------------------
   # 3. High-Friction Rules for Scripted HTTP Clients on Catalog APIs
   # -------------------------------------------------------------------------

@@ -3,18 +3,19 @@
  * @hard-gate: Keep formatting pure and consistent across HomeDiscoveryPage, ExploreSchoolsPage, ComparisonPage, UniversityDetailPage, SharedShortlistPage, and tieringEngine.
  */
 import type { AdmissionTier, BudgetFit, ControlType } from '../types/explore.ts';
-import { toTraditional } from './chineseLocalization.ts';
+import { toSimplified, toTraditional } from './chineseLocalization.ts';
 
 export type ExploreLanguage = 'zh' | 'zht' | 'en';
 
 export function localize(language: ExploreLanguage, zh: string, en: string): string {
   if (language === 'en') return en;
   if (language === 'zht') return toTraditional(zh);
-  return zh;
+  return toSimplified(zh);
 }
 
 export function localizeZhText(language: ExploreLanguage, zh: string): string {
-  return language === 'zht' ? toTraditional(zh) : zh;
+  if (language === 'en') return zh;
+  return language === 'zht' ? toTraditional(zh) : toSimplified(zh);
 }
 
 export function formatAcceptanceRate(rate: number | null | undefined): string | null {

@@ -1,0 +1,37 @@
+node_modules/
+dist/
+build/
+.git/
+.env
+.env.*
+!.env.example
+!.env.production.example
+
+# Python, data dumps, and offline scripts
+backend/
+.venv*/
+venv/
+__pycache__/
+*.py[cod]
+data/ipeds/
+data/cds/
+data/rankings/raw/
+reports/
+scratch/
+
+# Docs, tests, caches, and IDE files
+docs/
+memory/
+tests/
+graphify-out/
+graft/
+.agents/
+.claude/
+.gemini/
+.trae/
+.vscode/
+.idea/
+.playwright-mcp/
+*.log
+*.png
+.DS_Store

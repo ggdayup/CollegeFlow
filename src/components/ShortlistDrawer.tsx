@@ -10,6 +10,7 @@ import {
   Columns3,
   ExternalLink,
   Share2,
+  Sparkles,
   Trash2,
   X,
 } from 'lucide-react';
@@ -18,6 +19,7 @@ import type {
   SharedShortlistInputItem,
   ShortlistItem,
 } from '../types/explore';
+import { triggerOpenAiDraft } from './AiDraftDrawer';
 import ShareShortlistModal from './ShareShortlistModal';
 import {
   formatAcceptanceRate,
@@ -43,13 +45,13 @@ export function ShortlistTriggerButton({ language, onClick }: ShortlistTriggerBu
     <button
       type="button"
       onClick={onClick}
-      className="inline-flex items-center gap-2 rounded-xl border border-slate-200 bg-white px-3 py-1.5 text-xs font-semibold text-slate-800 shadow-xs transition-all hover:border-blue-300 hover:bg-blue-50/50 cursor-pointer"
+      className="inline-flex items-center gap-1.5 rounded-xl border border-stone-200 bg-white px-2.5 py-1.5 text-xs font-semibold text-stone-800 shadow-2xs transition-all hover:border-indigo-300 hover:bg-indigo-50/50 cursor-pointer sm:gap-2 sm:px-3"
       aria-label={t(`打开选校单，共 ${tierCounts.total} 所`, `Open shortlist (${tierCounts.total})`)}
     >
-      <BookmarkCheck className="h-4 w-4 text-blue-600" />
+      <BookmarkCheck className="h-4 w-4 text-indigo-600" />
       <span>
-        {t('选校单', 'Shortlist')}{' '}
-        <span className="font-mono tabular-nums text-blue-700">({tierCounts.total})</span>
+        <span className="hidden sm:inline">{t('选校单', 'Shortlist')} </span>
+        <span className="font-mono tabular-nums text-indigo-700">({tierCounts.total})</span>
       </span>
       {tierCounts.total > 0 && (
         <span className="hidden items-center gap-1 border-l border-slate-200 pl-2 font-mono text-[11px] tabular-nums sm:inline-flex">
@@ -252,12 +254,45 @@ export default function ShortlistDrawer({ open, onClose, language }: ShortlistDr
         </div>
 
         <div className="flex-1 overflow-y-auto px-5 py-4">
-          {balanceHint && (
-            <div className="mb-4 flex gap-2.5 rounded-xl border border-amber-200 bg-amber-50/90 p-3 text-xs leading-relaxed text-amber-900">
-              <AlertCircle className="mt-0.5 h-4 w-4 shrink-0 text-amber-600" />
-              <span>{balanceHint}</span>
-            </div>
-          )}
+          {balanceHint && (() => {
+            const missingFocusTier: Exclude<AdmissionTier, 'UNRATED'> | null =
+              tierCounts.SAFETY === 0
+                ? 'SAFETY'
+                : tierCounts.REACH === 0
+                  ? 'REACH'
+                  : tierCounts.TARGET === 0
+                    ? 'TARGET'
+                    : null;
+            return (
+              <div className="mb-4 flex flex-col gap-2 rounded-xl border border-amber-200 bg-amber-50/90 p-3 text-xs leading-relaxed text-amber-900">
+                <div className="flex gap-2.5">
+                  <AlertCircle className="mt-0.5 h-4 w-4 shrink-0 text-amber-600" />
+                  <span>{balanceHint}</span>
+                </div>
+                {missingFocusTier && (
+                  <div className="pl-6">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        onClose();
+                        triggerOpenAiDraft({ focusTier: missingFocusTier });
+                      }}
+                      className="inline-flex items-center gap-1 rounded-lg bg-amber-700 px-2.5 py-1 text-[11px] font-semibold text-white transition-colors hover:bg-amber-800 cursor-pointer"
+                    >
+                      <Sparkles className="h-3 w-3" />
+                      <span>
+                        {missingFocusTier === 'SAFETY'
+                          ? t('AI 补充保底校', 'AI Suggest Safety')
+                          : missingFocusTier === 'REACH'
+                            ? t('AI 补充冲刺校', 'AI Suggest Reach')
+                            : t('AI 补充匹配校', 'AI Suggest Target')}
+                      </span>
+                    </button>
+                  </div>
+                )}
+              </div>
+            );
+          })()}
 
           {shortlist.length === 0 ? (
             <div className="flex flex-col items-center justify-center rounded-2xl border border-dashed border-slate-200 bg-slate-50/70 px-6 py-14 text-center">
@@ -271,6 +306,17 @@ export default function ShortlistDrawer({ open, onClose, language }: ShortlistDr
                   'Click "+ Shortlist" on any school card to organize Reach/Target/Safety tiers, add family notes, and compare side by side.'
                 )}
               </p>
+              <button
+                type="button"
+                onClick={() => {
+                  onClose();
+                  triggerOpenAiDraft({});
+                }}
+                className="mt-4 inline-flex items-center gap-1.5 rounded-xl bg-indigo-700 px-4 py-2 text-xs font-semibold text-white shadow-xs transition-colors hover:bg-indigo-800 cursor-pointer"
+              >
+                <Sparkles className="h-3.5 w-3.5" />
+                <span>{t('一键生成 AI 选校草案', 'Generate AI Shortlist Draft')}</span>
+              </button>
             </div>
           ) : (
             <div className="space-y-5">

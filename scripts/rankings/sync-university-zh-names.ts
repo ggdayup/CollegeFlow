@@ -1,6 +1,7 @@
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import { createRankingsDb } from './db.ts';
+import { normalizeUniversityNameZh, toTraditional } from '../../src/utils/chineseLocalization.ts';
 
 const USER_AGENT = 'CollegeFlowDataAudit/1.0 (https://github.com/collegeflow; research)';
 const WIKI_BATCH_SIZE = 45;
@@ -107,7 +108,7 @@ function cleanZhLabel(raw: string | undefined): string | null {
   if (!cleaned || !CJK_REGEX.test(cleaned)) {
     return null;
   }
-  return cleaned;
+  return normalizeUniversityNameZh(cleaned);
 }
 
 function sleep(ms: number): Promise<void> {
@@ -303,8 +304,8 @@ async function main() {
 
       for (const [qid, entity] of Object.entries(data.entities ?? {})) {
         const candidates = [
-          entity.labels?.['zh-hans']?.value,
           entity.labels?.['zh-cn']?.value,
+          entity.labels?.['zh-hans']?.value,
           entity.labels?.['zh']?.value,
           entity.sitelinks?.zhwiki?.title,
           entity.labels?.['zh-hant']?.value,
@@ -335,13 +336,13 @@ async function main() {
     let updatedCount = 0;
     const cacheMap: Record<string, { nameEn: string; nameZh: string; wikidataId?: string }> = {};
 
-    // Preserve existing Chinese names in cache too
+    // Preserve existing Chinese names in cache too (normalized to Mainland Simplified)
     for (const row of allRanked) {
       if (row.nameZh && row.nameZh.trim() && row.nameZh.trim() !== row.nameEn.trim()) {
         const key = row.unitId ?? row.nameEn;
         cacheMap[key] = {
           nameEn: row.nameEn,
-          nameZh: row.nameZh.trim(),
+          nameZh: normalizeUniversityNameZh(row.nameZh),
           ...(row.wikidataId ? { wikidataId: row.wikidataId } : {}),
         };
       }
@@ -364,6 +365,7 @@ async function main() {
           where: { id: target.universityId },
           data: {
             nameZh: resolvedZh,
+            nameZht: toTraditional(resolvedZh),
             ...(canAssignQid && qid ? { wikidataId: qid } : {}),
           },
         }),

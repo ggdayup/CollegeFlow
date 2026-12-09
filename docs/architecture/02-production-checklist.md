@@ -48,7 +48,8 @@
 - [ ] Conversational discovery LLM credentials configured (`LLM_BASE_URL`, `LLM_API_KEY`, `LLM_MODEL`, `LLM_TIMEOUT_MS`, `LLM_DAILY_GLOBAL_TOKEN_LIMIT`).
 - [ ] `INTERNAL_FASTAPI_SECRET` configured between BFF and FastAPI pipeline (FastAPI rejects unauthenticated internal calls and private-network SSRF crawl targets).
 
-### Edge Anti-Scraping & WAF (`deploy/edge/`)
+### Edge Anti-Scraping & WAF (`deploy/edge/` or Cloudflare Tunnel)
+> **Cloudflare Public Proxy / Tunnel deployments:** Follow [03-cloudflare-edge-operations.md](03-cloudflare-edge-operations.md) and [ADR-008](../adr/ADR-008-cloudflare-tunnel-edge-and-security-hardening.md) (Cloudflare Tunnel directly to `:38090` with `CF-Connecting-IP` extraction, hostname-scoped Edge WAF/Cache/HSTS rules, and pre-launch Zero Trust Access gate) instead of stacking unmodified Anubis + Hop-2 `limit_req` behind Cloudflare.
 - [ ] Deploy the modular edge stack from [`deploy/edge/docker-compose.edge.yml`](../../deploy/edge/docker-compose.edge.yml) following [`deploy/edge/README.md`](../../deploy/edge/README.md).
 - [ ] Mount production TLS certificates (`fullchain.pem`, `privkey.pem`) and verify HTTP -> HTTPS 301 redirect.
 - [ ] Configure unique `CROWDSEC_BOUNCER_KEY` and verify CrowdSec collections (`nginx`, `http-cve`, `base-http-scenarios`, `appsec-virtual-patching`, `appsec-generic-rules`) are active.

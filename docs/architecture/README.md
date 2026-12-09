@@ -13,3 +13,4 @@ CollegeFlow splits technical knowledge by change frequency so documentation does
 |---|----------|---------|
 | 01 | [System Overview](01-system-overview.md) | C4 container topology, port map, data domain & auth boundaries |
 | 02 | [Production Checklist](02-production-checklist.md) | Production deployment architecture and pre-launch checklist |
+| 03 | [Cloudflare Edge Operations](03-cloudflare-edge-operations.md) | Cloudflare Tunnel topology, hostname-scoped WAF/Cache/TLS rules & Access gate SOP |
